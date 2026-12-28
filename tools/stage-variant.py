@@ -5,10 +5,10 @@ No user data copied. Original mode preserves package ID and demands the original
 import sys, shutil, re, xml.etree.ElementTree as ET
 from pathlib import Path
 source,dest,variant=Path(sys.argv[1]),Path(sys.argv[2]),sys.argv[3]
-assert variant in ('original','themes')
+assert variant in ('original','themes','lab')
 shutil.copytree(source,dest)
-if variant=='themes':
-    orig='com.shaanguard.studyfocus'; new=orig+'.themes'
+if variant in ('themes','lab'):
+    orig='com.shaanguard.studyfocus'; new=orig+'.'+variant
     A='{http://schemas.android.com/apk/res/android}'
     ET.register_namespace('android',A.strip('{}'))
     m=dest/'AndroidManifest.xml'; t=ET.parse(m); root=t.getroot(); assert root.get('package')==orig
@@ -26,7 +26,7 @@ if variant=='themes':
     vals=dest/'res/values/strings.xml'; t=ET.parse(vals)
     values={'app_name':'Student Focus Themes','guard_name':'Student Focus Themes · app rules','admin_label':'Student Focus Themes · uninstall reminder','widget_name':'Themes timer shortcut','tile_name':'Themes focus timer','widget_description':'Open the Student Focus Themes timer'}
     for el in t.getroot():
-        if el.get('name') in values:el.text=values[el.get('name')]
+        if el.get('name') in values:el.text=values[el.get('name')].replace('Themes','Lab' if variant=='lab' else 'Themes')
     t.write(vals,encoding='utf-8',xml_declaration=True)
     platform=dest/'java/com/shaanguard/studyfocus/Platform.kt'
     s=platform.read_text(); s=s.replace('.setAction("com.shaanguard.studyfocus.OPEN_FOCUS")','.setAction(context.packageName + ".OPEN_FOCUS")')
@@ -34,5 +34,11 @@ if variant=='themes':
     # A pair of co-installed focus apps must not be able to accidentally cover each
     # other's permission/recovery UI. Both package IDs are essential in preview rules.
     core=dest/'java/com/shaanguard/studyfocus/Core.kt'
-    s=core.read_text().replace('packageName == ownPackage || packageName in essential', f'packageName == ownPackage || packageName == "{orig}" || packageName == "{new}" || packageName in essential')
+    s=core.read_text().replace('packageName == ownPackage || packageName in essential', f'packageName == ownPackage || packageName == "{orig}" || packageName == "{orig}.themes" || packageName == "{orig}.lab" || packageName in essential')
     core.write_text(s)
+
+    if variant=='lab':
+        t=ET.parse(m)
+        for perm in t.getroot().findall('uses-permission'):
+            if perm.get(A+'name')=='android.permission.INTERNET': t.getroot().remove(perm)
+        t.write(m,encoding='utf-8',xml_declaration=True)

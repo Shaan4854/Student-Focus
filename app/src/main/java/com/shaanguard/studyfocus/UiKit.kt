@@ -50,6 +50,9 @@ class UiKit(val ctx: Context,val dark:Boolean,styleId:String?=null) {
         fun validateStyle(id:String?):String=if(id in STYLES)id!! else "orbit"
     }
     val style=validateStyle(styleId?:FocusStore.get(ctx).prefs.getString(THEME_KEY,null))
+    val economy=FocusStore.get(ctx).prefs.getBoolean("economy",false) ||
+        ctx.getSystemService(android.app.ActivityManager::class.java).isLowRamDevice ||
+        ctx.getSystemService(android.os.PowerManager::class.java).isPowerSaveMode
     private val spec=skins.getValue(style)
     private val p=if(dark)spec.night else spec.day
     fun c(value:String)=Color.parseColor(value)
@@ -67,7 +70,7 @@ class UiKit(val ctx: Context,val dark:Boolean,styleId:String?=null) {
         "pop"->Typeface.create("sans-serif-condensed",Typeface.BOLD)
         else->Typeface.create("sans-serif",if(weight>=700)Typeface.BOLD else Typeface.NORMAL)
     }
-    fun art(height:Int=176):View=SkinScene(ctx,this).apply{
+    fun art(height:Int=176):View=(if(style=="orbit") OrbitalSky(ctx,dark) else SkinScene(ctx,this,height)).apply{
         layoutParams=LinearLayout.LayoutParams(-1,dp(height));importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO
     }
     fun dp(n:Int):Int=(n*ctx.resources.displayMetrics.density+.5f).toInt()
@@ -76,19 +79,19 @@ class UiKit(val ctx: Context,val dark:Boolean,styleId:String?=null) {
         setColor(fill);cornerRadius=dp(rounded(radius)).toFloat();if(stroke!=null)setStroke(dp(1),stroke)
     }
     fun material(v:View,fill:Int,radius:Int=16,stroke:Int?=null,specular:Float=.65f,grain:Float=.45f){
-        v.background=if(style=="orbit") MaterialSurface(fill,dp(rounded(radius)).toFloat(),stroke,ctx.resources.displayMetrics.density,specular,grain) else box(fill,rounded(radius),stroke?:(if(style=="pop"||style=="after")line else null))
+        v.background=if(style=="orbit"&&!economy) MaterialSurface(fill,dp(rounded(radius)).toFloat(),stroke,ctx.resources.displayMetrics.density,specular,grain) else box(fill,rounded(radius),stroke?:(if(style=="pop"||style=="after")line else null))
     }
     fun backdrop(v:View) {
         // A continuous almost-matte canvas: coherent with the selected palette.
-        v.background=if(style=="orbit")MaterialSurface(paper,0f,null,ctx.resources.displayMetrics.density,.28f,.30f,if(dark)0x12A19AC8 else 0x1A8DC9B7) else box(paper)
+        v.background=if(style=="orbit"&&!economy)MaterialSurface(paper,0f,null,ctx.resources.displayMetrics.density,.28f,.30f,if(dark)0x12A19AC8 else 0x1A8DC9B7) else box(paper)
     }
     fun ripple(v:View,fill:Int=Color.TRANSPARENT,radius:Int=0,stroke:Int?=null){
-        val base=if(Color.alpha(fill)==0||style!="orbit")box(fill,rounded(radius),stroke?:(if((style=="pop"||style=="after")&&Color.alpha(fill)>0)line else null)) else MaterialSurface(fill,dp(radius).toFloat(),stroke,ctx.resources.displayMetrics.density,.63f,.45f)
+        val base=if(economy||Color.alpha(fill)==0||style!="orbit")box(fill,rounded(radius),stroke?:(if((style=="pop"||style=="after")&&Color.alpha(fill)>0)line else null)) else MaterialSurface(fill,dp(radius).toFloat(),stroke,ctx.resources.displayMetrics.density,.63f,.45f)
         v.background=RippleDrawable(ColorStateList.valueOf(if(dark)0x398F7FAC else 0x27604FB1),base,box(Color.WHITE,radius))
     }
     /** Operates on press/release, never runs while idle. Stock settings' animation scale is honored. */
     fun tactile(v:View){
-        if(!ValueAnimator.areAnimatorsEnabled())return
+        if(economy||!ValueAnimator.areAnimatorsEnabled())return
         val states=StateListAnimator()
         val down=android.animation.AnimatorSet().apply{playTogether(ObjectAnimator.ofFloat(v,View.SCALE_X,.971f),ObjectAnimator.ofFloat(v,View.SCALE_Y,.971f));duration=90}
         val up=android.animation.AnimatorSet().apply{playTogether(ObjectAnimator.ofFloat(v,View.SCALE_X,1f),ObjectAnimator.ofFloat(v,View.SCALE_Y,1f));duration=190;interpolator=OvershootInterpolator(.7f)}
@@ -308,125 +311,66 @@ internal class WeekSparks(context:Context,private val values:List<Long>,private 
     }
 }
 
-/** Original native drawings of supplied concept motifs. Baked only when the actual view size changes. */
-internal class SkinScene(context:Context,private val u:UiKit):View(context){
-    private val p=Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-    private val path=Path();private var baked:Bitmap?=null
-    private val d=u.dark
-    private fun color(s:String)=Color.parseColor(s)
-    private fun fill(v:Int){p.shader=null;p.color=v;p.style=Paint.Style.FILL}
-    private fun line(v:Int,w:Float=1.5f){p.shader=null;p.color=v;p.style=Paint.Style.STROKE;p.strokeWidth=w;p.strokeCap=Paint.Cap.ROUND;p.strokeJoin=Paint.Join.ROUND}
-    private fun poly(c:Canvas,points:FloatArray,col:Int,outline:Int?=null,w:Float=2f){path.reset();path.moveTo(points[0],points[1]);for(i in 2 until points.size step 2)path.lineTo(points[i],points[i+1]);path.close();fill(col);c.drawPath(path,p);if(outline!=null){line(outline,w);c.drawPath(path,p)}}
-    private fun rect(c:Canvas,x:Float,y:Float,w:Float,h:Float,col:Int){fill(col);c.drawRect(x,y,x+w,y+h,p)}
-    private fun ellipse(c:Canvas,x:Float,y:Float,rx:Float,ry:Float,col:Int){fill(col);c.drawOval(x-rx,y-ry,x+rx,y+ry,p)}
-    private fun spark(c:Canvas,x:Float,y:Float,r:Float,col:Int){poly(c,floatArrayOf(x,y-r,x+r*.22f,y-r*.22f,x+r,y,x+r*.22f,y+r*.22f,x,y+r,x-r*.22f,y+r*.22f,x-r,y,x-r*.22f,y-r*.22f),col)}
-    override fun onSizeChanged(w:Int,h:Int,ow:Int,oh:Int){
-        super.onSizeChanged(w,h,ow,oh);if(w<=0||h<=0)return
-        val limit=minOf(1f,900f/w,700f/h)
-        baked=Bitmap.createBitmap(max(1,(w*limit).toInt()),max(1,(h*limit).toInt()),Bitmap.Config.ARGB_8888).also{
-            val c=Canvas(it);c.scale(it.width/400f,it.height/216f)
-            when(u.style){"paper"->paper(c);"koi"->pond(c);"signal"->signal(c);"after"->desk(c);"pop"->pop(c);else->smallOrbit(c)}
+/** Original scenes exported from the five Student Focus concepts. Cache holds no Views. */
+internal object SceneCache {
+    private val cache=object:android.util.LruCache<String,Bitmap>(2304*1024){
+        override fun sizeOf(key:String,value:Bitmap)=value.allocationByteCount
+    }
+    private val loader=java.util.concurrent.ThreadPoolExecutor(
+        0,1,5L,java.util.concurrent.TimeUnit.SECONDS,java.util.concurrent.LinkedBlockingQueue<Runnable>())
+    fun trim(){cache.evictAll()}
+    fun load(ctx:Context,file:String,sample:Int,view:SkinScene){
+        val key="$file/$sample"
+        cache.get(key)?.let{view.present(it);return}
+        val app=ctx.applicationContext
+        val target=java.lang.ref.WeakReference(view)
+        loader.execute{
+            if(target.get()==null)return@execute
+            val result=cache.get(key)?:try{
+                app.assets.open("scenes/$file.webp").use{
+                    BitmapFactory.decodeStream(it,null,BitmapFactory.Options().apply{inSampleSize=sample})
+                }?.also{cache.put(key,it)}
+            }catch(_:java.io.IOException){null}
+            if(result!=null) android.os.Handler(app.mainLooper).post{target.get()?.present(result)}
         }
     }
-    override fun onDraw(c:Canvas){super.onDraw(c);baked?.let{fill(Color.WHITE);p.isFilterBitmap=u.style!="after";c.drawBitmap(it,null,Rect(0,0,width,height),p);p.isFilterBitmap=true}}
-    private fun cloud(c:Canvas,x:Float,y:Float,s:Float,col:Int){
-        c.save();c.translate(x,y);c.scale(s,s);path.reset();path.moveTo(-42f,19f);path.cubicTo(-54f,0f,-20f,-5f,-21f,0f);path.cubicTo(-20f,-36f,22f,-26f,25f,-5f);path.cubicTo(52f,-16f,62f,19f,50f,19f);path.close();fill(col);c.drawPath(path,p);c.restore()
+}
+
+internal class SkinScene(ctx:Context,private val ui:UiKit,private val dpHeight:Int):View(ctx){
+    private val brush=Paint(if(ui.style=="after")0 else Paint.FILTER_BITMAP_FLAG)
+    private val dst=RectF()
+    private var picture:Bitmap?=null
+    override fun onAttachedToWindow(){
+        super.onAttachedToWindow()
+        val file=ui.style+if(ui.dark)"_night" else "_day"
+        SceneCache.load(context,file,when{dpHeight<=56->4;ui.economy||dpHeight<=126->2;else->1},this)
     }
-    private fun paper(c:Canvas){
-        val sky=if(d)color("#15234B") else color("#81BCFF");val pale=if(d)color("#445994") else color("#D6EDFF")
-        p.shader=LinearGradient(0f,0f,0f,216f,sky,pale,Shader.TileMode.CLAMP);p.style=Paint.Style.FILL;c.drawRect(0f,0f,400f,216f,p);p.shader=null
-        val cloud=if(d)color("#293C65") else color("#FFFDF1")
-        val shade=if(d)color("#435788") else color("#B6D9F7")
-        if(d){for(i in 0..29){ellipse(c,((i*73+19)%400).toFloat(),((i*i*7+15)%155).toFloat(),1.1f+(i%3)*.45f,1.1f+(i%3)*.45f,color("#FFEAA1"))};ellipse(c,341f,33f,18f,18f,color("#FFDB53"));ellipse(c,348f,26f,18f,18f,sky)}
-        cloud(c,35f,66f,.78f,cloud);cloud(c,320f,28f,.48f,cloud);cloud(c,391f,111f,1.1f,shade)
-        cloud(c,10f,205f,2.0f,shade);cloud(c,105f,208f,1.8f,cloud);cloud(c,207f,225f,1.95f,cloud);cloud(c,376f,199f,2.2f,cloud)
-        spark(c,76f,49f,5f,if(d)color("#FFEAA1")else color("#194EB7"));spark(c,295f,103f,5f,color("#FFFDF1"))
-        line(if(d)color("#B0BDD5")else color("#819DC6"),2f);p.pathEffect=DashPathEffect(floatArrayOf(6f,8f),0f)
-        path.reset();path.moveTo(18f,149f);path.cubicTo(100f,134f,106f,181f,181f,128f);path.cubicTo(248f,92f,303f,127f,350f,49f);c.drawPath(path,p);p.pathEffect=null
-        // Crisp paper folds; silhouette comes from the supplied sky/plane direction.
-        val edge=color("#161C2D");c.save();c.translate(197f,95f);c.rotate(-9f)
-        poly(c,floatArrayOf(-121f,-5f,136f,-75f,42f,76f,-2f,27f),color("#F7FBFC"),edge,3.2f)
-        poly(c,floatArrayOf(-121f,-5f,136f,-75f,-2f,27f),color("#FFFCEF"),edge,2.5f)
-        poly(c,floatArrayOf(-2f,27f,136f,-75f,9f,57f),color("#AFCDF8"),edge,2.5f)
-        poly(c,floatArrayOf(9f,57f,-2f,27f,42f,76f),color("#E2EAF5"),edge,2.5f)
-        c.restore()
-        // A rolling paper edge at the bottom of the vignette.
-        path.reset();path.moveTo(0f,193f);path.quadTo(50f,179f,81f,198f);path.quadTo(155f,186f,201f,205f);path.quadTo(295f,180f,400f,199f);path.lineTo(400f,216f);path.lineTo(0f,216f);path.close();fill(u.paper);c.drawPath(path,p)
+    fun present(bitmap:Bitmap){
+        if(!isAttachedToWindow||picture!=null)return
+        picture=bitmap
+        invalidate()
+        if(dpHeight>130&&!ui.economy&&ValueAnimator.areAnimatorsEnabled()){
+            alpha=.54f
+            when(ui.style){
+                "paper"->translationX=-ui.dp(14).toFloat()
+                "koi"->translationY=ui.dp(7).toFloat()
+                "pop"->{scaleX=.91f;scaleY=.91f}
+                "signal"->scaleY=.65f
+            }
+            animate().alpha(1f).translationX(0f).translationY(0f).scaleX(1f).scaleY(1f)
+                .setDuration(if(ui.style=="koi")480 else 270).start()
+        }
     }
-    private fun lily(c:Canvas,x:Float,y:Float,r:Float,angle:Float){
-        c.save();c.translate(x,y);c.rotate(angle);val green=if(d)color("#41695E")else color("#7B9F89")
-        fill(green);c.drawArc(-r,-r,r,r,22f,317f,true,p)
-        line(if(d)color("#809B8B")else color("#C2D0A0"),.9f)
-        for(i in 1..16){val a=(i*19+25)*PI/180;c.drawLine(0f,0f,(r*.93*cos(a)).toFloat(),(r*.93*sin(a)).toFloat(),p)};c.restore()
+    override fun onDetachedFromWindow(){
+        animate().cancel();picture=null
+        super.onDetachedFromWindow()
     }
-    private fun fish(c:Canvas,x:Float,y:Float,rot:Float,scale:Float,warm:Boolean){
-        c.save();c.translate(x,y);c.rotate(rot);c.scale(scale,scale)
-        val base=if(warm)color("#E8714A")else color("#FFF4CD");val spot=if(warm)color("#FFF2C9")else color("#DD6542");val edge=if(d)color("#D6B8A3")else color("#995E4B")
-        // flowing split tail and semi-transparent fins
-        path.reset();path.moveTo(-5f,45f);path.cubicTo(-27f,57f,-38f,75f,-25f,90f);path.cubicTo(-17f,73f,2f,69f,4f,58f);path.cubicTo(22f,77f,38f,75f,31f,92f);path.cubicTo(48f,69f,25f,46f,5f,45f);path.close()
-        fill(if(warm)color("#F0B59B")else color("#D6CDB1"));c.drawPath(path,p)
-        ellipse(c,-24f,1f,17f,8f,if(warm)color("#EFA085")else color("#DDD8B9"));ellipse(c,22f,5f,16f,8f,if(warm)color("#EFA085")else color("#DDD8B9"))
-        path.reset();path.moveTo(0f,-56f);path.cubicTo(-30f,-57f,-28f,-24f,-22f,-10f);path.cubicTo(-17f,14f,-12f,41f,-4f,60f);path.cubicTo(5f,51f,22f,19f,25f,-14f);path.cubicTo(33f,-39f,21f,-55f,0f,-56f);path.close()
-        val body=path;fill(base);c.drawPath(body,p);c.save();c.clipPath(body)
-        ellipse(c,-12f,-25f,17f,21f,spot);ellipse(c,15f,-2f,13f,18f,spot);ellipse(c,-7f,28f,11f,16f,spot)
-        line(if(warm)0x51F9DFBE else 0x50945335,1f);for(j in 0..9)for(i in -2..2){val px=i*9f+(j%2)*4f;val py=-12+j*6f;c.drawArc(px-4f,py-4f,px+4f,py+4f,0f,180f,false,p)}
-        c.restore();line(edge,1.25f);c.drawLine(0f,20f,2f,48f,p);ellipse(c,-16f,-38f,2.8f,4f,color("#263532"));ellipse(c,17f,-38f,2.8f,4f,color("#263532"));c.restore()
-    }
-    private fun pond(c:Canvas){
-        c.drawColor(u.skinHero);val water=if(d)color("#68958E")else color("#99BBB0")
-        for((x,y) in arrayOf(105f to 75f,315f to 152f,50f to 184f,370f to 38f)){for(k in 1..8){line((water and 0xFFFFFF) or ((155-k*11) shl 24),.9f);c.drawCircle(x,y,8f+k*k*1.45f,p)}}
-        lily(c,13f,60f,43f,28f);lily(c,59f,16f,23f,100f);lily(c,392f,149f,32f,188f);lily(c,360f,202f,17f,230f)
-        fish(c,158f,102f,28f,1.05f,false);fish(c,270f,97f,205f,.9f,true)
-        for(i in 0..14){val x=((i*i*17+52)%395).toFloat();val y=((i*53+18)%210).toFloat();c.save();c.rotate((i*43).toFloat(),x,y);ellipse(c,x,y,4.3f,2.2f,color("#EF916F"));c.restore()}
-    }
-    private fun signal(c:Canvas){
-        c.drawColor(u.skinHero);val g=if(d)color("#41493C")else color("#C4D2BB");val neon=if(d)color("#B3FF35")else color("#395C0A")
-        line(g,.8f);for(i in 0..16)c.drawLine(i*25f,0f,i*25f,216f,p);for(i in 0..9)c.drawLine(0f,i*24f,400f,i*24f,p)
-        line(if(d)0xFF859079.toInt()else 0xFF879680.toInt(),1.1f);c.drawLine(200f,0f,200f,216f,p);c.drawLine(0f,108f,400f,108f,p)
-        for(i in 0..79){val a=i*2*PI/80;val x=(200+97*cos(a)).toFloat();val y=(108+34*sin(2*a)).toFloat();val rx=(43+15*sin(a)).toFloat();val ry=(62+12*cos(a)).toFloat()
-            c.save();c.rotate((a*180/PI).toFloat()+38,x,y);line((neon and 0xffffff) or ((40+130*(.5+.5*cos(a+1.3))).toInt() shl 24),1.15f);c.drawOval(x-rx,y-ry,x+rx,y+ry,p);c.restore()}
-        line(u.ink,1.7f);for(x in listOf(13f,386f))for(y in listOf(13f,203f)){c.drawLine(x-5,y,x+5,y,p);c.drawLine(x,y-5,x,y+5,p)}
-    }
-    private fun desk(c:Canvas){
-        // Pixel art is deliberately quantized. No filtered scaling on playback.
-        c.save();c.scale(2.5f,216f/105f)
-        val top=if(d)color("#161E56")else color("#9469C7")
-        fill(Color.WHITE);p.shader=LinearGradient(0f,0f,0f,83f,intArrayOf(top,if(d)color("#514F9C")else color("#FF8691"),if(d)color("#E58CA4")else color("#FFDD8D")),floatArrayOf(0f,.52f,1f),Shader.TileMode.CLAMP);c.drawRect(0f,0f,160f,93f,p);p.shader=null
-        val sun=if(d)color("#FFF4DD")else color("#FFEA97");for(y in -8..8){val half=sqrt(64.0-y*y).toInt();rect(c,(106-half).toFloat(),(28+y).toFloat(),2*half+1f,1f,sun)}
-        for(i in 0..25)rect(c,((i*61+14)%143+8).toFloat(),((i*i*7+9)%42).toFloat(),1f,1f,color("#FFF3CD"))
-        val shades=arrayOf(if(d)color("#7F64AB")else color("#D07795"),if(d)color("#594B96")else color("#945886"),color("#563F79"))
-        val lit=if(d)color("#AA84D5")else color("#FFAE74")
-        for(j in 0..2){var x=0;var i=0;while(x<160){val w=6+(i*17+j*7)%13;val y=55+8*j-(i*11+j*3)%15;rect(c,x.toFloat(),y.toFloat(),w.toFloat(),90f-y,shades[j]);for(n in 0 until w/4)for(k in y+3 until 86 step 5)if((k+n+i)%3!=0)rect(c,(x+1+n*4).toFloat(),k.toFloat(),2f,2f,lit);x+=w+1;i++}}
-        val edge=color("#251E44");rect(c,0f,0f,160f,5f,edge);rect(c,0f,0f,9f,82f,edge);rect(c,55f,0f,4f,83f,edge);rect(c,136f,0f,5f,83f,edge);rect(c,151f,0f,9f,83f,edge);rect(c,0f,79f,160f,6f,edge);rect(c,0f,85f,160f,20f,color("#7E4863"));rect(c,0f,85f,160f,3f,lit);rect(c,0f,102f,160f,3f,edge)
-        // Books, cactus, lamp and a little pixel cat resting over a notebook.
-        for(i in 0..2){rect(c,(13+i*4).toFloat(),(87-i*5).toFloat(),37f-i*4,5f,edge);rect(c,(15+i*4).toFloat(),(88-i*5).toFloat(),33f-i*4,3f,arrayOf(color("#FFB57E"),color("#E68987"),color("#F9C4AA"))[i])}
-        poly(c,floatArrayOf(24f,70f,24f,62f,18f,62f,18f,50f,24f,50f,24f,55f,28f,55f,28f,42f,33f,42f,33f,59f,37f,59f,37f,52f,43f,52f,43f,64f,36f,64f,36f,70f),edge)
-        rect(c,21f,69f,22f,12f,color("#C5615C"));rect(c,24f,70f,16f,3f,color("#FFCB84"))
-        rect(c,130f,45f,5f,42f,edge);rect(c,122f,84f,18f,4f,edge);poly(c,floatArrayOf(111f,43f,117f,32f,130f,32f,137f,43f),edge);rect(c,116f,43f,16f,2f,color("#FFEC9A"))
-        rect(c,110f,76f,17f,11f,color("#211E40"));rect(c,112f,78f,13f,8f,color("#F5C7A5"));rect(c,127f,78f,4f,7f,color("#F5C7A5"))
-        rect(c,47f,94f,62f,7f,color("#FFD598"));rect(c,75f,95f,1f,5f,color("#BD655A"))
-        poly(c,floatArrayOf(52f,89f,52f,76f,56f,76f,56f,65f,61f,65f,69f,72f,75f,72f,82f,65f,86f,65f,86f,73f,97f,73f,97f,77f,106f,77f,106f,92f,57f,92f),edge)
-        poly(c,floatArrayOf(55f,88f,55f,78f,59f,78f,59f,70f,68f,75f,77f,75f,83f,70f,83f,76f,97f,76f,103f,82f,103f,89f),color("#EF8151"))
-        rect(c,59f,82f,6f,1f,edge);rect(c,74f,82f,6f,1f,edge);rect(c,67f,85f,2f,1f,edge);rect(c,87f,78f,3f,6f,color("#B7564A"));rect(c,94f,79f,3f,4f,color("#B7564A"));rect(c,61f,87f,17f,3f,color("#FFE1AE"));c.restore()
-    }
-    private fun pop(c:Canvas){
-        val hot=u.skinHero;val outline=color("#201335");val yellow=color("#FFDE39");val violet=color("#6454FF");val ivory=color("#FFFBE0")
-        c.drawColor(hot)
-        for(j in 0..19)for(i in 0..29)ellipse(c,i*14f+5f,j*11f+4f,1.05f,1.05f,0x35271332)
-        // Comic sticker bursts and outline-matched original star mascot with headphones.
-        ellipse(c,207f,200f,91f,6.5f,0x46201335)
-        c.save();c.translate(202f,98f);c.rotate(-7f)
-        line(outline,10f);path.reset();path.moveTo(-41f,36f);path.quadTo(-64f,76f,-103f,66f);c.drawPath(path,p);path.reset();path.moveTo(27f,39f);path.quadTo(34f,69f,75f,87f);c.drawPath(path,p);path.reset();path.moveTo(-62f,8f);path.quadTo(-89f,-9f,-107f,2f);c.drawPath(path,p);path.reset();path.moveTo(48f,-4f);path.quadTo(79f,22f,100f,-6f);c.drawPath(path,p)
-        poly(c,floatArrayOf(-113f,59f,-97f,63f,-104f,83f,-129f,85f,-138f,75f,-131f,64f),violet,outline,3f);poly(c,floatArrayOf(60f,77f,80f,74f,96f,89f,119f,91f,121f,103f,70f,108f),violet,outline,3f)
-        ellipse(c,-108f,-4f,15f,11f,ivory);ellipse(c,107f,-11f,15f,12f,ivory)
-        val points=FloatArray(20);for(i in 0..9){val a=(i*36-90)*PI/180;val r=if(i%2==0)82f else 37f;points[2*i]=(r*cos(a)).toFloat();points[2*i+1]=(r*sin(a)).toFloat()};poly(c,points,yellow,outline,4f)
-        line(outline,8.5f);c.drawArc(-44f,-48f,44f,37f,180f,180f,false,p);line(ivory,2f);c.drawArc(-36f,-42f,34f,20f,206f,67f,false,p)
-        fill(violet);c.drawRoundRect(-52f,-10f,-32f,26f,8f,8f,p);c.drawRoundRect(32f,-10f,52f,26f,8f,8f,p);line(outline,3f);c.drawRoundRect(-52f,-10f,-32f,26f,8f,8f,p);c.drawRoundRect(32f,-10f,52f,26f,8f,8f,p)
-        ellipse(c,-11f,-2f,4f,11f,outline);ellipse(c,13f,-2f,4f,11f,outline);line(outline,3f);c.drawArc(-14f,5f,20f,28f,5f,165f,false,p);c.restore()
-        spark(c,53f,33f,11f,ivory);spark(c,347f,158f,15f,ivory);spark(c,320f,30f,5f,ivory)
-        line(outline,2.5f);c.drawLine(330f,56f,339f,42f,p);c.drawLine(348f,62f,364f,54f,p);c.drawLine(34f,143f,18f,149f,p)
-    }
-    private fun smallOrbit(c:Canvas){
-        c.drawColor(u.skinHero);line(color("#9687D0"),4f);c.save();c.rotate(-22f,200f,108f);c.drawOval(76f,72f,324f,142f,p);c.restore();ellipse(c,200f,108f,42f,42f,u.lime);ellipse(c,194f,102f,18f,9f,Color.WHITE);spark(c,297f,59f,6f,u.peach)
+    override fun onDraw(canvas:Canvas){
+        val b=picture?:return
+        // Preserve aspect ratio with at most a small crop, even on tablets.
+        val scale=min(width*1.04f/b.width,height*1.08f/b.height)
+        val x=(width-b.width*scale)/2f;val y=(height-b.height*scale)/2f
+        dst.set(x,y,width-x,height-y)
+        canvas.drawBitmap(b,null,dst,brush)
     }
 }

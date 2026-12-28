@@ -2,7 +2,7 @@
 <resources>
     <string name="app_name">Student Focus</string>
     <string name="guard_name">Student Focus · app rules</string>
-    <string name="guard_description">Student Focus notices which app is on screen to apply your rules. For selected in-app rules it can inspect visible controls in supported apps. Processing stays on this phone. You can pause rules or turn this service off in Android Settings.</string>
+    <string name="guard_description">Student Focus notices which app is on screen to apply your rules. Optional rules check visible controls. Separately approved site or creator rules compare the visible address bar or creator handle locally. Processing stays on this phone. You can pause rules or turn this service off in Android Settings.</string>
     <string name="admin_label">Student Focus · uninstall reminder</string>
     <string name="admin_description">Optional: Android may ask you to turn this off before uninstalling. No administrator policies are requested. This cannot lock or erase your phone. Turn it off here or in Student Focus at any time.</string>
     <string name="widget_name">Focus timer shortcut</string>

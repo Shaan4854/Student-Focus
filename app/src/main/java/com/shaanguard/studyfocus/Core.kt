@@ -14,7 +14,7 @@ data class Rule(
 )
 
 object Rules {
-    val modes = setOf("BLOCK", "LIMIT", "DELAY", "SHORTS", "CHANNEL", "DOMAIN")
+    val modes = setOf("BLOCK", "LIMIT", "DELAY", "SHORTS", "CLIPS", "YT_HOME", "WEB_DENY", "WEB_ALLOW", "YT_DENY", "YT_ALLOW", "CHANNEL", "DOMAIN")
     private val packagePattern = Regex("[A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z][A-Za-z0-9_]*)*")
     private val essential = setOf(
         "android", "com.android.systemui", "com.android.settings", "com.android.permissioncontroller",
@@ -40,6 +40,7 @@ object Rules {
         require(rule.packageName.length <= 255 && packagePattern.matches(rule.packageName)) { "Select an app" }
         require(!isEssential(rule.packageName, ownPackage)) { "This app must stay accessible" }
         require(rule.mode in modes) { "Unknown rule type" }
+        if (rule.mode in ContentRules.types) require(ContentRules.valid(rule)) { "Check the app and target list" }
         require(rule.label.length <= 250 && rule.target.length <= 512) { "Rule text is too long" }
         require(rule.minutes in 1..1440) { "Daily limit must be 1–1440 minutes" }
         require(rule.delaySeconds in 1..3600) { "Delay must be 1–3600 seconds" }
@@ -149,4 +150,54 @@ internal class InterventionEpoch {
     fun invalidate() { current += 1L }
     fun accepts(generation: Long, consented: Boolean, enabled: Boolean): Boolean =
         generation == current && consented && enabled
+}
+
+/** New, explicit rule types only. Legacy DOMAIN and CHANNEL rows remain inert. */
+object ContentRules {
+    const val YT="com.google.android.youtube"
+    val players=mapOf("com.instagram.android" to "Reels","com.facebook.katana" to "Reels","com.snapchat.android" to "Spotlight")
+    val addressBars=mapOf("com.android.chrome" to "url_bar","com.microsoft.emmx" to "url_bar",
+        "org.mozilla.firefox" to "mozac_browser_toolbar_url_view")
+    val websites=setOf("WEB_DENY","WEB_ALLOW")
+    val creators=setOf("YT_DENY","YT_ALLOW")
+    val fields=websites+creators
+    val types=fields+setOf("CLIPS","YT_HOME")
+    fun choices(pkg:String):List<Pair<String,String>> = when(pkg){
+        YT -> listOf("SHORTS" to "YouTube Shorts","YT_HOME" to "YouTube Home",
+            "YT_DENY" to "Block listed creators","YT_ALLOW" to "Study creators only")
+        in players -> listOf("CLIPS" to ("Block "+players.getValue(pkg)))
+        in addressBars -> listOf("WEB_DENY" to "Block listed sites","WEB_ALLOW" to "Study sites only")
+        else -> emptyList()
+    }
+    private val host=Regex("""(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?[.])+[a-z]{2,63}""")
+    private val handle=Regex("@[a-z0-9_.-]{3,30}")
+    fun entries(target:String)=target.split(',').map{it.trim().lowercase(java.util.Locale.ROOT)}
+    fun valid(rule:Rule):Boolean{
+        if(rule.target.length>512 || choices(rule.packageName).none{it.first==rule.mode})return false
+        if(rule.mode !in fields)return rule.target.isEmpty()
+        val pattern=if(rule.mode in websites)host else handle
+        val targets=entries(rule.target)
+        return targets.size<=20 && targets.all{it.length<=253&&pattern.matches(it)}
+    }
+    fun hostname(raw:String):String?{
+        if(raw.length !in 4..2048 || raw.any{it.isWhitespace()||it=='\\'||it.isISOControl()})return null
+        val uri=try{java.net.URI(if("://" in raw)raw else "//$raw")}catch(_:java.net.URISyntaxException){return null}
+        if(uri.scheme!=null&&uri.scheme.lowercase(java.util.Locale.ROOT) !in listOf("http","https"))return null
+        if(uri.rawUserInfo!=null||uri.port !in -1..65535)return null
+        return uri.host?.lowercase(java.util.Locale.ROOT)?.removeSuffix(".")?.takeIf{it.length<=253&&host.matches(it)}
+    }
+    fun creator(raw:String)=raw.lowercase(java.util.Locale.ROOT).takeIf{handle.matches(it)}
+    /** Union simultaneous allow lists. A separate explicit denial always wins. */
+    fun matchingId(rules:List<Rule>,value:String?):Long?{
+        if(value==null)return null
+        var restricted:Long?=null
+        var permitted=false
+        for(rule in rules){
+            if(rule.mode !in fields)continue
+            val matches=entries(rule.target).any{value==it || (rule.mode in websites && value.endsWith(".$it"))}
+            if(rule.mode.endsWith("_DENY")){if(matches)return rule.id}
+            else {restricted=rule.id;permitted=permitted||matches}
+        }
+        return if(permitted)null else restricted
+    }
 }

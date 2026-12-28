@@ -4,7 +4,7 @@ import argparse,json,subprocess,time,shlex,re,sys,hashlib,os,io,csv,unicodedata
 from pathlib import Path
 p=argparse.ArgumentParser();p.add_argument('--serial',required=True);p.add_argument('--fresh-disposable',action='store_true',required=True);p.add_argument('--phase',choices=['setup','base','offline','timer','rules','settings','insights','showcase','admin','guard','collect','system-settings','themes','ensure-rule'],required=True);p.add_argument('--out',required=True); args=p.parse_args()
 assert args.serial.startswith('emulator-'),"Use a synthetic test emulator, NEVER a user's phone."
-P=Path(__file__).resolve().parent.parent; O=Path(args.out);O.mkdir(parents=True,exist_ok=True);source_ns='com.shaanguard.studyfocus';pk=os.environ.get('FOCUS_QA_PACKAGE',source_ns+'.themes');act=pk+'/'+source_ns+'.MainActivity';fx='org.focusqa.fixture'; app=Path(os.environ.get('FOCUS_QA_APK',str(P/'build/outputs/apk/Student-Focus-Themes-v0.3.0-preview.apk')))
+P=Path(__file__).resolve().parent.parent; O=Path(args.out);O.mkdir(parents=True,exist_ok=True);source_ns='com.shaanguard.studyfocus';pk=os.environ.get('FOCUS_QA_PACKAGE',source_ns+'.themes');act=pk+'/'+source_ns+'.MainActivity';fx='org.focusqa.fixture'; app=Path(os.environ.get('FOCUS_QA_APK',str(P/'build/outputs/apk/Student-Focus-Themes-v0.4.0-preview.apk')))
 def adb(*a,limit=120,binary=False):
  x=subprocess.run(['adb','-s',args.serial,*map(str,a)],stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=limit)
  if x.returncode: raise RuntimeError(x.stdout.decode(errors='replace'))

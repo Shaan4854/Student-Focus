@@ -36,5 +36,8 @@ fun main() {
     test("reasonable full player",e.largePlayer(1000,1500,1000,2000))
     test("exact threshold",e.largePlayer(550,900,1000,2000))
     test("invalid window",!e.largePlayer(1000,2000,0,0))
+    test("correct player app",GranularClassifier.player("com.instagram.android","com.instagram.android:id/clips_viewer_view_pager"))
+    test("foreign control",!GranularClassifier.player("com.snapchat.android","com.instagram.android:id/clips_viewer_view_pager"))
+    test("unrelated player",!GranularClassifier.player("com.facebook.katana",null))
     println("PASS $n guard decision contracts")
 }

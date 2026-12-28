@@ -159,7 +159,14 @@ object UsageReader {
             val midnight = now.toLocalDate().atStartOfDay(now.zone)
             val end = now.toInstant().toEpochMilli()
             val start = midnight.toInstant().toEpochMilli()
-            val events = manager.queryEvents(midnight.minusHours(6).toInstant().toEpochMilli(), end) ?: return null
+            val since=midnight.minusHours(6).toInstant().toEpochMilli()
+            // Filter at source on Android 15+. Keep screen, keyguard and boot events
+            // from all packages, including those outside the target application.
+            val events = (if(Build.VERSION.SDK_INT>=35){
+                val query=android.app.usage.UsageEventsQuery.Builder(since,end)
+                    .setEventTypes(1,2,23,15,16,17,18,26,27).build()
+                manager.queryEvents(query)
+            }else manager.queryEvents(since,end))?:return null
             val evidence = UsageAccumulator(start, end)
             val event = UsageEvents.Event()
             var usable = false

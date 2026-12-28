@@ -1,4 +1,6 @@
 # Offline Android build
+For **Student Focus Lab**, run `FOCUS_VARIANT=lab bash tools/build.sh` after bootstrap. Output is `build/outputs/apk/Student-Focus-Lab-v0.4.0.apk` with install ID `com.shaanguard.studyfocus.lab`. Lab has no Internet permission and no release checks. Verify using `python3 tests/verify_packaged_platform.py --lab ../studyfocus-toolchain/sdk/build-tools/35.0.0/aapt2 build/outputs/apk/Student-Focus-Lab-v0.4.0.apk`. Default builds still produce Themes.
+
 Native Android SDK app, minSdk 26 (Android 8), targetSdk 35 (Android 15). No game client/APK materials are used. Released package contains Kotlin stdlib; no third-party UI or analytics SDKs. Host tools and signing credentials stay outside the source directory.
 
 ## Linux x86-64 from clean checkout
@@ -9,10 +11,10 @@ python3 tools/bootstrap.py
 ```
 The bootstrap downloads SDK 35 platform rev 2 + build-tools 35.0.0 from Google and D8 8.9.35 (for Kotlin 2.1-compatible metadata), Kotlin 2.1.20 compiler, stdlib and compiler dependencies from Maven Central. Exact HTTPS URLs and SHA-256 digests: `dependencies.lock.json`. Default sibling folder: `../studyfocus-toolchain`; set `FOCUS_TOOLCHAIN` to use another. For pre-installed toolchains set `ANDROID_SDK_ROOT` and `KOTLIN_LIB_DIR` instead. No Kotlin compiler/runtime is fetched when building if already bootstrapped.
 
-Artifact: `build/outputs/apk/Student-Focus-Themes-v0.3.0-preview.apk`. Linker resolves and compiles native resources, generates R, runs Kotlin/JVM + D8, aligns APK, and signs + verifies it. This is an optimized non-debuggable sideload build; it does **not** imply store approval. Only install APKs you trust.
+Artifact: `build/outputs/apk/Student-Focus-Themes-v0.4.0-preview.apk`. Linker resolves and compiles native resources, generates R, runs Kotlin/JVM + D8, aligns APK, and signs + verifies it. This is an optimized non-debuggable sideload build; it does **not** imply store approval. Only install APKs you trust.
 
 ## Signing and updates
-The recovered 0.2.2 source archive does not contain the previous private signing key, and the original development environment has been reset. **By default this 0.3.0 build is a separate Themes preview**: launcher label `Student Focus Themes`, install ID `com.shaanguard.studyfocus.themes`, with its own independent local data and permission grants. Do not uninstall an old Student Focus installation to install the preview. It is not an in-place update, and data/rules do not migrate automatically.
+The recovered 0.2.2 source archive does not contain the previous private signing key, and the original development environment has been reset. **By default this 0.4.0 build is a separate Themes preview**: launcher label `Student Focus Themes`, install ID `com.shaanguard.studyfocus.themes`, with its own independent local data and permission grants. Do not uninstall an old Student Focus installation to install the preview. It is not an in-place update, and data/rules do not migrate automatically.
 
 The build uses a temporary staging tree so the original Kotlin namespace and canonical source stay intact. It expands every declared component to its original fully qualified class name, uses distinct package-specific labels and shortcut action, and prevents preview rules from targeting either Student Focus installation. These changes do not edit phone-wide settings.
 
@@ -30,7 +32,7 @@ FOCUS_VARIANT=original FOCUS_KEYSTORE=/secure/path/to/existing.p12 FOCUS_KEY_ALI
 unset FOCUS_KEY_PASS
 ```
 
-The original mode signs `Student-Focus-v0.3.0.apk` and refuses delivery if its certificate fingerprint differs from the original one. Keep the current app and its data; original mode is not available here because the original private key was not recovered. Rebuilding a preview requires retaining its private test key or issuing a new separate preview, not replacing it silently.
+The original mode signs `Student-Focus-v0.4.0.apk` and refuses delivery if its certificate fingerprint differs from the original one. Keep the current app and its data; original mode is not available here because the original private key was not recovered. Rebuilding a preview requires retaining its private test key or issuing a new separate preview, not replacing it silently.
 
 ### Preserve the preview signer for subsequent signed updates
 For continuing preview releases, use one owner-controlled signing identity on a trusted build machine and retain it outside the repository:

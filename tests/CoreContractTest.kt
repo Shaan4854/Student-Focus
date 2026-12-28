@@ -47,7 +47,31 @@ fun main() {
         any.copy(mode="DOMAIN",target="   "),any.copy(mode="CHANNEL",target="")).forEach { bad ->
         throws("Reject invalid rule $bad") { Rules.validate(bad) }
     }
-    for(mode in Rules.modes) { Rules.validate(any.copy(mode=mode, target="example.org")); assertions++ }
+    for(mode in Rules.modes-ContentRules.types){ Rules.validate(any.copy(mode=mode,target="example.org")); assertions++ }
+    val web=Rule(1,"com.android.chrome",mode="WEB_ALLOW",target="SCHOOL.org, books.edu")
+    val deny=web.copy(id=2,mode="WEB_DENY",target="chat.school.org")
+    val creator=Rule(3,ContentRules.YT,mode="YT_DENY",target="@sample")
+    for(rule in listOf(web,deny,creator,creator.copy(mode="YT_ALLOW"),creator.copy(mode="YT_HOME",target=""),
+            Rule(4,"com.instagram.android",mode="CLIPS"))){Rules.validate(rule);assertions++}
+    throws("no arbitrary package"){Rules.validate(web.copy(packageName="com.example.unrelated"))}
+    throws("invalid creator"){Rules.validate(creator.copy(target="@my name"))}
+    for(value in listOf("","a","*.school.org","school.org/login","example.org,","user@example.org","a..com",
+            (1..21).joinToString(","){"a.com"}))throws("bad target"){Rules.validate(web.copy(target=value))}
+    val content=ContentRules
+    val checks=listOf(web,deny)
+    eq(content.hostname("https://WWW.School.org:443/math?q=test"),"www.school.org","only host")
+    eq(content.hostname("school.org/abc"),"school.org","scheme omitted")
+    for(value in listOf("file:///etc/test","https://student@school.org","about:blank","search text","http://","data:text/plain","a..org","https://foo.org:99999","https://127.0.0.1","https://a.org\\evil"))eq(content.hostname(value),null,"unknowns pass")
+    eq(content.matchingId(checks,null),null,"missing bar")
+    eq(content.matchingId(checks,"books.edu"),null,"second entry")
+    eq(content.matchingId(checks,"www.school.org"),null,"subdomain")
+    eq(content.matchingId(checks,"ourschool.org"),1L,"dot boundary")
+    eq(content.matchingId(checks,"school.org.example.com"),1L,"prefix")
+    eq(content.matchingId(checks,"chat.school.org"),2L,"deny wins")
+    eq(content.matchingId(checks+web.copy(id=7,target="test.net"),"test.net"),null,"study lists combine")
+    eq(content.matchingId(listOf(creator),content.creator("@SAMPLE")),3L,"exact handle")
+    eq(content.matchingId(listOf(creator),content.creator("@sample.other")),null,"no partial handle")
+    eq(content.creator("some text @sample"),null,"no free text")
     val multi=UsageAccumulator(100,500)
     multi.step(50,1,"pkg","A"); multi.step(150,1,"pkg","B"); multi.step(200,2,"pkg","A")
     multi.step(220,16,null,null); multi.step(221,17,null,null); multi.step(230,15,null,null)

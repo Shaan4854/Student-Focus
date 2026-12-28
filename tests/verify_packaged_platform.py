@@ -18,10 +18,14 @@ def main():
     p=argparse.ArgumentParser()
     p.add_argument("aapt2",type=pathlib.Path)
     p.add_argument("apk",type=pathlib.Path)
+    p.add_argument("--lab", action="store_true")
     a=p.parse_args()
     def tree(path): return run(a.aapt2,["dump","xmltree",a.apk,"--file",path])
     privs=run(a.aapt2,["dump","permissions",a.apk])
-    require(set(re.findall(r"uses-permission(?:-sdk-\d+)?: name='([^']+)'",privs))=={"android.permission.PACKAGE_USAGE_STATS","android.permission.INTERNET"},"Unexpected manifest permission set")
+    expected={"android.permission.PACKAGE_USAGE_STATS"}
+    if not a.lab:expected.add("android.permission.INTERNET")
+    else:require("com.shaanguard.studyfocus.lab" in privs,"Unexpected lab identity")
+    require(set(re.findall(r"uses-permission(?:-sdk-\d+)?: name='([^']+)'",privs))==expected,"Unexpected manifest permission set")
     man=tree("AndroidManifest.xml")
     require(re.search(r"android:allowBackup[^\n]*=(false|0x0|0)\b",man),"Backup not disabled")
     require("android:dataExtractionRules" in man and "android:fullBackupContent" in man,"Missing backup rule references")
@@ -48,7 +52,7 @@ def main():
     require("canPerformGestures" not in guard and "canTakeScreenshot" not in guard,"Unexpected accessibility specialty")
     wid=tree("res/xml/widget_info.xml")
     require(re.search(r'android:updatePeriodMillis[^\n]*=(?:0x0|0)\b',wid),"Polling widget")
-    print("PASS: packaged permission allowlist, protected components, opt-in update network permission only, zero admin policies, "+ 
+    print("PASS: packaged permission allowlist, protected components, variant-specific network policy, zero admin policies, "+
           "disclosed non-gesture accessibility service, no widget polling, 27 explicit backup/transfer exclusions.")
 if __name__ == "__main__":
     try: main()

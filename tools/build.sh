@@ -10,16 +10,17 @@ mkdir -p "$O/outputs/apk" "$W/gen" "$W/rclasses" "$W/classes" "$W/dex"
 # Use FOCUS_VARIANT=original only with the owner-controlled matching signing key.
 VARIANT="${FOCUS_VARIANT:-themes}"
 case "$VARIANT" in
- themes) DEST=Student-Focus-Themes-v0.3.0-preview.apk ;;
+ lab) DEST=Student-Focus-Lab-v0.4.0.apk ;;
+ themes) DEST=Student-Focus-Themes-v0.4.0-preview.apk ;;
  original)
   : "${FOCUS_KEYSTORE:?Supply your owner-controlled original signing key}"
-  DEST=Student-Focus-v0.3.0.apk ;;
- *) echo 'FOCUS_VARIANT must be themes or original' >&2; exit 2 ;;
+  DEST=Student-Focus-v0.4.0.apk ;;
+ *) echo 'FOCUS_VARIANT must be themes, lab or original' >&2; exit 2 ;;
 esac
 python3 "$P/tools/stage-variant.py" "$P/app/src/main" "$W/staged" "$VARIANT"
 [ -s "$A" ] && [ -s "$K/kotlin-stdlib-2.1.20.jar" ] && [ -x "$B/aapt2" ] || { echo "Missing SDK 35 / Kotlin 2.1.20; run tools/bootstrap.py first." >&2; exit 1; }
 "$B/aapt2" compile --dir "$W/staged/res" -o "$W/res.zip"
-"$B/aapt2" link -o "$W/base.apk" --manifest "$W/staged/AndroidManifest.xml" --custom-package com.shaanguard.studyfocus --java "$W/gen" -A "$P/app/src/main/assets" --min-sdk-version 26 --target-sdk-version 35 --version-code 5 --version-name '0.3.0' --auto-add-overlay -I "$A" "$W/res.zip"
+"$B/aapt2" link -o "$W/base.apk" --manifest "$W/staged/AndroidManifest.xml" --custom-package com.shaanguard.studyfocus --java "$W/gen" -A "$P/app/src/main/assets" --min-sdk-version 26 --target-sdk-version 35 --version-code 6 --version-name '0.4.0' --auto-add-overlay -I "$A" "$W/res.zip"
 mapfile -t RJ < <(find "$W/gen" -name '*.java' | sort)
 java -m jdk.compiler/com.sun.tools.javac.Main -source 8 -target 8 -Xlint:-options -classpath "$A" -d "$W/rclasses" "${RJ[@]}"
 mapfile -t KT < <(find "$W/staged/java" -name '*.kt' | sort)

@@ -1,0 +1,68 @@
+# Student Focus 0.4.0 • Feature map and implementation decisions
+
+## What this comparison can establish
+
+The starting point is Student Focus commit e381aae on main. The reference is the Android package ai.regainapp 80.4.2264 supplied for this comparison, plus the [public product page](https://www.regainapp.ai/) and [Play listing](https://play.google.com/store/apps/details?id=ai.regainapp). I inspected manifest declarations and resource names, not a signed-in paid account. No reference APK, third-party code, media, backend keys or entitlement logic is distributed here.
+
+There are 46 premium ad or promo title keys in this build. Several are duplicates across promotions. Six numbered app-blocking slides have generic labels. A resource can describe a retired feature or an experiment. A premium mention indicates how a feature was promoted, **not proof of the current free/paid boundary**. No purchase is required in Student Focus. This is a feature-family inventory, not a claim of complete behavioral parity.
+
+**Reading the tables** • Existing means present in the starting source. New indicates code in this branch. Partial covers a narrower behavior. Experimental means live compatibility is unconfirmed. Open indicates missing work. Excluded records a deliberate product or safety boundary.
+
+## Premium promotion inventory
+
+| Reference surface | Student Focus coverage | Where and limitations |
+|---|---|---|
+| App block and six numbered slides | Existing | Rules → Add an app rule. One selected eligible app per rule. No assertion that the six slide numbers represent six distinct controls. |
+| Unlimited app limits | Existing | Multiple rules without a paid quota. Daily 1–1,440 minutes per app. Android Usage Access is separate. Unknown usage cannot exhaust a budget. |
+| Unlimited schedules | Existing | Multiple weekday masks and overnight windows without a paywall. The selected start day owns the overnight tail. New pagination at 15 rules per page. |
+| Strict mode, strict limits, strict short-video and website blocks | Partial | User-selected windows and focus gates apply to each mode. New optional ten-second reflection for pause/end allows immediate exit. No irreversible lock, PIN trap or disabled recovery. |
+| Shorts and Reels bundle, standalone Shorts | Experimental | YouTube player IDs and on-screen size check. New candidate signatures for Instagram and Facebook Reels and Snapchat Spotlight. Structural evidence only. |
+| YouTube home | Experimental, new | Requires a recognized selected home tab. Does not suppress normal player controls. |
+| Distracting channels and YouTube study mode | Experimental, new | Comma-separated exact @handles for deny or study lists. Requires a visible, non-editable, unique recognized handle. No search restriction or video classification. |
+| Website block, distracting sites and browser study mode | Experimental, new | Exact domains and subdomains, optional allow lists. Candidate Chrome, Edge and Firefox address labels. No VPN, DNS redirect or browser history. Hidden or editable address bars pass. |
+| Adult-content filter | Open | A user can enter individual domains. No automatic categorization or curated database. |
+| Blocking notifications, including first-time promotion | Partial | Settings opens Android Do Not Disturb. No automatic switching, message capture, selective notification blocking, digest or later inbox. |
+| Block floating windows and split screen | Excluded | The guard clears for ambiguous windows, PiP, keyboard or split screen. It never changes Android multi-window behavior. |
+| Block launcher or phone home | Excluded | Home is always available. No kiosk, replacement launcher or navigation blocking. |
+| Uninstall protection | Existing | Optional Android Device Admin receiver, zero requested policies, explicit removal in app or Android. No device ownership, lock, reset or password privilege. |
+| Pomodoro | Existing | Work, breaks, rounds, pause, resume and completion. Break time excluded from work totals and focus-only blocking. |
+| Study stats | Extended | Last seven days, daily selection, today / rolling 7 days / month-to-date top 10 subjects, streak, weekly intervention counts, paged journal and export. |
+| Premium themes | Extended | Five native directions with ten original day/night illustrations. Little Orbit remains available. No subscription. |
+| Focus music | Partial | Original locally synthesized rain on the Focus screen. No music catalog or background audio service. |
+| Focus on PC | Excluded | Android only. No cross-device agent, desktop linking or cloud sync. |
+
+## Other surfaces found in names, descriptions or the manifest
+
+| Family and example evidence | Implementation and gaps |
+|---|---|
+| Permission setup, Accessibility service, admin receiver, usage stats | Separate disclosures. Timer, plans, art and journal need none of these. A new site or creator rule needs its own acknowledgement. Android grants remain user-controlled. |
+| Opening friction, once-only emergency access and reminders | Existing opening delay of 1–3,600 seconds. Home or pause protection for five minutes at intervention. Fifteen-minute global pause in Settings. No daily emergency token, per-app reminder or mandatory penalty. |
+| Focus setup, timer, focus schedule, pause, sleep prompt | Countdown, Pomodoro, stopwatch, editable task or subject, one-tap presets, weekly timetable. Timetable starts manually. No alarm, snooze queue, scheduled auto-start or bedtime tracking. |
+| Study tags, calendars, goals and exam selection | Local subject text, daily totals, date and work goal per exam, weekly study slots, new Plan tab. No separate tag CRUD, exam catalog, voice entry or generated syllabus. Existing safety caps are 50 exam plans and 50 weekly blocks. |
+| Session end, badges, milestones, streaks, study stamp | New receipt on manual end or visible timer finish. One logged minute per day qualifies for a streak. Up to 365 days retained. Three badges recompute from weekly work and enabled rules. No artificial points or predicted time saved. |
+| Usage detail, daily/weekly reports and distribution | Top app totals today, only with Usage Access. Journal and actual pause counts are separate. No historic per-app screen-time warehouse, productivity score, challenge ranking or report notifications. |
+| Focus widget, tile, streak widget, floating focus bubble | Existing manual widget and tile shortcuts. No always-on bubble, live widget polling or streak widget. |
+| Notification listener, call exceptions, batching, inbox, reminders | Open. The Lab app requests no notification access. Calls, dialer and system surfaces stay available. |
+| Social study, groups, live focus, leaderboards, friends, challenges, share cards, referrals and creator rewards | Excluded from private offline scope. Local document export stays available. |
+| Login, subscription, trials, billing, desktop pairing, online integrations, campaigns and remote experiments | Excluded. Lab removes Internet permission and hides GitHub checks. The other build variants retain the repo's opt-in release check. |
+| Voice, camera, setup questionnaires and account recovery | No camera, microphone or account. No inference of user identity. Rules can be disabled and local records erased independently of system grants. |
+
+## Native design and engineering decisions
+
+| Choice | Alternative considered | Reason |
+|---|---|---|
+| Paper Skies as the fresh Lab default, retain Little Orbit and stored choices | Replace prior settings | Preserve existing selections. Original cat pilot, koi, waveform, pixel cat and headphone star have Daylight and Midnight art. |
+| Native Kotlin controls with one-shot motion and bounded offline WebP scenes | WebView or continuous animated wallpaper | Real app state, no script bridge, lower idle work. The scenes are static after entry. These are native adaptations of the five concepts, not frame-identical HTML animations. |
+| Today, Rules, Focus, Plan, Insights with settings in the header | Planning below the timer | Keep exams and the weekly timetable directly accessible. Countdown, Pomodoro and stopwatch share one session state machine. |
+| Paginated history and rule list, indexed day count, aggregate by subject | Materialize the entire journal on home | Bound list views and avoid up to 10,000 history objects on each home refresh. |
+| 2,304 KiB decoded scene cache, smaller thumbnails and light mode | Decode each card at viewport resolution | Cache limits its own retained objects. Attached views and other app memory are additional. Battery Saver or a low-RAM classification is sampled when UI is constructed. |
+| Separate Lab install with an independent test key | Same-ID upgrade | Original private signer is unavailable. No existing data or grant is transferred. |
+| User-entered ASCII names, 20 entries per list, 512 characters total | Background browsing history or remote classification | Local deterministic matching with explicit consent. Overlapping study lists combine. An explicit denial wins. Unrecognized pages, Unicode names and ambiguous controls can pass. |
+| Event-driven intervention and local timer reconciliation | Permanent foreground worker or exact alarms | Preserve battery and normal Android system UI. No promise of notification or enforcement while force-stopped. |
+
+## Engineering handoff
+
+* **Rules** live in Core.kt and FocusStore.kt. GuardService.kt restricts drawing to an eligible, proven app window. GranularClassifier.kt performs one bounded walk, at most 96 nodes and 12 levels. Only active site/creator rules inspect a specifically identified label. No event text, user typing, screenshots or observed URLs are recorded. The configured target list is stored locally. An app update may make these rules ineffective. Treat all granular modes as prototypes until a compatibility matrix exists.
+* **Study** uses SessionStore.kt for SQLite, FocusPages.kt for timers, planning, history and summaries. The journal uses the local finish date. Sessions crossing midnight are counted on the end date. Background completion is reconciled on the next read. No learning or attention metric is inferred.
+* **Permissions** are declared in AndroidManifest.xml and res/xml. Platform.kt requests the Android confirmation flow. Deactivate admin via Settings → Device Admin or Android's Device admin apps page, then uninstall normally. Revoke Accessibility and Usage Access separately whenever desired. See [Android administration](https://developer.android.com/work/device-admin) and [Accessibility services](https://developer.android.com/guide/topics/ui/accessibility/service).
+* **Before wider distribution** verify on physical devices with consent. Test allow/deny in supported browser and video versions, keyboard, phone call, notifications, split screen, rotation, admin removal, launcher, permission revocation, reboot and a long idle period. Measure actual battery cost with the guard off, ordinary rules, content rules, and foreground rain separately. Use the same device, screen brightness and workload for each comparison. Keep the thermal and OS power mode consistent.

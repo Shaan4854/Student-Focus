@@ -25,7 +25,7 @@ class MainActivity : Activity() {
     private val store by lazy { FocusStore.get(this) }
     private val workers=Executors.newSingleThreadExecutor()
     private var tab="today"
-    private val tabs=listOf("today","rules","focus","insights")
+    private val tabs=listOf("today","rules","focus","plan","insights")
     private val pages=tabs+"settings"
     lateinit var ui:UiKit
         private set
@@ -38,6 +38,7 @@ class MainActivity : Activity() {
     private var previousNav=-1
     private var tabChanged=false
     private var ruleFilter="All"
+    private var rulePage=0
     private var todayBoundary=Long.MAX_VALUE
     private var clockListening=false
     private val clockChange=object:BroadcastReceiver(){
@@ -69,6 +70,8 @@ class MainActivity : Activity() {
 
     override fun onCreate(state:Bundle?){
         super.onCreate(state)
+        if(packageName.endsWith(".lab")&&!store.prefs.contains(UiKit.THEME_KEY))
+            store.prefs.edit().putString(UiKit.THEME_KEY,"paper").apply()
         tab=(state?.getString("page")?:intent?.getStringExtra("tab")?:"today").lowercase(Locale.ROOT).takeIf{it in pages}?:"today"
         state?.getIntArray("offsets")?.forEachIndexed{i,n->if(i<pages.size)tabScroll[pages[i]]=n}
         applyDisplayTheme()
@@ -88,11 +91,15 @@ class MainActivity : Activity() {
         val filter=IntentFilter().apply{addAction(Intent.ACTION_TIME_CHANGED);addAction(Intent.ACTION_TIMEZONE_CHANGED);addAction(Intent.ACTION_DATE_CHANGED)}
         clockListening=runCatching{if(Build.VERSION.SDK_INT>=33)registerReceiver(clockChange,filter,Context.RECEIVER_NOT_EXPORTED) else registerReceiver(clockChange,filter);true}.getOrDefault(false)
         if(started)refresh();started=true
-        if(store.prefs.getBoolean(UpdateChecker.OPT_IN,false))checkUpdates(false)
+        if(!packageName.endsWith(".lab")&&store.prefs.getBoolean(UpdateChecker.OPT_IN,false))checkUpdates(false)
     }
     override fun onPause(){resumed=false;store.prefs.unregisterOnSharedPreferenceChangeListener(listener);if(clockListening)unregisterReceiver(clockChange);clockListening=false;main.removeCallbacks(repaint);super.onPause()}
     override fun onSaveInstanceState(out:Bundle){rememberScroll();out.putString("page",tab);out.putIntArray("offsets",pages.map{tabScroll[it]?:0}.toIntArray());super.onSaveInstanceState(out)}
     override fun onNewIntent(i:Intent){super.onNewIntent(i);setIntent(i);i.getStringExtra("tab")?.let{navigate(it)}}
+    override fun onTrimMemory(level:Int){
+        super.onTrimMemory(level)
+        if(level>=android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW)SceneCache.trim()
+    }
     override fun onDestroy(){workers.shutdownNow();super.onDestroy()}
     override fun onBackPressed(){if(tab!="today")navigate("today") else super.onBackPressed()}
     @Deprecated("Framework delegate")
@@ -137,13 +144,14 @@ class MainActivity : Activity() {
         surface=FrameLayout(this);outer.addView(surface,LinearLayout.LayoutParams(-1,0,1f))
         val v=when(tab){
             "focus"->FocusPages.focus(this)
+            "plan"->FocusPages.planner(this)
             "insights"->FocusPages.insights(this)
             "rules"->rulesPage()
             "settings"->settingsPage()
             else->if(ui.style=="orbit")todayPage()else themedTodayPage()
         }
         displayed=v;if(Build.VERSION.SDK_INT>=28)v.accessibilityPaneTitle=tab.replaceFirstChar{it.uppercaseChar()};surface.addView(v);if(v is ScrollView){val y=tabScroll[tab]?:0;if(y>0)v.post{v.scrollTo(0,y)}}
-        val animateTransition=tabChanged && ValueAnimator.areAnimatorsEnabled()
+        val animateTransition=tabChanged && !ui.economy && ValueAnimator.areAnimatorsEnabled()
         if(animateTransition){v.alpha=.76f;v.translationY=ui.dp(6).toFloat();v.animate().alpha(1f).translationY(0f).setDuration(190).start()}
         val previous=previousNav;tabChanged=false;previousNav=-1
         ui.divider(outer);val bar=FrameLayout(this);bar.setBackgroundColor(ui.surface)
@@ -153,7 +161,7 @@ class MainActivity : Activity() {
         for(key in tabs){
             val chosen=key==tab
             val item=ui.column();item.gravity=Gravity.CENTER;item.minimumHeight=ui.dp(53);item.isFocusable=true;ui.ripple(item,Color.TRANSPARENT,15)
-            val icon=FieldIcon(this,if(key=="today")ui.skinGlyph else key,if(chosen)if(ui.style=="orbit")ui.accent else ui.skinActionInk else ui.muted);icon.importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            val icon=FieldIcon(this,if(key=="today")ui.skinGlyph else if(key=="plan")"calendar" else key,if(chosen)if(ui.style=="orbit")ui.accent else ui.skinActionInk else ui.muted);icon.importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO
             item.addView(icon,LinearLayout.LayoutParams(ui.dp(21),ui.dp(21)));ui.gap(item,3)
             val title=key.replaceFirstChar{it.uppercaseChar()};val labelView=ui.text(title,12,if(chosen)ui.accent else ui.muted,if(chosen)730 else 500)
             labelView.gravity=Gravity.CENTER;labelView.textAlignment=View.TEXT_ALIGNMENT_CENTER;labelView.importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO;item.addView(labelView,LinearLayout.LayoutParams(-1,-2))
@@ -215,7 +223,7 @@ class MainActivity : Activity() {
         }
         return b
     }
-    private fun badges(week:Map<LocalDate,Long>,allRules:List<Rule>){
+    fun badges(week:Map<LocalDate,Long>,allRules:List<Rule>){
         val minutesDone=week.values.sum()>=60_000;val days=week.values.count{it>=60_000};val enabled=allRules.count{it.enabled}
         val body=ui.column();ui.pad(body,18,5,18,14)
         fun badge(icon:String,name:String,info:String,earned:Boolean){
@@ -225,7 +233,7 @@ class MainActivity : Activity() {
         badge("spark","Ignition","File one minute of study this week.",minutesDone)
         badge("orbit","Constellation","Log a minute on three of the last seven days (${days.coerceAtMost(3)}/3).",days>=3)
         badge("shield","Boundary keeper","Enable an app rule ($enabled enabled).",enabled>0)
-        AlertDialog.Builder(this).setTitle("Your orbit badges").setView(ui.scroll(body)).setPositiveButton("Got it",null).show()
+        AlertDialog.Builder(this).setTitle("Weekly badges").setView(ui.scroll(body)).setPositiveButton("Got it",null).show()
     }
     private fun todayPage():View{
         val c=ui.body();val now=ZonedDateTime.now();todayBoundary=now.toLocalDate().plusDays(1).atStartOfDay(now.zone).toInstant().toEpochMilli()
@@ -246,7 +254,7 @@ class MainActivity : Activity() {
         row.addView(seed,LinearLayout.LayoutParams(ui.dp(size),ui.dp(if(size<100)90 else 102)))
         seed.isFocusable=true;seed.contentDescription="Orbit seed. Tap for a short study cue."
         var cue=-1;val cues=listOf("Pick one page to finish.","Keep a rough-work page handy.","Write the first tiny step.")
-        seed.setOnClickListener{cue=(cue+1)%cues.size;tip.text=cues[cue];seed.greet();seed.announceForAccessibility(cues[cue])}
+        seed.setOnClickListener{cue=(cue+1)%cues.size;tip.text=cues[cue];if(!ui.economy)seed.greet();seed.announceForAccessibility(cues[cue])}
         panel.addView(row)
         val choices=ui.horizontal();val options=listOf(15,25,45)
         val action=ui.action(if(active!=null)"Open session" else "Start $preset min"){
@@ -257,7 +265,7 @@ class MainActivity : Activity() {
             choices.removeAllViews();timer.text="$preset min";tip.text="One clear stretch of study.";action.text="Start $preset min";seed.pose=options.indexOf(preset)
             options.forEachIndexed{i,n->
                 val chip=segment("$n min",preset==n,true){
-                    preset=n;store.prefs.edit().putInt("quick_minutes",n).apply();drawPresets();seed.greet()
+                    preset=n;store.prefs.edit().putInt("quick_minutes",n).apply();drawPresets();if(!ui.economy)seed.greet()
                 }
                 choices.addView(chip,LinearLayout.LayoutParams(0,-2,1f).apply{if(i>0)marginStart=ui.dp(6)})
             }
@@ -304,7 +312,7 @@ class MainActivity : Activity() {
         todayBoundary=day.plusDays(1).atStartOfDay(now.zone).toInstant().toEpochMilli()
         val live=SessionStore.snapshot(this);val week=SessionStore.lastWeek(this)
         val rules=store.rules();val enabledRules=rules.filter{it.enabled}
-        val entriesToday=SessionStore.entries(this,10000).count{it.day==day.toString()}
+        val entriesToday=SessionStore.dayCount(this,day)
         val planned=SessionStore.plans(this).firstOrNull{!it.day.isBefore(day)}
         var preset=store.prefs.getInt("quick_minutes",25).takeIf{it in setOf(15,25,45)}?:25
         val date=day.format(DateTimeFormatter.ofPattern("EEE, d MMM",Locale.getDefault()))
@@ -365,7 +373,7 @@ class MainActivity : Activity() {
         }
         c.addView(totals);ui.section(c,"Up next")
         ui.lineItem(c,planned?.subject?.let{"Exam · $it"}?:"Add your first exam",
-            if(planned!=null)"${planned.day.format(DateTimeFormatter.ofPattern("d MMM"))} · ${java.time.temporal.ChronoUnit.DAYS.between(day,planned.day)} days left" else "Set a date and a study goal.",{navigate("focus")})
+            if(planned!=null)"${planned.day.format(DateTimeFormatter.ofPattern("d MMM"))} · ${java.time.temporal.ChronoUnit.DAYS.between(day,planned.day)} days left" else "Set a date and a study goal.",{store.prefs.edit().putInt("focus_plan_tab",0).apply();navigate("plan")})
         val h=health();val stops=store.interventionCountToday();ui.lineItem(c,"Protection · "+h.first,
             if(h.first=="Connected")"${enabledRules.size} enabled rules · $stops stops today" else h.second,{navigate("settings")})
         val next=enabledRules.mapNotNull{r->Rules.nextBoundary(r,now)?.let{r to it}}.minByOrNull{it.second.toInstant()}
@@ -376,7 +384,7 @@ class MainActivity : Activity() {
     }
 
     private fun ruleSummary(r:Rule):String{
-        val type=when(r.mode){"BLOCK"->"Block";"LIMIT"->"Daily limit · ${r.minutes} min";"DELAY"->"Opening delay · ${r.delaySeconds} sec";"SHORTS"->"YouTube Shorts · experimental";else->r.mode.lowercase().replaceFirstChar{it.uppercaseChar()}}
+        val type=when(r.mode){"BLOCK"->"Block";"LIMIT"->"Daily limit · ${r.minutes} min";"DELAY"->"Opening delay · ${r.delaySeconds} sec";"SHORTS"->"YouTube Shorts · experimental";else->ContentRules.choices(r.packageName).firstOrNull{it.first==r.mode}?.second?.plus(" · experimental")?:r.mode}
         val window=if(r.startMinute==r.endMinute)"all day" else "${stamp(r.startMinute)}–${stamp(r.endMinute)}"+(if(r.endMinute<r.startMinute)" (+1 day)" else "")
         return type+"\n"+humanDays(r.daysMask)+" · "+window+(if(r.duringFocus)" · Focus sessions only" else "")
     }
@@ -393,15 +401,29 @@ class MainActivity : Activity() {
             examples.forEach{(name,hint,mode)->ui.lineItem(c,name,hint,{appPicker(mode)},"+") }
         }else{
             ui.section(c,"Your rules")
-            val filters=ui.horizontal();listOf("All","On","Off").forEachIndexed{i,key->filters.addView(segment(key,key==ruleFilter){ruleFilter=key;refresh()},LinearLayout.LayoutParams(0,-2,1f).apply{if(i>0)marginStart=ui.dp(6)})};c.addView(filters);ui.gap(c,7)
+            val filters=ui.horizontal();listOf("All","On","Off").forEachIndexed{i,key->filters.addView(segment(key,key==ruleFilter){ruleFilter=key;rulePage=0;refreshTop()},LinearLayout.LayoutParams(0,-2,1f).apply{if(i>0)marginStart=ui.dp(6)})};c.addView(filters);ui.gap(c,7)
             val visible=rules.filter{ruleFilter=="All"||(it.enabled==(ruleFilter=="On"))}
             if(visible.isEmpty())c.addView(ui.text("No "+ruleFilter.lowercase()+" rules.",14,ui.muted))
-            visible.forEach{r->ui.lineItem(c,label(r)+(if(!r.enabled)" · Off" else ""),ruleSummary(r),{ruleEditor(r.packageName,label(r),r)})}
+            rulePage=rulePage.coerceIn(0,(visible.size-1).coerceAtLeast(0)/15)
+            val start=rulePage*15
+            if(visible.size>15){
+                val row=ui.horizontal()
+                fun pageButton(label:String,delta:Int,enabled:Boolean){
+                    val button=ui.action(label,false){rulePage+=delta;refreshTop()}
+                    button.isEnabled=enabled;button.alpha=if(enabled)1f else .5f
+                    row.addView(button,LinearLayout.LayoutParams(0,-2,1f))
+                }
+                pageButton("Previous",-1,rulePage>0)
+                row.addView(ui.text("  ${rulePage+1} / ${(visible.size+14)/15}  ",14,ui.ink,600))
+                pageButton("Next",1,start+15<visible.size)
+                c.addView(row);ui.gap(c,8)
+            }
+            visible.subList(start,minOf(start+15,visible.size)).forEach{r->ui.lineItem(c,label(r)+(if(!r.enabled)" · Off" else ""),ruleSummary(r),{ruleEditor(r.packageName,label(r),r)})}
         }
         val h=health()
         if(h.first!="Connected"){ui.section(c,"Protection");ui.lineItem(c,h.first,h.second,{navigate("settings")})}
-        ui.lineItem(c,"What can I limit?","Whole apps, time windows and supported Shorts screens.",{
-            notice("Rule coverage","Block a whole app, add an opening delay, or set a daily Android usage budget. Rules can follow weekdays, a time window or active focus sessions. Some system apps are always excluded.\n\nYouTube Shorts is experimental. Recognition can change across YouTube versions; unmatched screens stay available. Channel and domain filters are not supported.")
+        ui.lineItem(c,"What can I limit?","Apps, schedules and experimental content filters.",{
+            notice("Rule coverage","Block a whole app, add an opening delay, or set a daily Android usage budget. Rules can follow weekdays, a time window or active focus sessions. Some system apps are always excluded.\n\nExperimental controls depend on app version and visible controls. Choose a supported app to see its filters. Site and creator rules ask for additional consent. Editing, ambiguous windows and unknown layouts stay available.")
         })
         return ui.scroll(c)
     }
@@ -420,7 +442,14 @@ class MainActivity : Activity() {
             override fun getItem(p:Int)=shown[p]
             override fun getItemId(p:Int)=p.toLong()
             override fun getView(p:Int,convert:View?,parent:ViewGroup?):View{
-                val a=getItem(p);return ui.column().apply{minimumHeight=ui.dp(58);gravity=Gravity.CENTER_VERTICAL;ui.pad(this,2,7);addView(ui.text(a.label,16,ui.ink,600));ui.gap(this,3);addView(ui.text(a.pkg,12,ui.muted))}
+                val a=getItem(p)
+                val row=convert as? LinearLayout?:ui.column().apply{
+                    minimumHeight=ui.dp(58);gravity=Gravity.CENTER_VERTICAL;ui.pad(this,2,7)
+                    addView(ui.text("",16,ui.ink,600));ui.gap(this,3);addView(ui.text("",12,ui.muted))
+                }
+                (row.getChildAt(0) as TextView).text=a.label
+                (row.getChildAt(2) as TextView).text=a.pkg
+                return row
             }
         };list.adapter=adapter
         var loaded=false
@@ -450,7 +479,7 @@ class MainActivity : Activity() {
         val body=ui.column();ui.pad(body,20,7,20,18)
         val identity=ui.horizontal();identity.background=ui.box(ui.soft,14);ui.pad(identity,10,8);identity.addView(ui.symbol("shield",ui.deep,ui.lime,34),LinearLayout.LayoutParams(ui.dp(34),ui.dp(34)));val words=ui.column();ui.pad(words,9,0,0,0);words.addView(ui.text(name,18,ui.ink,700));ui.gap(words,2);words.addView(ui.text(pkg,12,ui.muted));identity.addView(words,LinearLayout.LayoutParams(0,-2,1f));body.addView(identity);ui.gap(body,10)
         body.addView(ui.tag("BEHAVIOR"))
-        val modes=(listOf("BLOCK" to "Block this app","LIMIT" to "Daily time limit","DELAY" to "Delay each opening")+if(pkg=="com.google.android.youtube")listOf("SHORTS" to "YouTube Shorts · experimental")else emptyList())
+        val modes=(listOf("BLOCK" to "Block this app","LIMIT" to "Daily time limit","DELAY" to "Delay each opening")+ContentRules.choices(pkg).map{it.first to (it.second+" · experimental")})
         if(r!=null && modes.none{it.first==r.mode}){notice("Unavailable rule","This rule type is not supported in this build.");return}
         val spin=Spinner(this);spin.minimumHeight=ui.dp(48);spin.contentDescription="Rule behavior"
         spin.adapter=ArrayAdapter(this,android.R.layout.simple_spinner_dropdown_item,modes.map{it.second})
@@ -458,6 +487,13 @@ class MainActivity : Activity() {
         val detail=ui.text("",14,ui.muted);body.addView(detail)
         val number=EditText(this).apply{inputType=InputType.TYPE_CLASS_NUMBER;minHeight=ui.dp(48);isSingleLine=true}
         val numberLabel=ui.text("",14,ui.ink,600);body.addView(numberLabel);body.addView(number)
+        val targets=EditText(this).apply{
+            inputType=InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            filters=arrayOf(android.text.InputFilter.LengthFilter(512))
+            setText(r?.target.orEmpty());minHeight=ui.dp(48)
+        }
+        val consent=CheckBox(this).apply{minHeight=ui.dp(48)}
+        body.addView(targets);body.addView(consent)
         var previous=-1;val values=mutableMapOf("LIMIT" to (r?.minutes?:30).toString(),"DELAY" to (r?.delaySeconds?:10).toString())
         fun modeChange(index:Int){
             if(previous==index)return
@@ -465,7 +501,17 @@ class MainActivity : Activity() {
             previous=index;val mode=modes[index].first;val numeric=mode=="LIMIT"||mode=="DELAY"
             number.visibility=if(numeric)View.VISIBLE else View.GONE;numberLabel.visibility=number.visibility
             if(numeric){numberLabel.text=if(mode=="LIMIT")"Daily budget in minutes (1–1440)" else "Opening delay in seconds (1–3600)";number.contentDescription=numberLabel.text;number.setText(values[mode]);number.setSelection(number.text.length)}
+            val web=mode in ContentRules.websites
+            val field=mode in ContentRules.fields
+            targets.visibility=if(field)View.VISIBLE else View.GONE
+            targets.hint=if(web)"example.org, school.edu" else "@creator, @teacher"
+            consent.visibility=targets.visibility;consent.isChecked=false
+            consent.text=if(web)"Allow local comparison of the visible address bar for this rule" else "Allow local comparison of the visible creator handle for this rule"
             detail.text=when(mode){
+                in ContentRules.fields-> (if(web)"Enter up to 20 domains, including subdomains automatically. " else "Enter up to 20 exact @handles. ")+
+                    (if(mode.endsWith("_ALLOW"))"Only listed matches are allowed when recognized. Active study lists combine. " else "Listed matches trigger a pause. ")+
+                    "Separate entries with commas. Only your list is saved. Unknown layouts stay open."
+                "CLIPS","YT_HOME"->"Checks visible control IDs. Unsupported layouts stay open. Compatibility is unverified."
                 "LIMIT"->if(UsageReader.hasAccess(this))"Uses Android's daily usage estimate." else "Needs Usage Access in Settings. With access off, this rule cannot enforce the budget."
                 "DELAY"->"Adds a deliberate pause before opening the selected app."
                 "SHORTS"->"Only recognized Shorts player screens trigger this rule. Unsupported layouts are allowed. Compatibility with your installed YouTube version is unverified."
@@ -519,16 +565,22 @@ class MainActivity : Activity() {
             if(mode=="LIMIT" && (n==null || n !in 1..1440)){number.error="Enter 1 to 1440 minutes";return@setOnClickListener}
             if(mode=="DELAY" && (n==null || n !in 1..3600)){number.error="Enter 1 to 3600 seconds";return@setOnClickListener}
             if(custom.isChecked&&start==end){issue.text="Use different start and end times, or turn off the window for all-day coverage.";scroll.post{scroll.fullScroll(View.FOCUS_DOWN)};return@setOnClickListener}
-            val updated=Rule(id=r?.id?:0L,packageName=pkg,label=name.take(250),mode=mode,minutes=if(mode=="LIMIT")n!! else r?.minutes?:30,delaySeconds=if(mode=="DELAY")n!! else r?.delaySeconds?:10,startMinute=if(custom.isChecked)start else 0,endMinute=if(custom.isChecked)end else 0,daysMask=days,enabled=ruleEnabled.isChecked,duringFocus=focus.isChecked,target="")
+            if(mode in ContentRules.fields && !consent.isChecked){
+                consent.error="Review this opt-in first";consent.requestFocus();return@setOnClickListener
+            }
+            val updated=Rule(id=r?.id?:0L,packageName=pkg,label=name.take(250),mode=mode,minutes=if(mode=="LIMIT")n!! else r?.minutes?:30,delaySeconds=if(mode=="DELAY")n!! else r?.delaySeconds?:10,startMinute=if(custom.isChecked)start else 0,endMinute=if(custom.isChecked)end else 0,daysMask=days,enabled=ruleEnabled.isChecked,duringFocus=focus.isChecked,target=if(mode in ContentRules.fields)targets.text.toString().trim() else "")
+            if(mode in ContentRules.fields&&!ContentRules.valid(updated)){
+                targets.error="Use comma-separated domains or @handles as shown, up to 20 entries.";targets.requestFocus();return@setOnClickListener
+            }
             runCatching{store.saveRule(updated)}.onSuccess{d.dismiss();ruleChanged();toast("Rule saved")}.onFailure{issue.text=it.message?.take(120)?:"Couldn't save this rule.";scroll.post{scroll.fullScroll(View.FOCUS_DOWN)}}
         }
     }
-    private fun ruleChanged(){GuardService.refresh();Platform.updateSurfaces(this);refresh()}
+    private fun ruleChanged(){Platform.updateSurfaces(this);refresh()}
     private fun notice(title:String,text:String){AlertDialog.Builder(this).setTitle(title).setMessage(text).setPositiveButton("OK",null).show()}
     private fun toast(s:String)=Toast.makeText(this,s,Toast.LENGTH_SHORT).show()
-    private fun setPrefs(block:SharedPreferences.Editor.()->Unit){store.prefs.edit().apply(block).apply();GuardService.refresh();Platform.updateSurfaces(this)}
+    private fun setPrefs(block:SharedPreferences.Editor.()->Unit){store.prefs.edit().apply(block).apply();Platform.updateSurfaces(this)}
     private fun disclosure(){
-        AlertDialog.Builder(this).setTitle("Allow app protection?").setMessage("If you opt in, Android Accessibility lets Student Focus detect which app is open and show a pause on apps you select. The optional Shorts rule checks for known player controls in YouTube. No screenshots or messages are saved.\n\nRules and stop counts stay on this device. You can pause protection here or turn off the service at any time in Android Settings. The timer does not need this permission.").setNegativeButton("Not now",null).setPositiveButton("Agree & continue"){_,_->
+        AlertDialog.Builder(this).setTitle("Allow app protection?").setMessage("If you opt in, Android Accessibility lets Student Focus detect which app is open and show a pause on apps you select. Optional video rules check visible controls. Site and creator rules require separate opt-in to compare the visible address bar or creator handle. Viewed addresses, messages and handles are never logged.\n\nRules and stop counts stay on this device. You can pause protection here or turn off the service at any time in Android Settings. The timer does not need this permission.").setNegativeButton("Not now",null).setPositiveButton("Agree & continue"){_,_->
             setPrefs{putBoolean("consented",true);putBoolean("protection_enabled",true);putLong("pause_until_wall",0L)}
             if(!Platform.openAccessibilitySettings(this))notice("Open Android Settings","Open Accessibility → installed apps/services → Student Focus. You can also leave it off and use the timer.")
             refresh()
@@ -583,6 +635,25 @@ class MainActivity : Activity() {
         val toggle=Switch(this);toggle.isChecked=ui.dark;toggle.minWidth=ui.dp(48);toggle.minHeight=ui.dp(48);toggle.contentDescription="Midnight theme";toggle.setOnCheckedChangeListener{_,on->appearanceChanged(dark=on)};themePanel.addView(toggle)
         c.addView(themePanel);ui.gap(c,7)
         ui.lineItem(c,"Choose a visual theme",ui.skinName+" · 6 distinct styles",{themePicker()})
+        fun option(label:String,detail:String,key:String){
+            val row=ui.horizontal();ui.pad(row,10,10);ui.material(row,ui.surface,ui.skinRound,ui.line)
+            val words=ui.column();words.addView(ui.text(label,16,ui.ink,670));ui.gap(words,4)
+            words.addView(ui.text(detail,13,ui.muted));row.addView(words,LinearLayout.LayoutParams(0,-2,1f))
+            val toggle=Switch(this);toggle.contentDescription=label;toggle.minimumHeight=ui.dp(48)
+            toggle.isChecked=store.prefs.getBoolean(key,false)
+            toggle.setOnCheckedChangeListener{_,on->
+                store.prefs.edit().putBoolean(key,on).apply()
+                if(key=="economy"){SceneCache.trim();recreate()}
+            }
+            row.addView(toggle);c.addView(row);ui.gap(c,7)
+        }
+        option("Light rendering","Smaller illustrations and less motion. Also automatic on low-RAM devices and when opened in Battery Saver.","economy")
+        option("Pause before stopping","Take ten seconds to reconsider pausing or ending a timer. You can always stop immediately.","reflect")
+        ui.lineItem(c,"Do Not Disturb","Manage interruptions in Android. You choose when to turn it on or off.",{
+            runCatching{startActivity(Intent("android.settings.ZEN_MODE_SETTINGS"))}.onFailure{
+                notice("Do Not Disturb","Use Android Quick Settings to manage notifications.")
+            }
+        })
         val h=health();ui.section(c,"App protection")
         ui.lineItem(c,"Protection · "+h.first,h.second)
         if(!consented())c.addView(ui.action("Set up app protection"){disclosure()}) else{
@@ -614,6 +685,7 @@ class MainActivity : Activity() {
         })
         ui.section(c,"Make it yours")
         ui.lineItem(c,"Timer shortcuts","Add the Focus timer widget from your launcher, or its tile from the Quick Settings editor. Both open the timer without starting a session.")
+        if(!packageName.endsWith(".lab")){
         ui.section(c,"Updates")
         val updateRow=ui.horizontal();ui.material(updateRow,ui.surface,ui.skinRound,ui.line);ui.pad(updateRow,11,8)
         val updateText=ui.column();updateText.addView(ui.text("Check on app open",16,ui.ink,650));ui.gap(updateText,3)
@@ -625,9 +697,11 @@ class MainActivity : Activity() {
             else store.prefs.edit().putBoolean(UpdateChecker.OPT_IN,false).apply()
         };updateRow.addView(updateToggle);c.addView(updateRow);ui.gap(c,6)
         ui.lineItem(c,"Check for updates","Manual check of the official GitHub releases.",{checkUpdates(true)})
+        }
         ui.section(c,"Your data")
-        ui.lineItem(c,"Privacy","No account, groups, ads or cloud uploads. Optional updater asks GitHub for public release info only.",{
-            notice("Private by design","Rules, timer history and observed stop counts are stored locally. With Usage Access, Android supplies app activity totals. The Android usage database is separate and is not erased when you reset Student Focus.\n\nThe app excludes its data from Android backup. Exports go to a location you choose. No permissions are needed just to use the timer. Optional update checks use GitHub and never send private study records.")
+        val offline=packageName.endsWith(".lab")
+        ui.lineItem(c,"Privacy",if(offline)"No Internet permission. Local records only." else "No account, groups, ads or cloud uploads. Optional updater asks GitHub for public release info only.",{
+            notice("Private by design","Rules, timer history and observed stop counts are stored locally. With Usage Access, Android supplies app activity totals. The Android usage database is separate and is not erased when you reset Student Focus.\n\nThe app excludes its data from Android backup. Exports go to a location you choose. No permissions are needed just to use the timer. ${if(offline)"This Lab build has no Internet permission." else "Optional update checks use GitHub and never send private study records."}")
         })
         ui.lineItem(c,"Export study records","Save a local copy from Insights.",{navigate("insights")})
         ui.lineItem(c,"Reset local data","Erase rules, sessions, exam plans and stops. Android grants are managed separately.",{resetDialog()})

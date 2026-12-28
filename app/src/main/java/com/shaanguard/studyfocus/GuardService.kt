@@ -37,7 +37,7 @@ import java.util.Locale
 import java.util.concurrent.Executors
 
 /**
- * Local and revocable. No injected actions, foreground-service loop, text event, URL inspection,
+ * Local and revocable. No injected actions, foreground-service loop, text events,
  * activity launch in the background, or storage of accessibility data. A guard is only drawn if
  * the visible application window still belongs to the selected app. On uncertainty, fail open.
  */
@@ -124,7 +124,7 @@ class GuardService : AccessibilityService(), SharedPreferences.OnSharedPreferenc
         forget(); byPkg = emptyMap()
         if (worker.isShutdown) return
         worker.execute {
-            val next = runCatching { store.rules().filter { it.enabled && it.mode in setOf("BLOCK","LIMIT","DELAY","SHORTS") }
+            val next = runCatching { store.rules().filter { it.enabled && (it.mode in setOf("BLOCK","LIMIT","DELAY","SHORTS") || (it.mode in ContentRules.types && ContentRules.valid(it))) }
                 .groupBy { it.packageName } }.getOrDefault(emptyMap())
             main.post { if (current === this && loadId == serial) { byPkg = next; discover() } }
         }
@@ -156,6 +156,7 @@ class GuardService : AccessibilityService(), SharedPreferences.OnSharedPreferenc
     } catch (_: Exception) { false }
 
     override fun onAccessibilityEvent(event: Event?) {
+        if (byPkg.isEmpty()) return
         if (!allowed() || !interactive()) { forget(); return }
         val e = event ?: run { forget(); return }
         val pkg = e.packageName?.toString()
@@ -169,7 +170,7 @@ class GuardService : AccessibilityService(), SharedPreferences.OnSharedPreferenc
                     (Event.WINDOWS_CHANGE_ADDED or Event.WINDOWS_CHANGE_REMOVED or Event.WINDOWS_CHANGE_ACTIVE or
                      Event.WINDOWS_CHANGE_FOCUSED) != 0) discover()
             CONTENT -> if (granularListening && observed != null && pkg == observed && !examinerPending) {
-                examinerPending = true; main.postDelayed(inspect,75)
+                examinerPending = true; main.postDelayed(inspect,if(getSystemService(PowerManager::class.java).isPowerSaveMode) 450L else 200L)
             }
         }
     }
@@ -191,11 +192,11 @@ class GuardService : AccessibilityService(), SharedPreferences.OnSharedPreferenc
         invalidateUsage(); nextScheduleAt = null; delayStarts.clear(); main.removeCallbacks(check); listenGranular(false); dismiss()
     }
 
-    private data class WindowProof(val rect: Rect, val shorts: Boolean)
+    private data class WindowProof(val rect: Rect, val content: GranularClassifier.Match)
 
     /** Accessibility overlays are not app windows. Do not paint on keyboards, dialogs, other
      * apps, split-screen or PiP. Bound the surface to the app rect, keeping system controls free. */
-    private fun proof(pkg: String, inspectShorts: Boolean): WindowProof? {
+    private fun proof(pkg: String, checks: List<Rule>): WindowProof? {
         val ws = windows ?: return null
         try {
             if (ws.size > 18) return null
@@ -218,7 +219,7 @@ class GuardService : AccessibilityService(), SharedPreferences.OnSharedPreferenc
                 val r = Rect(); w.getBoundsInScreen(r)
                 val rr = Rect(); root.getBoundsInScreen(rr)
                 if (!r.intersect(rr) || r.width() < dp(160) || r.height() < dp(180)) return null
-                val shorts = inspectShorts && GranularClassifier.shorts(root,r)
+                val content = if(checks.isEmpty()) GranularClassifier.Match() else GranularClassifier.classify(root,r,pkg,checks)
                 // Edge-to-edge apps can report a rect under system bars. Never place our window
                 // over shade, nav or back-gesture edges, even when those bars are immersive.
                 val dm = android.util.DisplayMetrics()
@@ -235,7 +236,7 @@ class GuardService : AccessibilityService(), SharedPreferences.OnSharedPreferenc
                 } else if (dm.widthPixels > dm.heightPixels) { left = dp(48); right = dp(48) }
                 if (!r.intersect(left,top,dm.widthPixels-right,dm.heightPixels-bottom) ||
                     r.width() < dp(160) || r.height() < dp(180)) return null
-                return WindowProof(r,shorts)
+                return WindowProof(r,content)
             } finally { @Suppress("DEPRECATION") root.recycle() }
         } finally { @Suppress("DEPRECATION") ws.forEach { it.recycle() } }
     }
@@ -259,8 +260,13 @@ class GuardService : AccessibilityService(), SharedPreferences.OnSharedPreferenc
             val focus = if (focusScoped) SessionStore.snapshot(this) else null
             val focusActive = focus != null && !focus.paused && !focus.phase.rest
             val active = all.filter { Rules.active(it,now,focusActive) }
-            val granular = pkg == GranularClassifier.YOUTUBE && active.any { it.mode == "SHORTS" }
-            val window = proof(pkg,granular)
+            // A whole-app block needs no content lookup. No per-rule traversal.
+            val shorts = pkg == GranularClassifier.YOUTUBE && active.any { it.mode == "SHORTS" }
+            val checks = if(active.any{it.mode=="BLOCK"})emptyList() else active.filter {
+                (shorts && it.mode=="SHORTS") || it.mode in ContentRules.types
+            }
+            val granular=checks.isNotEmpty()
+            val window = proof(pkg,checks)
             if (window == null) { forget(); return }
             listenGranular(granular)
             var next = Long.MAX_VALUE
@@ -277,11 +283,13 @@ class GuardService : AccessibilityService(), SharedPreferences.OnSharedPreferenc
                 usage(pkg,now.toLocalDate(), nowMono)
             } else null
             var selected: Rule? = null
-            for (rule in active.sortedBy { when (it.mode) { "BLOCK" -> 0; "LIMIT" -> 1; "SHORTS" -> 2; else -> 3 } }) {
+            for (rule in active.sortedBy { when (it.mode) { "BLOCK" -> 0; "LIMIT" -> 1; "DELAY" -> 3; else -> 2 } }) {
                 val shouldShow = when (rule.mode) {
                     "BLOCK" -> true
                     "LIMIT" -> GuardEdges.limitLeft(rule.minutes,used)?.let { left -> boundary(left); left <= 0 } ?: false
-                    "SHORTS" -> granular && window.shorts
+                    "SHORTS","CLIPS" -> granular && window.content.clip
+                    "YT_HOME" -> window.content.home
+                    in ContentRules.fields -> rule.id == window.content.rule
                     "DELAY" -> {
                         val start = delayStarts.getOrPut(rule.id) { nowMono }
                         val left = GuardEdges.delayLeft(rule.delaySeconds,start,nowMono); boundary(left); left > 0
@@ -369,6 +377,10 @@ class GuardService : AccessibilityService(), SharedPreferences.OnSharedPreferenc
         label(when(rule.mode) {
             "DELAY" -> "$name will be available after your ${rule.delaySeconds}-second opening pause."
             "LIMIT" -> "$name has reached the ${rule.minutes}-minute limit you chose."
+            "CLIPS" -> "Your short-video rule is on for $name."
+            "YT_HOME" -> "Your YouTube Home rule is on."
+            in ContentRules.websites -> "Your website rule is on for $name."
+            in ContentRules.creators -> "Your YouTube creator rule is on."
             "SHORTS" -> "Your experimental Shorts rule is on. Other YouTube screens are not targeted by this rule."
             else -> "$name is on your focus list. You are always in control."
         },16f,false)

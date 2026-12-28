@@ -26,6 +26,60 @@ import kotlin.math.min
 
 /** Two self-contained native leaves of the field notebook. No continuously running service. */
 object FocusPages {
+    private fun receipt(a:MainActivity,start:Long){
+        a.refreshTop()
+        val e=SessionStore.entries(a,1).firstOrNull()?.takeIf{it.start==start}?:return
+        val u=a.ui;val body=u.body();body.setBackgroundColor(u.paper)
+        if(u.style!="orbit")body.addView(u.art(118))
+        u.gap(body,14);body.addView(u.tag(e.mode.uppercase(Locale.ROOT)+"  /  "+e.result.uppercase(Locale.ROOT),u.accent))
+        u.gap(body,7);body.addView(u.heading(e.subject))
+        u.gap(body,8);body.addView(u.text(clock(e.study,true),42,u.ink,720,true))
+        body.addView(u.text("Work time saved on this device. Breaks and pauses excluded.",14,u.muted))
+        AlertDialog.Builder(a).setTitle(if(e.result=="Completed")"Session complete" else "Session saved")
+            .setView(u.scroll(body)).setPositiveButton("Done",null)
+            .setNeutralButton("Insights"){_,_->a.navigate("insights")}.show()
+    }
+
+    private fun confirmStop(a:MainActivity,pausing:Boolean,commit:()->Unit){
+        val reflect=FocusStore.get(a).prefs.getBoolean("reflect",false)
+        if(pausing&&!reflect){commit();return}
+        val action=if(pausing)"Pause" else "End & save"
+        val builder=AlertDialog.Builder(a).setTitle("$action?")
+            .setMessage(if(pausing)"Focus-only rules switch off while paused." else "Only elapsed work time will be saved.")
+            .setNegativeButton("Keep going",null).setPositiveButton(action){_,_->commit()}
+        if(reflect)builder.setNeutralButton("Stop now"){_,_->commit()}
+        val d=builder.show()
+        if(!reflect)return
+        val proceed=d.getButton(AlertDialog.BUTTON_POSITIVE)
+        proceed.isEnabled=false
+        d.getButton(AlertDialog.BUTTON_NEUTRAL).text=if(pausing)"Pause now" else "Save now"
+        val timer=object:android.os.CountDownTimer(10000,1000){
+            override fun onTick(ms:Long){proceed.text="Wait ${(ms+999)/1000}s"}
+            override fun onFinish(){proceed.text=action;proceed.isEnabled=true}
+        }
+        d.setOnDismissListener{timer.cancel()};timer.start()
+    }
+
+    private fun history(a:MainActivity){
+        val u=a.ui;val body=u.body();body.setBackgroundColor(u.paper)
+        val scroll=u.scroll(body)
+        val d=AlertDialog.Builder(a).setTitle("Study history").setView(scroll)
+            .setNeutralButton("Newer",null).setPositiveButton("Older",null).setNegativeButton("Close",null).show()
+        fun page(number:Int){
+            val rows=SessionStore.entries(a,13,number*12)
+            body.removeAllViews()
+            body.addView(u.tag("PAGE ${number+1}  /  LAST 365 DAYS",u.accent))
+            if(rows.isEmpty())body.addView(u.text("No saved sessions yet."))
+            for(e in rows.take(12)){
+                val time=Instant.ofEpochMilli(e.end).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT))
+                u.lineItem(body,e.subject,"${e.day} · $time · ${e.mode}\n${clock(e.study,true)} work · ${e.result}")
+            }
+            scroll.scrollTo(0,0)
+            d.getButton(AlertDialog.BUTTON_NEUTRAL).apply{isEnabled=number>0;setOnClickListener{page(number-1)}}
+            d.getButton(AlertDialog.BUTTON_POSITIVE).apply{isEnabled=rows.size>12;setOnClickListener{page(number+1)}}
+        }
+        page(0)
+    }
     const val EXPORT_REQUEST=6122
     private val modes=arrayOf("Countdown","Pomodoro","Stopwatch")
     private val W=LinearLayout.LayoutParams.MATCH_PARENT
@@ -71,6 +125,7 @@ object FocusPages {
         var adjustable=false
             set(v){field=v;isFocusable=v;isClickable=v;importantForAccessibility=if(v)IMPORTANT_FOR_ACCESSIBILITY_YES else IMPORTANT_FOR_ACCESSIBILITY_NO;invalidate()}
         var change:((Int)->Unit)?=null
+        var committed:(()->Unit)?=null
         var selected=25
         private var dragging=false
         private val degreeStart=120f
@@ -79,7 +134,7 @@ object FocusPages {
             val to=f.coerceIn(0f,1f)
             if(kotlin.math.abs(to-shown)<.000005f)return
             animation?.cancel()
-            if(animated&&isAttachedToWindow&&isShown&&android.animation.ValueAnimator.areAnimatorsEnabled()){
+            if(animated&&!u.economy&&isAttachedToWindow&&isShown&&android.animation.ValueAnimator.areAnimatorsEnabled()){
                 animation=android.animation.ValueAnimator.ofFloat(shown,to).apply{
                     duration=240;interpolator=android.view.animation.DecelerateInterpolator()
                     addUpdateListener{shown=it.animatedValue as Float;invalidate()};start()
@@ -103,7 +158,7 @@ object FocusPages {
         private fun materialFace(w:Int,h:Int){
             val r=radius();if(r<=u.dp(14))return
             val side=min(w,h);val cx=w*.5f;val cy=h*.5f
-            val size=side.coerceAtMost(768)
+            val size=side.coerceAtMost(if(u.economy)384 else 768)
             face=Bitmap.createBitmap(size,size,Bitmap.Config.ARGB_8888)
             val bmp=face?:return
             val c=Canvas(bmp)
@@ -382,7 +437,7 @@ object FocusPages {
                     dragging=true;parent?.requestDisallowInterceptTouchEvent(true);setFromTouch(e);return true
                 }
                 android.view.MotionEvent.ACTION_MOVE->if(dragging){setFromTouch(e);return true}
-                android.view.MotionEvent.ACTION_UP,android.view.MotionEvent.ACTION_CANCEL->if(dragging){dragging=false;parent?.requestDisallowInterceptTouchEvent(false);if(e.actionMasked==android.view.MotionEvent.ACTION_UP)performClick();return true}
+                android.view.MotionEvent.ACTION_UP,android.view.MotionEvent.ACTION_CANCEL->if(dragging){dragging=false;committed?.invoke();parent?.requestDisallowInterceptTouchEvent(false);if(e.actionMasked==android.view.MotionEvent.ACTION_UP)performClick();return true}
             }
             return super.onTouchEvent(e)
         }
@@ -404,7 +459,7 @@ object FocusPages {
                     android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS.id->args?.getFloat(android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE)?.toInt()
                     else->null
                 }
-                if(n!=null){selected=n.coerceIn(1,180);change?.invoke(selected);return true}
+                if(n!=null){selected=n.coerceIn(1,180);change?.invoke(selected);committed?.invoke();return true}
             };return super.performAccessibilityAction(action,args)
         }
         fun suspendMotion(){animation?.cancel();animation=null}
@@ -527,17 +582,16 @@ object FocusPages {
             if(!snap.paused)dial.repaint={
                 val latest=SessionStore.snapshot(a)
                 if(latest==null){
-                    dial.post{if(dial.isAttachedToWindow){notice(a,"Session finished. Work time saved.");a.refreshTop()}}
+                    dial.post{if(dial.isAttachedToWindow){receipt(a,snap.startWall)}}
                     false
                 }else{update(latest);!latest.paused}
             }
             u.gap(body,9)
             body.addView(buttonRow(u,u.action(if(snap.paused)"Resume session" else "Pause session"){
-                attempt(a){if(snap.paused)SessionStore.resume(a)else SessionStore.pause(a);a.refreshTop()}
+                if(snap.paused)attempt(a){SessionStore.resume(a);a.refreshTop()}
+                else confirmStop(a,true){attempt(a){SessionStore.pause(a);a.refreshTop()}}
             },u.action("End & save",false){
-                AlertDialog.Builder(a).setTitle("End this session?")
-                    .setMessage("Your elapsed work time is saved. Breaks and pauses don’t count.")
-                    .setNegativeButton("Keep session",null).setPositiveButton("End & save"){_,_->attempt(a){SessionStore.end(a);notice(a,"Work time saved to Insights.");a.refreshTop()}}.show()
+                confirmStop(a,false){attempt(a){SessionStore.end(a);receipt(a,snap.startWall)}}
             }))
             if(u.style!="orbit"){u.gap(body,8);body.addView(u.art(if(u.style=="paper"||u.style=="koi")126 else 103))}
             u.gap(body,8);body.addView(u.text("The timer keeps time when you leave. No background alarm; timer time doesn’t prove study.",13,u.muted))
@@ -562,7 +616,8 @@ object FocusPages {
                 customBtn.visibility=if(mode=="Stopwatch")View.GONE else View.VISIBLE
                 subjectBtn.text="Subject · "+subject.ifEmpty{"Study"}
             }
-            ring.change={m->work=m;redraw(false);saveDraft()}
+            ring.change={m->work=m;redraw(false)}
+            ring.committed={saveDraft()}
             if(a.resources.configuration.fontScale>1.35f){
                 val b=u.action("Choose mode · "+mode,false){}
                 b.setOnClickListener{AlertDialog.Builder(a).setTitle("Timer mode").setSingleChoiceItems(modes,modes.indexOf(mode)){d,i->mode=modes[i];b.text="Choose mode · "+mode;redraw(true);saveDraft();d.dismiss()}.setNegativeButton("Cancel",null).show()}
@@ -604,7 +659,14 @@ object FocusPages {
             redraw(false)
         }
         addAmbience(a,u,body)
-        u.gap(body,20);body.addView(u.text("Make a plan",23,u.ink,750))
+        u.lineItem(body,"Plan your week","Exams and weekly timetable",{a.navigate("plan")})
+        return u.scroll(body)
+    }
+    fun planner(a:MainActivity):View {
+        val u=a.ui;val body=u.body()
+        val prefs=FocusStore.get(a).prefs
+        val snap=SessionStore.snapshot(a)
+        u.gap(body,5);body.addView(u.heading("Study plan"))
         u.gap(body,8)
         val slots=u.column()
         val planTab=prefs.getInt("focus_plan_tab",0).coerceIn(0,1)
@@ -690,7 +752,7 @@ object FocusPages {
                 u.tactile(row)
                 val options=if(idle)arrayOf("Start ${p.goalMinutes}-minute block","Delete plan")else arrayOf("Delete plan")
                 AlertDialog.Builder(a).setTitle(p.subject).setItems(options){_,i->
-                    if(idle&&i==0){attempt(a){SessionStore.start(a,"Countdown",p.subject,p.goalMinutes);a.refreshTop()}}
+                    if(idle&&i==0){attempt(a){SessionStore.start(a,"Countdown",p.subject,p.goalMinutes);a.navigate("focus")}}
                     else AlertDialog.Builder(a).setTitle("Delete this exam plan?").setMessage("Your session history will stay.")
                         .setNegativeButton("Cancel",null).setPositiveButton("Delete"){_,_->attempt(a){SessionStore.removePlan(a,p.id);a.refresh()}}.show()
                 }.setNegativeButton("Close",null).show()
@@ -744,7 +806,7 @@ object FocusPages {
                 row.setOnClickListener{
                     val actions=if(idle)arrayOf("Start block now","Delete weekly slot")else arrayOf("Delete weekly slot")
                     AlertDialog.Builder(a).setTitle(p.subject).setItems(actions){_,idx->
-                        if(idle&&idx==0)attempt(a){SessionStore.start(a,"Countdown",p.subject,p.length);a.refreshTop()}
+                        if(idle&&idx==0)attempt(a){SessionStore.start(a,"Countdown",p.subject,p.length);a.navigate("focus")}
                         else AlertDialog.Builder(a).setTitle("Delete this weekly slot?").setNegativeButton("Cancel",null).setPositiveButton("Delete"){_,_->attempt(a){SessionStore.removeBlock(a,p.id);a.refresh()}}.show()
                     }.setNegativeButton("Close",null).show()
                 };blocks.addView(row);u.gap(blocks,5)
@@ -818,6 +880,28 @@ object FocusPages {
         hero.addView(graph);u.gap(hero,5)
         hero.addView(dayRead);u.gap(hero,5);hero.addView(u.text("Tap a day for its total. Empty bars = no work logged.",12,u.muted));select(now)
         body.addView(hero)
+        val streak=SessionStore.streak(a,now)
+        u.gap(body,8)
+        u.lineItem(body,"$streak-day study streak","One minute per day. Today counts until midnight. Up to 365 days.")
+        u.section(body,"Study by subject")
+        val summary=u.column()
+        fun breakdown(i:Int){
+            val from=when(i){0->now;1->now.minusDays(6);else->now.withDayOfMonth(1)}
+            summary.removeAllViews()
+            val rows=SessionStore.subjects(a,from,now)
+            u.gap(summary,8);summary.addView(u.text(if(rows.isEmpty())"No sessions in this period." else "Top subjects · by finish date",13,u.muted))
+            val peak=rows.firstOrNull()?.second?.coerceAtLeast(1L)?:1L
+            for((subject,time) in rows){
+                u.gap(summary,9);summary.addView(u.text("$subject   ·   ${amount(time)}",15,u.ink,630))
+                val track=FrameLayout(a);track.background=u.box(u.soft,4)
+                val bar=android.graphics.drawable.ClipDrawable(u.box(u.accent,4),Gravity.START,android.graphics.drawable.ClipDrawable.HORIZONTAL)
+                bar.level=(time*10000L/peak).toInt()
+                track.addView(View(a).apply{background=bar},FrameLayout.LayoutParams(W,u.dp(6)))
+                u.gap(summary,4);summary.addView(track)
+            }
+        }
+        body.addView(segmented(u,listOf("Today","7 days","Month"),1){breakdown(it)})
+        body.addView(summary);breakdown(1)
         val activeDays=daily.values.count{it>0L};val interv=FocusStore.get(a).interventionCountToday()
         u.gap(body,9)
         val milestones=u.horizontal()
@@ -835,12 +919,21 @@ object FocusPages {
         reward.addView(u.text(if(total>0L)"Local timer milestones, not a measure of learning."else"Complete a short focus block and its real time appears on the chart.",14,u.muted))
         if(total==0L){u.gap(reward,8);reward.addView(u.action("Start a focus block",false){a.navigate("focus")})}
         body.addView(reward)
+        u.gap(body,9)
+        body.addView(buttonRow(u,u.action("History",false){history(a)},u.action("Badges",false){a.badges(daily,FocusStore.get(a).rules())}))
         u.section(body,"Recent sessions")
         if(journal.isEmpty()){u.gap(body,9);body.addView(u.text("No finished sessions yet. Start a session in Focus; it appears here when it ends.",15,u.muted))}
         val tf=DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT)
         for(e in journal){val tm=Instant.ofEpochMilli(e.end).atZone(ZoneId.systemDefault())
             u.lineItem(body,e.subject,"${e.day} · ${tm.format(tf)} · ${e.mode} · ${amount(e.study)} work · ${e.result}")
         }
+        u.section(body,"Distraction pauses")
+        val counts=FocusStore.get(a).interventionHistory()
+        val values=daily.keys.map{(counts[it]?:0).toLong()}
+        body.addView(WeekSparks(a,values,u.accent,u.soft).apply{
+            contentDescription=daily.keys.zip(values).joinToString{(day,count)->"$day, $count"}
+        },LinearLayout.LayoutParams(W,u.dp(54)))
+        body.addView(u.text("${values.sum()} interventions in 7 days · oldest to newest",14,u.muted))
         u.section(body,"App usage today")
         val usageBody=u.column();body.addView(usageBody)
         u.gap(usageBody,8)

@@ -173,10 +173,35 @@ object SessionStore {
         val l=read(c)?:return
         archive(c,l,s.elapsed,System.currentTimeMillis(),"Ended")
     }
-    @Synchronized fun entries(c:Context,limit:Int=20):List<FocusEntry> {
+    /** A study day earns one minute or more. Give the current day until midnight. */
+    @Synchronized fun streak(c:Context,today:LocalDate):Int =
+        db(c).rawQuery("SELECT day FROM journal WHERE day BETWEEN ? AND ? GROUP BY day HAVING SUM(study)>=60000 ORDER BY day DESC",
+            arrayOf(today.minusDays(364).toString(),today.toString())).use{q->
+            var n=0
+            var expected=today
+            while(q.moveToNext()){
+                val day=LocalDate.parse(q.getString(0))
+                if(n==0&&day==today.minusDays(1))expected=day
+                if(day!=expected)break
+                n++;expected=expected.minusDays(1)
+            }
+            n
+        }
+
+    @Synchronized fun dayCount(c:Context,day:LocalDate):Long =
+        android.database.DatabaseUtils.longForQuery(db(c),"SELECT COUNT(*) FROM journal WHERE day=?",arrayOf(day.toString()))
+
+    /** A bounded result even for journals containing thousands of distinct subjects. */
+    @Synchronized fun subjects(c:Context,from:LocalDate,through:LocalDate):List<Pair<String,Long>> =
+        db(c).rawQuery("SELECT subject,SUM(study) AS minutes_ms FROM journal WHERE day BETWEEN ? AND ? GROUP BY subject ORDER BY minutes_ms DESC,subject LIMIT 10",
+            arrayOf(from.toString(),through.toString())).use{q ->
+            buildList {while(q.moveToNext())add(q.getString(0) to q.getLong(1))}
+        }
+
+    @Synchronized fun entries(c:Context,limit:Int=20,offset:Int=0):List<FocusEntry> {
         snapshot(c)
         val max=limit.coerceIn(1,10_000)
-        return db(c).rawQuery("SELECT start,ended,day,subject,mode,study,result FROM journal ORDER BY ended DESC, rowid DESC LIMIT $max",null).use { q ->
+        return db(c).rawQuery("SELECT start,ended,day,subject,mode,study,result FROM journal ORDER BY ended DESC, rowid DESC LIMIT $max OFFSET ${offset.coerceAtLeast(0)}",null).use { q ->
             val a=mutableListOf<FocusEntry>()
             while(q.moveToNext())a+=FocusEntry(q.getLong(0),q.getLong(1),q.getString(2),q.getString(3),q.getString(4),q.getLong(5),q.getString(6))
             a
