@@ -1,0 +1,4 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.focusqa.probe">
+  <application android:label="Student Focus device-test observer" android:allowBackup="false" android:testOnly="true" />
+  <instrumentation android:name=".UiProbe" android:targetPackage="org.focusqa.probe" />
+</manifest>

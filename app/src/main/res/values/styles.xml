@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- App windows only: system launcher and Settings retain Android's styling. -->
+    <color name="launch_bg">#F6F4FC</color>
+    <color name="launcher_deep">#5444C8</color>
+    <color name="orbit_ink">#232047</color>
+    <color name="orbit_violet">#5444C8</color>
+    <color name="orbit_mint">#C9F4C7</color>
+    <color name="orbit_peach">#FFD6A0</color>
+    <color name="orbit_lilac">#DDD7FE</color>
+    <color name="orbit_night_accent">#C2B7FF</color>
+    <color name="orbit_dark">#171627</color>
+    <color name="orbit_dark_surface">#242239</color>
+    <style name="AppTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="android:colorAccent">@color/orbit_violet</item>
+        <item name="android:windowBackground">@color/launch_bg</item>
+        <item name="android:colorBackground">@color/launch_bg</item>
+        <item name="android:colorBackgroundFloating">#FFFFFF</item>
+        <item name="android:statusBarColor">@color/launch_bg</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:navigationBarColor">@color/launch_bg</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:windowActionModeOverlay">true</item>
+    </style>
+    <style name="AppThemeNight" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="android:colorAccent">@color/orbit_night_accent</item>
+        <item name="android:windowBackground">@color/orbit_dark</item>
+        <item name="android:colorBackground">@color/orbit_dark</item>
+        <item name="android:colorBackgroundFloating">@color/orbit_dark_surface</item>
+        <item name="android:statusBarColor">@color/orbit_dark</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:navigationBarColor">@color/orbit_dark</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:windowActionModeOverlay">true</item>
+    </style>
+</resources>

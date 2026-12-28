@@ -1,0 +1,37 @@
+{
+  "format": "theme-only-regression-baseline",
+  "from": "Student Focus v0.2.2 source archive",
+  "sha256": {
+    "app/src/main/java/com/shaanguard/studyfocus/Core.kt": "7c5e4fda7a67c42617ce6477aaddfa0b65db26b2b8c65cdac90446a32df1c0f5",
+    "app/src/main/java/com/shaanguard/studyfocus/FocusStore.kt": "0703f3040a9280258c30bb506ba5268f30b6a99fdf866244195f911e9b718181",
+    "app/src/main/java/com/shaanguard/studyfocus/SessionStore.kt": "dc13a0ba54496101de967bb072f2c394eaf0e7b35b861205573f692fb7d0eaaf",
+    "app/src/main/java/com/shaanguard/studyfocus/GranularClassifier.kt": "87cdc5dd9bcb58fa7fafbc22a28a397df802491f9f0de9b954040c47e0f81359",
+    "app/src/main/res/xml/guard_service.xml": "163cb95dc8ba575e79fbfed792bab49df01cdcd4120066099bc0005cf90e99ac",
+    "app/src/main/res/xml/device_admin.xml": "f5a322f3e21fc59235c8bd0a1c4f8ccbefb9314e733fd542cda19bb2944858f9",
+    "app/src/main/res/xml/backup_rules.xml": "865cae97840e81b9950d70457a05c5c1125a68364b0a83f44cd3daa030bc7e96",
+    "app/src/main/res/xml/data_extraction_rules.xml": "cb029b35db0e976c087100424e16e14a6256b46962398887520e51508c3b5842",
+    "app/src/main/res/raw/quiet_rain.wav": "688a0f053e3a3177bed3fed1d57cb79b5c73eba491590eb5ee42509f84e95c9e"
+  },
+  "policy_method_sha256": {
+    "app/src/main/java/com/shaanguard/studyfocus/GuardService.kt": {
+      "allowed": "f309867aad1e2464ea900079add895c252c3bf406c63cca0ada2260bd375618d",
+      "reload": "66947932892d7e63b22c30c1e719b52b587de8a6199940b64fe7fc5e9cf0591f",
+      "enter": "5c0ebb4e04af0956c5adc9b1654076438240819069142278452a7a1f8982e06e",
+      "eligible": "3b913ef62dc103cd24c49a19bf8154a76829cbbed022f2e6ede8eeb93c737bcf",
+      "proof": "f05dfe2d5765d3bbd0ed3a54f49f02ce5ad30d5659852d1e2d174ff2bc7b1be8",
+      "evaluate": "9345f3c3922cba76a32f171b588a1b766e68d695c7b87e49aa0f653f5e22bfc7",
+      "usage": "f2c586336e9702517a1222ceb537173658298556a8ad74448151905261e03b33",
+      "pause": "fb3b481e827432ad513850e94f1bc63be8029004d64c9c404cc4d53dd63455c3",
+      "dismiss": "9865d41f9bc39f5850164bedd37c3ddba185a7d4dedfca134b74575c7bcfd8a5",
+      "stopInternal": "a937cf0bd5e482dc769ceab24bca060d3c13c7abfe07c0ff89e74c9c132f0464"
+    },
+    "app/src/main/java/com/shaanguard/studyfocus/Platform.kt": {
+      "isAdmin": "d7ef20714902f4423cb89e2db4a76fc4fc10868bb04b736f5fcc2903a1edc69f",
+      "setupAdmin": "b68b1d33c42910a358b0e4ff41008619539d61bd726bcaddcb3542a6f22e4091",
+      "removeAdmin": "6dab4dc47113353f407be45a513e692afd95a0271252ea0dacef439d6e58ab44",
+      "isAccessibilityEnabled": "36e780530f2507eb09a827ecab9d466f1c3ff88d0ccfaeb122199a2873fb10e1",
+      "openAccessibilitySettings": "12cfd3553a55aecd6e8bb9b5ddf02685d8d6f3ab476e03a9cc051b630aeb3c6a",
+      "openUsageSettings": "0da53e7068fad1f2efbad0232b89e863669b51b27158f5db08257bd6cc557851"
+    }
+  }
+}

@@ -1,0 +1,10 @@
+build/
+.focus-build.*/
+../studyfocus-toolchain/
+__pycache__/
+*.apk
+*.keystore
+*.jks
+*.p12
+*.env
+*.pem
