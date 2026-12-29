@@ -1,4 +1,8 @@
-# Student Focus — Android test release 0.4.5 · Study Experience Lab RC
+# Student Focus — simplified Today (unreleased source candidate)
+
+**Not an installable update.** This working copy changes Today, Focus setup, Plan, and Insights relative to the verified 0.4.5 Lab RC. The version, signing policy, and original release files are unchanged. The release instructions and runtime evidence below describe the earlier signed release, not testing on a physical phone of these new screens. See the [candidate decisions, feature map, and verification boundaries](tests/calm-dashboard/CANDIDATE.md).
+
+## Baseline: Android test release 0.4.5 · Study Experience Lab RC
 
 A genuinely native, independently written Kotlin app for studying with fewer distractions. It is not Regain, does not access Regain accounts or entitlements, and contains no Regain source, UI, branding or assets.
 

@@ -847,6 +847,14 @@ object FocusPages {
             body.addView(durationControls)
             val customBtn=u.action("",false){}
             body.addView(customBtn);u.gap(body,5);body.addView(protection)
+            // Start is always for the displayed draft. A different saved setup is
+            // offered separately, and always launches the exact configuration shown.
+            val recent=StudyLaunchPlan.lastStarted(prefs.all)
+            val repeatLast=u.action("",false){
+                val plan=recent ?: return@action
+                if(startConfigured(a,plan))a.refreshTop()
+            }
+            body.addView(repeatLast)
             redraw={animated->
                 val mode=draft.mode;val work=draft.work;val rest=draft.rest;val rounds=draft.rounds
                 val isStopwatch=mode=="Stopwatch"
@@ -873,6 +881,9 @@ object FocusPages {
                 customBtn.text=if(mode=="Pomodoro")"Edit timing · $work/$rest × $rounds" else "Edit exact minutes · $work"
                 customBtn.visibility=if(isStopwatch)View.GONE else View.VISIBLE
                 primary.text=draft.startLabel()
+                repeatLast.visibility=if(recent!=null&&!recent.sameSession(draft))View.VISIBLE else View.GONE
+                repeatLast.text=recent?.let{"Repeat last · ${it.subject}\n${it.configurationLabel()}"}?:""
+
             }
             ring.change={m->draft=draft.withDuration(m);redraw(false)}
             ring.committed={saveLaunchDraft(a,draft)}
@@ -901,6 +912,7 @@ object FocusPages {
                 val result=runCatching{SessionStore.snapshot(a)}
                 val current=result.getOrNull()
                 primary.isEnabled=result.isSuccess&&current==null
+                repeatLast.isEnabled=primary.isEnabled
                 if(current!=null)dial.post{if(dial.isAttachedToWindow)a.refreshTop()}
                 showStatus(current,result.isSuccess)
             }
@@ -1095,6 +1107,26 @@ object FocusPages {
         }
         body.addView(blank);u.gap(body,8)
         body.addView(u.action("Add exam plan",false){editExamPlan(a,u,null)})
+        // This optional suggestion uses plans already fetched for this screen.
+        // Selecting it configures the draft only; it never starts a session.
+        val prefs=FocusStore.get(a).prefs
+        val proposal=explicitUpcomingExam(now,plans.map{ExplicitExamBlock(it.subject,it.day,it.goalMinutes)})
+        if(idle && proposal!=null && prefs.getBoolean(StudyLaunchPlan.SUGGEST_PREF,true)){
+            u.gap(body,6)
+            u.lineItem(body,"Suggested study block","${proposal.subject} · ${proposal.minutes} min",{
+                AlertDialog.Builder(a).setTitle("Suggested study block").setMessage(proposal.reason(now))
+                    .setNegativeButton("Not now",null)
+                    .setNeutralButton("Hide suggestions"){_,_->
+                        prefs.edit().putBoolean(StudyLaunchPlan.SUGGEST_PREF,false).apply();a.refresh()
+                    }
+                    .setPositiveButton("Use this setup"){_,_->attempt(a){
+                        val current=explicitUpcomingExam(LocalDate.now(),SessionStore.plans(a).map{ExplicitExamBlock(it.subject,it.day,it.goalMinutes)})
+                        if(current!=proposal||SessionStore.snapshot(a)!=null){notice(a,"The plan or timer changed. Review it again.");a.refresh();return@attempt}
+                        saveLaunchDraft(a,proposal.plan());a.navigate("today")
+                    }}.show()
+            })
+        }
+
     }
     private fun editWeeklySlot(a:MainActivity,u:UiKit,p:WeeklyBlock?,selected:Int){
         val names=(1..7).map{java.time.DayOfWeek.of(it).getDisplayName(java.time.format.TextStyle.FULL,Locale.getDefault())}.toTypedArray()
@@ -1228,7 +1260,9 @@ object FocusPages {
         val dayRead=u.text("",15,u.ink,650)
         fun select(day:LocalDate){
             chosen=day
-            dayRead.text="${if(day==now)"Today"else dateLabel(day)}  ·  ${amount(daily[day]?:0L)}"
+            val count=runCatching{SessionStore.dayCount(a,day)}.getOrNull()
+            val countLabel=when(count){null->"session count unavailable";1L->"1 session";else->"$count sessions"}
+            dayRead.text="${if(day==now)"Today"else dateLabel(day)}  ·  ${amount(daily[day]?:0L)} · $countLabel"
             for((d,v) in labels){v.isSelected=d==chosen;v.setTextColor(if(d==chosen)u.accent else u.muted)}
             for((d,v) in marks){v.background=u.box(if(d==chosen)u.accent else u.lavender,if(u.style in setOf("after","signal"))2 else 7)}
         }

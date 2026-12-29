@@ -458,7 +458,6 @@ class MainActivity : Activity() {
                 if(!Platform.openUsageSettings(this))notice("Android usage access","Open Android Settings → Special app access → Usage access. The timer and other available rules still work.")
             }.show()
     }
-    private fun studyTime(ms:Long)=when{ms<=0L->"0 min";ms<60_000L->"<1 min";ms<3_600_000L->"${ms/60_000} min";else->"${ms/3_600_000}h ${ms/60_000%60}m"}
     private fun segment(text:String,selected:Boolean,night:Boolean=false,onClick:()->Unit):Button {
         val b=ui.action(text,false,onClick);b.minHeight=ui.dp(48);b.minimumHeight=ui.dp(48);b.setTextSize(14f);ui.pad(b,6,5)
         b.isSelected=selected;b.contentDescription=if(selected)"$text, selected" else text
@@ -485,226 +484,147 @@ class MainActivity : Activity() {
     private fun todayPage():View=studyTodayPage()
     private fun themedTodayPage():View=studyTodayPage()
 
-    /** Shared reading order for all six skins. Skin typography/art remains distinct; the
-     * next action, protection state and measured study total never move behind artwork. */
+    /**
+     * Today is a launch surface, not a report. Plan owns exams and suggestions,
+     * Insights owns study records, and Focus owns alternate timers. Reading the
+     * journal or planner here would leave the cost of the old dashboard behind.
+     */
     private fun studyTodayPage():View {
         val c=ui.body()
         val prefs=store.prefs
         var draft=StudyLaunchPlan.draft(prefs.all)
         var live:FocusSnapshot?=null
-        var liveKnown=true
-        var recent:StudyLaunchPlan?=null
-        var cachedDay:LocalDate?=null
-        var cachedSeq=Long.MIN_VALUE
+        var liveKnown=false
         var cachedRulesRevision=Long.MIN_VALUE
         var rules:List<Rule>?=null
-        var week=emptyMap<LocalDate,Long>()
-        var count:Long?=null
-        var plans=emptyList<ExamPlan>()
-        var suggestion:ExplicitExamBlock?=null
-        val compact=resources.configuration.screenWidthDp<355 || resources.configuration.fontScale>1.25f
+        val cfg=resources.configuration
+        val compact=cfg.screenWidthDp<355 || cfg.fontScale>1.25f
 
-        val date=ui.tag("",ui.accent)
-        c.addView(date);ui.gap(c,4)
-        val heading=ui.text(when(ui.style){"orbit"->"Your orbit.";"paper"->"Ready for takeoff?";"koi"->"Find your flow.";"signal"->"Find your signal.";"after"->"Study time";else->"LOCK IN!"},26,ui.ink,750).apply{
-            typeface=ui.displayFace(if(ui.style=="koi")400 else 750)
-            if(Build.VERSION.SDK_INT>=28)isAccessibilityHeading=true
-        }
-        c.addView(heading);ui.gap(c,7)
-        val protection=ui.action("Protection",false){showProtectionDiagnostics()}
-        c.addView(protection);ui.gap(c,7)
-
-        val hero=ui.column().apply{ui.material(this,ui.skinHero,ui.skinRound);ui.pad(this,12,10);clipToOutline=true}
+        // One readout. The illustration is optional: it never takes width from
+        // text on small screens or starts a perpetual animation.
+        val hero=ui.column().apply{ui.material(this,ui.skinHero,ui.skinRound);ui.pad(this,16,if(compact)10 else 16)}
         val heroRow=ui.horizontal()
         val words=ui.column()
         val state=ui.tag("",ui.skinHeroAccent)
-        val time=ui.text("",if(compact)34 else 40,ui.skinHeroInk,750).apply{typeface=ui.displayFace();letterSpacing=-.04f}
-        val context=ui.text("",14,ui.skinHeroMuted,500)
-        words.addView(state);ui.gap(words,4);words.addView(time);ui.gap(words,4);words.addView(context)
+        val time=ui.text("",if(compact)36 else 48,ui.skinHeroInk,750).apply{
+            typeface=ui.displayFace();letterSpacing=-.04f
+            if(Build.VERSION.SDK_INT>=28)isAccessibilityHeading=true
+        }
+        val context=ui.text("",14,ui.skinHeroMuted,500).apply{
+            maxLines=2;ellipsize=android.text.TextUtils.TruncateAt.END
+        }
+        words.addView(state);ui.gap(words,3);words.addView(time);words.addView(context)
         heroRow.addView(words,LinearLayout.LayoutParams(0,-2,1f))
-        val accentView:View?=if(compact)null else if(ui.style=="orbit")OrbitSeed(this,ui.motion).apply{
-            importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        } else ui.art(88)
+        val accentView:View?=if(compact)null else if(ui.style=="orbit")OrbitSeed(this,ui.motion) else ui.art(86)
         accentView?.let{
-            heroRow.addView(it,LinearLayout.LayoutParams(ui.dp(112),ui.dp(88)).apply{marginStart=ui.dp(4)})
+            it.importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            heroRow.addView(it,LinearLayout.LayoutParams(ui.dp(100),ui.dp(86)).apply{marginStart=ui.dp(6)})
         }
         hero.addView(heroRow)
         val progress=ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal).apply{
             max=1000;progressTintList=android.content.res.ColorStateList.valueOf(ui.skinHeroAccent)
             progressBackgroundTintList=android.content.res.ColorStateList.valueOf(ui.skinHeroMuted)
-            importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO;visibility=View.GONE
         }
-        hero.addView(progress,LinearLayout.LayoutParams(-1,ui.dp(6)));progress.visibility=View.GONE
-        c.addView(hero);ui.gap(c,7)
+        hero.addView(progress,LinearLayout.LayoutParams(-1,ui.dp(5)))
+        c.addView(hero);ui.gap(c,8)
 
-        val ready=ui.column()
         lateinit var renderDraft:()->Unit
         val subject=ui.action("",false){
-            FocusPages.chooseSubject(this,draft.subject){newSubject->
-                draft=draft.withSubject(newSubject)
+            FocusPages.chooseSubject(this,draft.subject){name->
+                draft=draft.withSubject(name)
                 FocusPages.saveLaunchDraft(this,draft)
-                // Repaint controls without replacing the page or changing a running session.
                 renderDraft()
             }
+        }.apply{
+            maxLines=1;ellipsize=android.text.TextUtils.TruncateAt.END
         }
-        val choices=ui.horizontal()
-        val presets=listOf(15,25,45)
-        val presetButtons=mutableListOf<Button>()
-        val edit=ui.action("Edit timer setup",false){navigate("focus")}
-        ready.addView(subject);ui.gap(ready,5);ready.addView(choices);ui.gap(ready,5)
-        val primary=ui.action("") {
-            if(!liveKnown){toast("Review the timer when it is available.");return@action}
+        c.addView(subject);ui.gap(c,6)
+        val primary=ui.action("Start session"){
+            if(!liveKnown){toast("Check the timer before starting.");return@action}
             val active=live
             if(active!=null){
-                if(active.paused) {
+                if(active.paused){
                     val ok=runCatching{SessionStore.resumeIfCurrent(this,active.id,active.sequence)}.getOrDefault(false)
                     if(!ok){toast("The session changed. Review the current timer.");navigate("focus");return@action}
                 }
                 navigate("focus")
-            } else {
-                if(!FocusPages.startConfigured(this,draft)){return@action}
-                navigate("focus")
-            }
+            }else if(FocusPages.startConfigured(this,draft))navigate("focus")
         }
-        c.addView(ready);c.addView(primary)
-        val repeat=ui.action("",false){
-            val plan=recent ?: return@action
-            // The button describes this exact saved configuration.
-            if(FocusPages.startConfigured(this,plan))navigate("focus")
+        c.addView(primary);ui.gap(c,3)
+        // Secondary links retain a native button role and 49dp target but don't
+        // compete visually with the single filled primary action.
+        val edit=ui.action("Edit timer",false){navigate("focus")}.apply{
+            ui.ripple(this,Color.TRANSPARENT,ui.skinRound)
         }
-        ui.gap(c,6);c.addView(repeat);c.addView(edit)
-        val studyTotal=ui.text("",17,ui.ink,700).apply{minimumHeight=ui.dp(48);gravity=Gravity.CENTER_VERTICAL}
-        studyTotal.isFocusable=true;studyTotal.setOnClickListener{navigate("insights")}
-        c.addView(studyTotal);ui.gap(c,4)
-        val nextExam=ui.action("",false){
-            prefs.edit().putInt("focus_plan_tab",0).apply();navigate("plan")
+        val protection=ui.action("Protection",false){showProtectionDiagnostics()}.apply{
+            ui.ripple(this,Color.TRANSPARENT,ui.skinRound);setTextColor(ui.muted);setTextSize(14f)
         }
-        c.addView(nextExam)
-        val suggestPanel=ui.column().apply{ui.material(this,ui.surface,ui.skinRound,ui.line);ui.pad(this,10,8)}
-        val suggestText=ui.text("",13,ui.muted)
-        val applyExam=ui.action("Use suggested study block",false){
-            suggestion?.let{item->
-                draft=item.plan()
-                FocusPages.saveLaunchDraft(this,draft)
-                renderDraft()
-                toast("Study plan selected. Start when you’re ready.")
-            }
-        }
-        suggestPanel.addView(ui.tag("YOUR PLAN · OPTIONAL"));ui.gap(suggestPanel,4)
-        suggestPanel.addView(suggestText);suggestPanel.addView(applyExam)
-        suggestPanel.addView(ui.action("Hide study suggestions",false){
-            prefs.edit().putBoolean(StudyLaunchPlan.SUGGEST_PREF,false).apply()
-            suggestPanel.visibility=View.GONE
-        })
-        c.addView(suggestPanel)
-        val boundary=ui.text("",13,ui.muted)
-        c.addView(boundary)
-        if(accentView==null){
-            ui.gap(c,8)
-            val art=if(ui.style=="orbit")OrbitSeed(this,ui.motion).apply{importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO}
-                else ui.art(92)
-            c.addView(art,LinearLayout.LayoutParams(-1,ui.dp(92)))
-        }
-        ui.lineItem(c,"Study history & badges","Review your saved work and milestones.",{navigate("insights")})
+        c.addView(edit);c.addView(protection)
 
-        // Reuse the same view objects on subject/duration choice, clock or status refresh.
-        fun updateDraftViews() {
+        fun updateDraftViews(){
             subject.text="Subject · "+draft.subject
             subject.contentDescription="Change subject. "+draft.subject
-            choices.visibility=if(draft.mode=="Stopwatch")View.GONE else View.VISIBLE
-            presetButtons.forEachIndexed{i,b->
-                val selected=presets[i]==draft.work
-                b.isSelected=selected;b.contentDescription="${presets[i]} minutes"+if(selected)", selected" else ""
-                b.setTextColor(if(selected)ui.skinActionInk else ui.ink)
-                ui.ripple(b,if(selected)ui.skinAction else ui.surface,ui.skinRound,if(selected)null else ui.line)
-            }
             if(liveKnown&&live==null){
-                state.text="READY · "+draft.mode.uppercase(Locale.ROOT)
+                state.text=draft.mode.uppercase(Locale.ROOT)
                 time.text=if(draft.mode=="Stopwatch")"00:00" else "${draft.work} min"
-                context.text=draft.configurationLabel()
-                primary.text=draft.startLabel()
-                repeat.visibility=if(recent!=null&&!recent!!.sameSession(draft))View.VISIBLE else View.GONE
-                repeat.text=recent?.let{"Repeat last · ${it.subject}\n${it.configurationLabel()}"}?:""
-                if(accentView is OrbitSeed)accentView.pose=presets.indexOf(draft.work).takeIf{it>=0}?:1
+                context.text=if(draft.mode=="Pomodoro")"${draft.rounds} rounds · ${draft.rest} min rest" else ""
+                context.visibility=if(context.text.isEmpty())View.GONE else View.VISIBLE
+                primary.text="Start session"
+                primary.contentDescription="Start ${draft.configurationLabel()} for ${draft.subject}"
+                if(accentView is OrbitSeed)accentView.pose=when(draft.work){15->0;45->2;else->1}
             }
         }
         renderDraft={updateDraftViews()}
-        presets.forEachIndexed{i,m->
-            val b=ui.action("$m min",false){
-                draft=draft.withDuration(m)
-                FocusPages.saveLaunchDraft(this,draft)
-                updateDraftViews()
-                accentView?.let{ui.motion.accent(it,MotionReason.PRESET)}
-            }.apply{
-                setTextSize(14f);ui.pad(this,3,6)
-            }
-            presetButtons.add(b)
-            choices.addView(b,LinearLayout.LayoutParams(0,-2,1f).apply{if(i>0)marginStart=ui.dp(4)})
-        }
-
         fun update():Long?{
-            val now=ZonedDateTime.now();val day=now.toLocalDate();val wall=now.toInstant().toEpochMilli()
+            val now=ZonedDateTime.now();val wall=now.toInstant().toEpochMilli()
             val read=runCatching{SessionStore.snapshot(this)}
             live=read.getOrNull();liveKnown=read.isSuccess
             primary.isEnabled=liveKnown
-            val sequence=prefs.getLong("session_seq",0L)
-            if(day!=cachedDay || sequence!=cachedSeq){
-                week=runCatching{SessionStore.lastWeek(this,day)}.getOrDefault(emptyMap())
-                count=runCatching{SessionStore.dayCount(this,day)}.getOrNull()
-                plans=runCatching{SessionStore.plans(this)}.getOrDefault(emptyList())
-                cachedDay=day;cachedSeq=sequence
-            }
             val revision=prefs.getLong(FocusStore.RULES_REVISION,0L)
             if(rules==null||revision!=cachedRulesRevision){
                 rules=runCatching{store.rules()}.getOrNull()
                 cachedRulesRevision=revision
             }
-            val currentStatus=ProtectionStatus.read(this,rules,live,now,focusKnown=liveKnown,rulesReadRevision=cachedRulesRevision)
-            protection.text="Protection · "+currentStatus.headline
-            protection.contentDescription=protection.text.toString()+". "+currentStatus.detail+". Open diagnostics."
-            date.text=day.format(DateTimeFormatter.ofPattern("EEE, d MMM",Locale.getDefault()))
-            var next=day.plusDays(1).atStartOfDay(now.zone).toInstant().toEpochMilli()
-            currentStatus.nextBoundaryMillis?.takeIf{it>wall}?.let{next=minOf(next,it)}
-            boundary.text=currentStatus.detail
+            // Optional protection must not prevent starting a valid study timer.
+            val currentStatus=runCatching{
+                ProtectionStatus.read(this,rules,live,now,focusKnown=liveKnown,rulesReadRevision=cachedRulesRevision)
+            }.getOrNull()
+            protection.text="Protection · "+(currentStatus?.headline?:"Unverified")
+            protection.contentDescription=protection.text.toString()+". Open diagnostics."
+            var next=now.toLocalDate().plusDays(1).atStartOfDay(now.zone).toInstant().toEpochMilli()
+            currentStatus?.nextBoundaryMillis?.takeIf{it>wall}?.let{next=minOf(next,it)}
             val active=live
-            recent=StudyLaunchPlan.lastStarted(prefs.all)
-            ready.visibility=if(liveKnown&&active==null)View.VISIBLE else View.GONE
-            edit.visibility=if(liveKnown&&active==null)View.VISIBLE else View.GONE
-            progress.visibility=if(active==null)View.GONE else View.VISIBLE
+            subject.visibility=if(liveKnown&&active==null)View.VISIBLE else View.GONE
+            edit.visibility=if(active==null)View.VISIBLE else View.GONE
+            progress.visibility=if(active==null||active.mode=="Stopwatch")View.GONE else View.VISIBLE
             if(!liveKnown){
-                repeat.visibility=View.GONE
-                state.text="TIMER UNAVAILABLE";time.text="—";context.text="Check the current timer state before starting."
-                primary.text="Timer unavailable"
-            }else if(active==null)updateDraftViews() else{
-                repeat.visibility=View.GONE
-                val elapsedMode=active.mode=="Stopwatch"
-                val ms=if(elapsedMode)active.elapsed else active.phase.remaining
-                val minutes=if(elapsedMode)ms/60_000 else (ms+59_999)/60_000
-                state.text=if(active.paused)"PAUSED" else if(active.phase.rest)"BREAK" else "IN FOCUS"
+                state.text="TIMER";time.text="Unavailable";context.visibility=View.GONE
+                primary.text="Timer unavailable";primary.contentDescription=null
+                edit.text="Check timer"
+            }else if(active==null){
+                edit.text="Edit timer";updateDraftViews()
+            }else{
+                val up=active.mode=="Stopwatch"
+                val ms=if(up)active.elapsed else active.phase.remaining
+                val minutes=if(up)ms/60_000 else (ms+59_999)/60_000
+                state.text=when{active.paused->"PAUSED";active.phase.rest->"BREAK";else->"IN FOCUS"}
                 time.text="$minutes min"
-                context.text="${active.subject} · "+if(elapsedMode)"elapsed" else "remaining"
+                context.visibility=View.VISIBLE
+                context.text=active.subject+" · "+if(up)"elapsed" else "remaining"
                 primary.text=if(active.paused)"Resume session" else "Open session"
+                primary.contentDescription=primary.text.toString()+". "+active.subject
                 progress.progress=((1f-active.phase.remaining.toFloat()/active.phase.length.coerceAtLeast(1)).coerceIn(0f,1f)*1000f).toInt()
-                progress.contentDescription="Current phase ${progress.progress/10} percent complete"
                 if(accentView is OrbitSeed){accentView.pose=if(active.paused)0 else if(active.phase.rest)2 else 1;accentView.progress=progress.progress/1000f}
-                if(!active.paused) {
-                    val minute=if(elapsedMode)60_000-active.elapsed%60_000 else (active.phase.remaining%60_000).let{if(it==0L)60_000 else it}
+                if(!active.paused){
+                    val minute=if(up)60_000-active.elapsed%60_000 else (active.phase.remaining%60_000).let{if(it==0L)60_000 else it}
                     next=minOf(next,wall+minOf(active.phase.remaining,minute).coerceAtLeast(1L))
                 }
             }
-            val logged=week[day]
-            studyTotal.text=if(logged!=null&&count!=null)"Today · ${studyTime(logged)} saved · $count sessions"
-                else "Today · saved study records unavailable"
-            studyTotal.contentDescription=studyTotal.text.toString()+". Open Insights."
-            suggestion=explicitUpcomingExam(day,plans.map{ExplicitExamBlock(it.subject,it.day,it.goalMinutes)})
-            val planned=suggestion
-            nextExam.text=if(planned!=null) "Next exam · ${planned.subject}\n${planned.day.format(DateTimeFormatter.ofPattern("d MMM"))} · "+when(val days=java.time.temporal.ChronoUnit.DAYS.between(day,planned.day)){0L->"Today";1L->"Tomorrow";else->"$days days left"} else "Add or review exams"
-            suggestPanel.visibility=if(liveKnown&&active==null&&planned!=null&&prefs.getBoolean(StudyLaunchPlan.SUGGEST_PREF,true))View.VISIBLE else View.GONE
-            suggestText.text=planned?.let{"${it.subject} · ${it.minutes} min. "+it.reason(day)}?:""
             todayBoundary=next
             return next
         }
-        update()
+        // refresh() invokes the live binder immediately after adding this page.
         bindLivePageRefresh(::update)
         return ui.scroll(c)
     }
