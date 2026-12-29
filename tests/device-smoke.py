@@ -10,6 +10,16 @@ def adb(*a,limit=120,binary=False):
  if x.returncode: raise RuntimeError(x.stdout.decode(errors='replace'))
  return x.stdout if binary else x.stdout.decode(errors='replace').strip()
 def shell(*a,limit=120):return adb('shell',shlex.join(list(map(str,a))),limit=limit)
+def installed_path(package):
+ # On stock Android, pm path for a missing package can return code 1 *with empty output*.
+ # Treat only that specific normal absence as absent; transport, permission and other
+ # command errors are still failures.
+ x=subprocess.run(['adb','-s',args.serial,'shell',shlex.join(['pm','path',package])],
+    stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=120)
+ q=x.stdout.decode(errors='replace').strip()
+ if x.returncode==1 and not q:return ''
+ if x.returncode:raise RuntimeError(q or f'pm path exit {x.returncode}')
+ return q
 def probe(op,key='',scroll=False):
  s=shell('am','instrument','-w','-e','op',op,'-e','key',key,'-e','scroll','yes' if scroll else 'no','org.focusqa.probe/.UiProbe'); return s
 def pixels(key):
@@ -74,16 +84,16 @@ def prep():
  shell('input','keyevent','KEYCODE_WAKEUP');shell('wm','dismiss-keyguard')
  for k in ('window_animation_scale','transition_animation_scale','animator_duration_scale'):shell('settings','put','global',k,'0')
  shell('settings','put','system','screen_off_timeout','2147483647')
- installed=shell('pm','path',pk)
+ installed=installed_path(pk)
  same=installed.startswith('package:') and hashlib.sha256(adb('exec-out','cat',installed.splitlines()[0][8:],binary=True)).digest()==hashlib.sha256(app.read_bytes()).digest()
  if not same: assert 'Success' in adb('install','-r',app,limit=360)
  for installed_pkg,name in [(fx,'test-fixture'),('org.focusqa.probe','test-probe')]:
-  fixture=P/f'build/qa/{name}.apk'; inst=shell('pm','path',installed_pkg)
+  fixture=P/f'build/qa/{name}.apk'; inst=installed_path(installed_pkg)
   same_fixture=inst.startswith('package:') and hashlib.sha256(adb('exec-out','cat',inst.splitlines()[0][8:],binary=True)).digest()==hashlib.sha256(fixture.read_bytes()).digest()
   if not same_fixture: assert 'Success' in adb('install','-r','-t',fixture,limit=360)
  assert shell('pm','clear',pk)=='Success';package_info()
 def fresh():
- shell('am','force-stop',pk);launch('today');ss=settled_shot('01-Today',['Your orbit','One clear stretch']);assert 'Not set up' in ss or 'has(Protection · Not set up)=true' in probe('has','Protection · Not set up',True)
+ shell('am','force-stop',pk);launch('today');ss=settled_shot('01-Today',['Your orbit','One clear stretch','Ready for takeoff','Find your flow','Find your signal','Study time','Lock in']);assert 'Not set up' in ss or 'has(Protection · Not set up)=true' in probe('has','Protection · Not set up',True)
 def airplane():
  shell('cmd','connectivity','airplane-mode','disable');shell('cmd','connectivity','airplane-mode','enable');assert shell('cmd','connectivity','airplane-mode')=='enabled';shell('svc','wifi','disable');shell('svc','data','disable');time.sleep(.75); state=shell('dumpsys','connectivity');(O/'offline-connectivity.txt').write_text(state);assert ('Active default network: none' in state or 'mActiveDefaultNetwork=null' in state or 'Active default network: null' in state), 'Default network still present'
 def timer():
@@ -93,11 +103,15 @@ def timer():
  top()
  if 'has(Pause session)=true' in probe('has','Pause session'):
   tap('End & save',True);tap('End & save')
- tap('Start session',True);top();has('Pause session');tap('Pause session');has('Resume session');shell('am','force-stop',pk);launch('focus');has('Resume session');tap('Resume session');has('Pause session');shot('02-Focus-timer');tap('End & save',True);tap('End & save');has('Start session',True)
+ tap('Start session',True);top();has('Pause session');tap('Pause session');has('Resume session');shell('am','force-stop',pk);launch('focus');has('Resume session');tap('Resume session');has('Pause session');shot('02-Focus-timer');tap('End & save',True);tap('End & save')
+ # Real 0.4.2 displays a receipt on successful save. Start session is behind
+ # that modal, so verifying it first creates a false negative.
+ has('Done');settled_shot('02b-Session-saved',['Session saved']);tap('Done')
+ top();has('Start session',True)
 def rules():
  shell('am','force-stop',pk);launch('rules');tap('Add an app rule');tap('Study Test Fixture',True);tap('Save');has('Study Test Fixture');shot('03-Rules');shell('am','force-stop',pk);launch('rules');has('Study Test Fixture')
 def settings():
- shell('am','force-stop',pk);launch('settings');has('Set up app protection');shot('04-Settings');tap('Set up app protection');has('Allow app protection?');tap('Not now');has('Set up app protection')
+ shell('am','force-stop',pk);launch('settings');has('Set up app protection',True);shot('04-Settings');tap('Set up app protection',True);has('Allow app protection?');tap('Not now');has('Set up app protection',True)
 def admin():
  shell('am','force-stop',pk);launch('settings');tap('Device Admin · Off',True);tap('Continue to Android');d=settled_shot('05-Admin-system-prompt',['Activate this device admin','Activate device admin']);assert 'Activate this device admin' in d or 'Activate this device' in d or 'ACTIVATE' in d.upper(),d
  labels=['Activate this device admin app','Activate this device administrator','Activate','Activate app'];ok=False
@@ -109,7 +123,7 @@ def admin():
  adminpart=shell('dumpsys','device_policy');(O/'device-admin-active.txt').write_text(adminpart);assert pk+'/.FocusAdminReceiver' in adminpart or pk+'/'+source_ns+'.FocusAdminReceiver' in adminpart
  launch('settings');tap('Device Admin · On',True);tap('Deactivate');time.sleep(1);launch('settings');has('Device Admin · Off',True);(O/'device-admin-removed.txt').write_text(shell('dumpsys','device_policy'))
 def consent_and_guard():
- shell('am','force-stop',pk);launch('settings');tap('Set up app protection',True);tap('Agree & continue');d=settled_shot('06-Accessibility-system-prompt',['Downloaded services','Volume key shortcut','Installed apps','Installed services']);assert 'Accessibility' in d,d
+ shell('am','force-stop',pk);launch('settings');tap('Set up app protection',True);tap('Agree & continue');d=settled_shot('06-Accessibility-system-prompt',['Downloaded apps','Downloaded services','Screen readers','Volume key shortcut','Installed apps','Installed services']);assert 'Accessibility' in d,d
  # Use stock Settings to obtain consent; on 13+ restricted sideloads remain subject to device confirmation.
  shell('input','keyevent','BACK');launch('settings')
  # Explicit test fixture precondition: enable only the suite app's service on this sterile emulator; separately tested real disclosure and OS Settings presentation.
@@ -172,8 +186,12 @@ def ensure_rule():
  # Check already persisted fixture before adding it; QA may have run earlier.
  if f'has(Study Test Fixture)=true' not in probe('has','Study Test Fixture',True):
   tap('Add an app rule');tap('Study Test Fixture',True)
-  if f'has(Study Test Fixture)=true' not in probe('has','Study Test Fixture'):
-   tap('Save',True)
+  # The selected app label can already be visible in the unsaved editor.
+  # Explicitly require the Save control, confirm it, and verify saved list state.
+  has('Save',True);shot('Rule-editor-before-save');tap('Save',True)
+  before=settled_shot('Rules-fixture-before-restart',['Study Test Fixture'])
+  assert '1 enabled' in before or '1 enabled' in probe('dump'),before
+  has('Study Test Fixture',True)
  shell('am','force-stop',pk);launch('rules');has('Study Test Fixture',True)
  settled_shot('Rules-fixture',['Study Test Fixture','Add an app rule'])
 if args.phase=='ensure-rule':step('persist-selected-test-rule',ensure_rule)
@@ -183,7 +201,7 @@ def themes():
  keys=['orbit','paper','koi','signal','after','pop']
  # Settings, database, code package and installed artifact reflect the preview only.
  actual=shell('sha256sum',shell('pm','path',pk).splitlines()[0][8:]).split()[0];assert actual==hashlib.sha256(app.read_bytes()).hexdigest()
- original=shell('pm','path',source_ns)
+ original=installed_path(source_ns)
  old_sha=None
  if original.startswith('package:'):
   old_sha=shell('sha256sum',original.splitlines()[0][8:]).split()[0]

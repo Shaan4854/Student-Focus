@@ -35,3 +35,25 @@ Baseline: original exported 0.4.1 source archive SHA-256 c8fd73c660ec1b9dcf63089
 3. Use [physical-phone-pilot.md] as the basis for 4 selective families. Record objective positive and negative counts and recovery; stop on stale overlay, inability to escape or unauthorized suppression.
 4. Test runtime notification/audio lifecycle separately; record actual DND and audio behavior before/after. Use public synthetic fixture notifications or nonprivate media only.
 5. Only after safe behavior, test matched physical-device energy with identical screen brightness, network, content, thermal state, runtime and power-saver state. Report actual instrument capability and measured data or no result.
+
+## Exact 0.4.2 verification results
+
+APK SHA-256: `e7749fd753895cdbba45bb2f76f0a146e451d9726545f15a62ae2abfa7da31a4`. Version 0.4.2/code 8, `com.shaanguard.studyfocus.hardened.lab`; APK signature v2/v3, same signer as 0.4.1. Source/host QA: 11,531 Kotlin assertions, 87 synthetic classifier fixtures, 50 Python tests passed; one optional prior-source equality comparison skipped. SQLite and PCM checks passed. All three WAVs and 10 artwork assets verified.
+
+### Disposable AOSP Android 11 (API 30), x86_64 software emulator
+
+| Workflow | Observed result |
+|---|---|
+| Install and launch | Exact APK installed; device-side SHA-256 matched; native Today screen rendered; clean install without grants passed. |
+| Timer | Start, pause, force-stop/reopen, resume, end/save were exercised; actual Session saved receipt 01:17. Full original script failed at the final readiness check because it omitted dismissing the receipt. History readback remains unverified. |
+| Strict timer reflection | Passed actual enabled setting, countdown dialog, Keep going, immediate Pause now, resume, Save now, receipt dismissal and ready state. Strict blocking overlay still pending. |
+| Quiet mode API 30 | Passed native-settings fallback dialog and close; app-owned DND on API 35+ not tested. |
+| App protection | Confirmed stock Accessibility Settings opened and uniquely labeled Student Focus service was off. Service enabling, actual blocking and recovery were not completed. |
+| Offline | Stock airplane mode/Wi-Fi/data confirmed disabled, no active default network; app interaction under the explicit offline state not rechecked. |
+| Rule, history, audio | Rule save/persistence, post-save history and actual three-sound playback were inconclusive. Slow software emulation and stuck stock Settings affected the retries. |
+| Device Admin, theme matrix, migration | Not completed on 0.4.2. Matching signature does not prove a tested in-place migration. |
+| Actual retail apps and physical battery | Not tested. |
+
+Recorded scripts: 4 passes, 7 failures/inconclusive (some harness errors, not blanket app failures). The emulator booted after 8m12s, stock System UI was unresponsive before app installation, and its slow foreground transitions limited the remaining tests. No real phone was involved. Corrected the test harness for absent package lookup, save-receipt dismissal, scroll, explicit rule save and Android 11 Accessibility heading. The updated harness itself remains to be rerun completely. All four granular retail filtering groups **remain experimental**; no universal guarantee or production-stable claim.
+
+On a real supported phone, separately test each declared feature with the matrix above. On API 35+, verify that stopping the Student Focus Quiet rule does not remove or override a separately active Android Mode; the 25-minute inexact expiry is a target, not a hard deadline. No real-world battery percentage established.
