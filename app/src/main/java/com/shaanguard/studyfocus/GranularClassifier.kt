@@ -113,6 +113,7 @@ internal object GranularClassifier {
         var pillarbox = false
         var selectedShortsTargets = 0
         var homeTabs = 0
+        var homeTargetProven = false
         var nonHomeTabSelected = false
         var nonShortsTabSelected = false
         var feedViewport = false
@@ -154,8 +155,13 @@ internal object GranularClassifier {
                     }
                     if (control.isEditable) continue
                     if (pkg == YOUTUBE && onScreen && control.isSelected && local.endsWith("_tab")) {
-                        if (local == "home_tab" && framed(area, rect) &&
-                            rect.centerY() >= area.top + area.height() / 2) homeTabs++
+                        if (local == "home_tab") {
+                            // Count all visible selected copies: an invalid/stale duplicate must not
+                            // make a second candidate look unique. Geometry can only veto the
+                            // existing lower-half proof; do not guess a new retail rail layout.
+                            homeTabs++
+                            homeTargetProven = rect.centerY() >= area.top + area.height() / 2 && navTarget(area, rect)
+                        }
                         if (local == "shorts_tab" && navTarget(area, rect)) selectedShortsTargets++
                         if (local != "shorts_tab") nonShortsTabSelected = true
                         if (local != "home_tab") nonHomeTabSelected = true
@@ -203,7 +209,7 @@ internal object GranularClassifier {
                 })
             } else null
             return Match(clipRequested && viewer && !feedViewport && !regularWatch && !nonShortsTabSelected,
-                homeRequested && homeTabs == 1 && !nonHomeTabSelected && feedViewport && !regularWatch && !viewer, fieldRule)
+                homeRequested && homeTabs == 1 && homeTargetProven && !nonHomeTabSelected && feedViewport && !regularWatch && !viewer, fieldRule)
         } finally {
             label?.recycle()
             while (queue.isNotEmpty()) queue.removeFirst().node.recycle()

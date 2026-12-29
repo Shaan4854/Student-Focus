@@ -1,0 +1,74 @@
+R08 structural/read synthetic classifier:
+PASS inaccessible declared child; preceding player must not win: incomplete=true block=false unexpectedLabelReads=0 outstandingReferences=0
+PASS missing first child stops before later marker: incomplete=true block=false unexpectedLabelReads=0 outstandingReferences=0
+PASS wide tree stops before fetching children: incomplete=true block=false unexpectedLabelReads=0 outstandingReferences=0
+PASS deep sample exceeds existing bound: incomplete=true block=false unexpectedLabelReads=0 outstandingReferences=0
+PASS current dedicated player with mixed origin elsewhere: incomplete=true block=false unexpectedLabelReads=0 outstandingReferences=0
+PASS ordinary long video: incomplete=false block=false unexpectedLabelReads=0 outstandingReferences=0
+PASS unknown blank surface remains no positive match: incomplete=false block=false unexpectedLabelReads=0 outstandingReferences=0
+PASS consistent dedicated player: incomplete=false block=true unexpectedLabelReads=0 outstandingReferences=0
+TOTAL 8 synthetic classifier privacy/cleanup cases
+
+R08/R09 compiled framework/method regression on each API:
+r8f
+.PASS API30 ordinary long video reason=SCREEN_NOT_MATCHED view=null
+PASS API30 unrecognized complete screen is NOT an affirmative allowed view reason=SCREEN_NOT_MATCHED view=null
+PASS API30 incomplete mixed window, apparent player present reason=SELECTIVE_STRUCTURE_INCOMPLETE view=null
+PASS API30 declared tree exceeds node bound reason=SELECTIVE_STRUCTURE_INCOMPLETE view=null
+PASS API30 tree exceeds depth bound reason=SELECTIVE_STRUCTURE_INCOMPLETE view=null
+PASS API30 departure/non-entry cannot overwrite remembered result reason=WAITING view=null
+PASS API30 probe off remains empty even for incomplete tree reason=OFF view=null
+PASS API30 fresh normal control after incomplete screen reason=SCREEN_NOT_MATCHED view=null
+PASS API30 wrong root/window is a separate failure reason=WINDOW_ID_MISMATCH view=null
+PASS API30 historical attached (injected) survives nonentry and uncertain departure; new target signal replaces it; clear/restart resets
+PASS API30 positive same-window player matched in direct classifier control; no overlay claim
+CASES 14 synthetic checks
+PASS API30 real diagnostic controls: Start -> compiled incomplete screen -> Refresh/result, independent live status -> Stop and clear
+OK (2 tests)
+.PASS API35 ordinary long video reason=SCREEN_NOT_MATCHED view=null
+PASS API35 unrecognized complete screen is NOT an affirmative allowed view reason=SCREEN_NOT_MATCHED view=null
+PASS API35 incomplete mixed window, apparent player present reason=SELECTIVE_STRUCTURE_INCOMPLETE view=null
+PASS API35 declared tree exceeds node bound reason=SELECTIVE_STRUCTURE_INCOMPLETE view=null
+PASS API35 tree exceeds depth bound reason=SELECTIVE_STRUCTURE_INCOMPLETE view=null
+PASS API35 departure/non-entry cannot overwrite remembered result reason=WAITING view=null
+PASS API35 probe off remains empty even for incomplete tree reason=OFF view=null
+PASS API35 fresh normal control after incomplete screen reason=SCREEN_NOT_MATCHED view=null
+PASS API35 wrong root/window is a separate failure reason=WINDOW_ID_MISMATCH view=null
+PASS API35 historical attached (injected) survives nonentry and uncertain departure; new target signal replaces it; clear/restart resets
+PASS API35 positive same-window player matched in direct classifier control; no overlay claim
+CASES 14 synthetic checks
+PASS API35 real diagnostic controls: Start -> compiled incomplete screen -> Refresh/result, independent live status -> Stop and clear
+OK (2 tests)
+
+r9f
+.R09-PROOF api=30 selected-home-card-deny actual=Match(clip=false, home=false, rule=null)
+R09-PROOF api=30 selected-home-card-allowlist actual=Match(clip=false, home=false, rule=null)
+R09-PROOF api=30 nonscrollable-feed-not-owner actual=Match(clip=false, home=false, rule=null)
+R09-PROOF api=30 compact-feed-neither-home-nor-owner actual=Match(clip=false, home=false, rule=null)
+R09-PROOF api=30 home-with-proven-feed-only actual=Match(clip=false, home=true, rule=null)
+R09-PROOF api=30 selected-home-genuine-watch-deny actual=Match(clip=false, home=false, rule=32)
+R09-PROOF api=30 selected-home-genuine-watch-permit actual=Match(clip=false, home=false, rule=null)
+R09-PROOF api=30 selected-home-genuine-watch-restrict actual=Match(clip=false, home=false, rule=33)
+R09-PROOF api=30 dedicated-shorts-independent actual=Match(clip=true, home=false, rule=32)
+R09-PROOF api=30 home-plus-conflicting-dedicated-viewer actual=Match(clip=false, home=false, rule=null)
+R09-PROOF api=30 owner-alone-unchanged actual=Match(clip=false, home=false, rule=32)
+R09-PROOF api=30 unselected-tab-irrelevant actual=Match(clip=false, home=false, rule=32)
+R09-PROOF api=30 offset-side-home-listing actual=Match(clip=false, home=false, rule=null)
+R09-SUMMARY api=30 expected-outcomes=13/13 baseline=false
+OK (1 test)
+.R09-PROOF api=35 selected-home-card-deny actual=Match(clip=false, home=false, rule=null)
+R09-PROOF api=35 selected-home-card-allowlist actual=Match(clip=false, home=false, rule=null)
+R09-PROOF api=35 nonscrollable-feed-not-owner actual=Match(clip=false, home=false, rule=null)
+R09-PROOF api=35 compact-feed-neither-home-nor-owner actual=Match(clip=false, home=false, rule=null)
+R09-PROOF api=35 home-with-proven-feed-only actual=Match(clip=false, home=true, rule=null)
+R09-PROOF api=35 selected-home-genuine-watch-deny actual=Match(clip=false, home=false, rule=32)
+R09-PROOF api=35 selected-home-genuine-watch-permit actual=Match(clip=false, home=false, rule=null)
+R09-PROOF api=35 selected-home-genuine-watch-restrict actual=Match(clip=false, home=false, rule=33)
+R09-PROOF api=35 dedicated-shorts-independent actual=Match(clip=true, home=false, rule=32)
+R09-PROOF api=35 home-plus-conflicting-dedicated-viewer actual=Match(clip=false, home=false, rule=null)
+R09-PROOF api=35 owner-alone-unchanged actual=Match(clip=false, home=false, rule=32)
+R09-PROOF api=35 unselected-tab-irrelevant actual=Match(clip=false, home=false, rule=32)
+R09-PROOF api=35 offset-side-home-listing actual=Match(clip=false, home=false, rule=null)
+R09-SUMMARY api=35 expected-outcomes=13/13 baseline=false
+OK (1 test)
+

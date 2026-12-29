@@ -1,0 +1,54 @@
+Authored framework windows at compiled GuardService.proof; no device or retail run.
+
+f9b
+.R10 api=30 regular-bottom home=true clip=false
+R10 api=30 residual-slice home=true clip=false
+R10 api=30 oversized-pane home=true clip=false
+R10 api=30 center-content home=true clip=false
+R10 api=30 active-transition-duplicates home=true clip=false
+R10 api=30 upper-rail-only-not-enough home=false clip=false
+R10 api=30 known-watch-does-not-trigger home=false clip=false
+R10 api=30 known-shorts-distinct home=false clip=true
+R10 api=30 conflict-ignored home=false clip=false
+R10 api=30 unselected home=false clip=false
+R10-FRAMEWORK api=30 outcomes=6/10 baseline=true
+OK (1 test)
+.R10 api=35 regular-bottom home=true clip=false
+R10 api=35 residual-slice home=true clip=false
+R10 api=35 oversized-pane home=true clip=false
+R10 api=35 center-content home=true clip=false
+R10 api=35 active-transition-duplicates home=true clip=false
+R10 api=35 upper-rail-only-not-enough home=false clip=false
+R10 api=35 known-watch-does-not-trigger home=false clip=false
+R10 api=35 known-shorts-distinct home=false clip=true
+R10 api=35 conflict-ignored home=false clip=false
+R10 api=35 unselected home=false clip=false
+R10-FRAMEWORK api=35 outcomes=6/10 baseline=true
+OK (1 test)
+
+f10
+.R10 api=30 regular-bottom home=true clip=false
+R10 api=30 residual-slice home=false clip=false
+R10 api=30 oversized-pane home=false clip=false
+R10 api=30 center-content home=false clip=false
+R10 api=30 active-transition-duplicates home=false clip=false
+R10 api=30 upper-rail-only-not-enough home=false clip=false
+R10 api=30 known-watch-does-not-trigger home=false clip=false
+R10 api=30 known-shorts-distinct home=false clip=true
+R10 api=30 conflict-ignored home=false clip=false
+R10 api=30 unselected home=false clip=false
+R10-FRAMEWORK api=30 outcomes=10/10 baseline=false
+OK (1 test)
+.R10 api=35 regular-bottom home=true clip=false
+R10 api=35 residual-slice home=false clip=false
+R10 api=35 oversized-pane home=false clip=false
+R10 api=35 center-content home=false clip=false
+R10 api=35 active-transition-duplicates home=false clip=false
+R10 api=35 upper-rail-only-not-enough home=false clip=false
+R10 api=35 known-watch-does-not-trigger home=false clip=false
+R10 api=35 known-shorts-distinct home=false clip=true
+R10 api=35 conflict-ignored home=false clip=false
+R10 api=35 unselected home=false clip=false
+R10-FRAMEWORK api=35 outcomes=10/10 baseline=false
+OK (1 test)
+

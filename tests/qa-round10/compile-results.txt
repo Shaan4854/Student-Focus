@@ -1,0 +1,13 @@
+Compile-only; no signing or APK handoff. SDK35, Kotlin 2.1.20, D8 8.9.35. Both exact source trees passed AAPT, Kotlin/JVM, D8, zipalign, package manifest checks, unchanged build inputs and ZIP integrity. app.jar archive timestamps can differ per build. R09 resources, DEX and unsigned APK hashes reproduce R09 records.
+
+R09 build:
+0a53ef70a404b507686b6ea798c99b70b46177aa8e4b3c46b91674181f7cf010  app.jar
+33c54a114da072337dda564cd34b581ae0d688fca6208d0d2c710b98b33ab089  resources.apk
+cd943553692008f50c619a903a9ed81fdd8249af4483cb66f2ffe64938f8947c  dex/classes.dex
+a0f2cd11ca06d666f42b6967ae0e282abc1672f62fc4d1a31e2d57c6ff430272  INTERNAL-UNSIGNED-DO-NOT-INSTALL.apk
+
+Candidate build:
+67c3753385c751db1fc2ba0a45a78db161e1f83729c0f6d0724c0db872692445  app.jar
+33c54a114da072337dda564cd34b581ae0d688fca6208d0d2c710b98b33ab089  resources.apk
+3dbbcd3364452a16aab5da97d6bf045464fbf6bf62da457847179d4c51c0abb3  dex/classes.dex
+93ce40dd65186bf40e6fb921f7fd6d4d75e6311940a4dd64920eb5bbfd7202ff  INTERNAL-UNSIGNED-DO-NOT-INSTALL.apk

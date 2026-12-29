@@ -1,0 +1,56 @@
+PASS python
+PASS sql
+PASS storage-audio
+PASS query
+PASS core
+PASS focus
+PASS guard
+PASS theme
+PASS update
+PASS update-response
+PASS focus-audio
+PASS quiet
+PASS schedule-stress
+PASS rule-time-label
+PASS protection-state
+PASS motion
+PASS boundary-preset
+PASS study-launch-plan
+PASS session-storage
+PASS guard-probe
+PASS existing-granular
+PASS short-form
+PASS study-browser
+PASS usage-lifecycle
+PASS event-routing
+PASS window-proof
+PASS eligibility
+PASS usage-evidence
+PASS quota-schedule
+PASS planned-study
+PASS planner-migration
+PASS quiet-port
+PASS selective-recovery
+PASS bounded-lease
+PASS admin-platform
+PASS wake-recovery
+
+Default pytest pass:
+........ssssssssss.....................s................................ [ 63%]
+..........................................                               [100%]
+103 passed, 11 skipped in 8.40s
+
+With exact 0.4.3 archive supplied:
+.......................................s................................ [ 63%]
+..........................................                               [100%]
+=========================== short test summary info ============================
+SKIPPED [1] tests/test_guard_theme_scope.py:82: Pass previous-source.zip for a strict original comparison
+113 passed, 1 skipped in 8.45s
+
+Separate comparison to the exact previous R09 archive (covers remaining optional test):
+......
+----------------------------------------------------------------------
+Ran 6 tests in 0.023s
+
+OK
+36 actual guard palette pairs >= 6.91:1

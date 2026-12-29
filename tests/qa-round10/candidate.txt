@@ -1,0 +1,21 @@
+MATCH legible-bottom-nav observed=Match(clip=false, home=true, rule=null) expected=Match(clip=false, home=true, rule=null) reads=0 borrowed=0
+MATCH two-pixel-selected-residue-not-navigation observed=Match(clip=false, home=false, rule=null) expected=Match(clip=false, home=false, rule=null) reads=0 borrowed=0
+MATCH full-window-selected-marker-not-navigation observed=Match(clip=false, home=false, rule=null) expected=Match(clip=false, home=false, rule=null) reads=0 borrowed=0
+MATCH large-lower-sheet-not-navigation observed=Match(clip=false, home=false, rule=null) expected=Match(clip=false, home=false, rule=null) reads=0 borrowed=0
+MATCH central-in-content-marker-not-navigation observed=Match(clip=false, home=false, rule=null) expected=Match(clip=false, home=false, rule=null) reads=0 borrowed=0
+MATCH offscreen-fragment-cannot-prove-navigation observed=Match(clip=false, home=false, rule=null) expected=Match(clip=false, home=false, rule=null) reads=0 borrowed=0
+MATCH visible-good-plus-selected-residue-ambiguous observed=Match(clip=false, home=false, rule=null) expected=Match(clip=false, home=false, rule=null) reads=0 borrowed=0
+MATCH two-visible-selected-home-markers-including-upper-rail observed=Match(clip=false, home=false, rule=null) expected=Match(clip=false, home=false, rule=null) reads=0 borrowed=0
+MATCH duplicate-legible-target observed=Match(clip=false, home=false, rule=null) expected=Match(clip=false, home=false, rule=null) reads=0 borrowed=0
+MATCH hidden-or-unselected-controls-irrelevant observed=Match(clip=false, home=true, rule=null) expected=Match(clip=false, home=true, rule=null) reads=0 borrowed=0
+MATCH regular-watch-veto observed=Match(clip=false, home=false, rule=null) expected=Match(clip=false, home=false, rule=null) reads=0 borrowed=0
+MATCH conflicting-short-player-veto observed=Match(clip=false, home=false, rule=null) expected=Match(clip=false, home=false, rule=null) reads=0 borrowed=0
+MATCH shorts-still-independent observed=Match(clip=true, home=false, rule=null) expected=Match(clip=true, home=false, rule=null) reads=0 borrowed=0
+MATCH known-listing-owner-remains-unread observed=Match(clip=false, home=false, rule=null) expected=Match(clip=false, home=false, rule=null) reads=0 borrowed=0
+MATCH selected-compact-tab-without-feed-insufficient observed=Match(clip=false, home=false, rule=null) expected=Match(clip=false, home=false, rule=null) reads=0 borrowed=0
+MATCH unselected-tab-insufficient observed=Match(clip=false, home=false, rule=null) expected=Match(clip=false, home=false, rule=null) reads=0 borrowed=0
+MATCH landscape-upper-rail-unverified-stays-open observed=Match(clip=false, home=false, rule=null) expected=Match(clip=false, home=false, rule=null) reads=0 borrowed=0
+MATCH landscape-bottom-target observed=Match(clip=false, home=true, rule=null) expected=Match(clip=false, home=true, rule=null) reads=0 borrowed=0
+MATCH no-selected-tab observed=Match(clip=false, home=false, rule=null) expected=Match(clip=false, home=false, rule=null) reads=0 borrowed=0
+MATCH disabled-rule observed=Match(clip=false, home=false, rule=null) expected=Match(clip=false, home=false, rule=null) reads=0 borrowed=0
+SUMMARY outcomes=20/20 mismatches=0 unexpected=0 mode=candidate

@@ -1,11 +1,11 @@
 {
   "format": "theme-only-regression-baseline",
-  "from": "Round09: only the reviewed creator-ambiguity predicate changed from Round08. Re-pin GranularClassifier.kt; preserve all method, resource, permission, database and other source pins.",
+  "from": "Round10: constrain YouTube Home tab evidence; only GranularClassifier.kt is re-pinned. Preserve all other R09 source, method, resource, permission and database pins.",
   "sha256": {
     "app/src/main/java/com/shaanguard/studyfocus/Core.kt": "0418b59e5fbbede2813e4aecfbb9a5d942b3f1c6e6db18e0b87ddc5263956ab2",
     "app/src/main/java/com/shaanguard/studyfocus/FocusStore.kt": "b425e0acf4ac2973a9c47ed260b0c6a81b70381ccb72f1386c8e8cd404cb8497",
     "app/src/main/java/com/shaanguard/studyfocus/SessionStore.kt": "aeddb019640dd0b2a2c9e6b2fdcf443e3a7718f0374a25133b91dbbee30d907a",
-    "app/src/main/java/com/shaanguard/studyfocus/GranularClassifier.kt": "a4130cf242b0ac690636c0965aee71b920c01dc79ca9c8710634b1a1781e2056",
+    "app/src/main/java/com/shaanguard/studyfocus/GranularClassifier.kt": "35c5eb6c8a2b3502f43b80ba658f7cfe6e6236437d25377f44a44ed5f4fd0d6a",
     "app/src/main/res/xml/guard_service.xml": "163cb95dc8ba575e79fbfed792bab49df01cdcd4120066099bc0005cf90e99ac",
     "app/src/main/res/xml/device_admin.xml": "f5a322f3e21fc59235c8bd0a1c4f8ccbefb9314e733fd542cda19bb2944858f9",
     "app/src/main/res/xml/backup_rules.xml": "865cae97840e81b9950d70457a05c5c1125a68364b0a83f44cd3daa030bc7e96",
