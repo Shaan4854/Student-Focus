@@ -1,0 +1,20 @@
+# Cancelling an editor must also retire its child dialog
+
+## What was reproduced
+
+On both simulated API30 and API35, after a parent editor received two eligible taps in a batch (open child, then Cancel), the originally reviewed code dismissed the parent but left the child on screen. All five owned child types were observed: days, time, preset, delete confirmation and optional Usage Access disclosure. Parent Cancel **did not itself delete or change anything**. On the orphan Delete confirmation a separate, deliberate tap on Delete could still remove the original row. That is a real mutation after cancellation, but not a silent deletion.
+
+This happened both on the isolated first fix (compiled JAR `99dc99141c01378a10d21593c141123926228a54fef0c693f46a8ab05719f8b7`) and the first integrated snapshot (`78033649b023ec66f69b0ee36420c25b1259a9515f4ba898456bcc04564b5054`). The new follow-on adds an independent owner check at the only child action which deletes a row, and dismisses any remaining owned child when this editor closes. It doesn't suppress Cancel, add permissions, change control geometry, block Android Settings or alter the standalone explicit deletion route for unsupported rules.
+
+## Tests on the isolated corrected build
+
+- Exact follow-on MainActivity SHA-256: `ad6e657ab46a6ce8bfbd4b9768317a418b23f70c3f58c7834744679090273208`. Exact follow-on patch (applied after modal.patch.txt): `5de514a419ee4e663faea66cc18ff8572cfa2cb75c17384cf07a6710b7b093c4`. Compiled candidate JAR: `928283f87171be37c93abf1be35806d747a382518884feaace9bb9a80a91b28b`. Resources: `33c54a114da072337dda564cd34b581ae0d688fca6208d0d2c710b98b33ab089`.
+- Each API produced five orphan children before correction and zero after correction when Cancel closed their owner. Fresh explicit deletion from a current editor and independent unsupported-rule recovery remained available and required their confirmation.
+- A separate defensive test deliberately suppresses the parent dismissal listener to model missing cleanup. In that artificial case the orphan is still visible in both versions. Its separate Delete confirmation removed the row before the fix; on the corrected source the original row and revision remained unchanged because the owner was no longer live. This is a synthetic fallback check, not a claim an OEM loses the listener.
+- Per API: 30 before-comparator checkpoints (the old behavior is deliberately recorded), 29 corrected owner checkpoints; also the prior paired-Save method passed 36 assertions and ordinary time/day/preset/Keep/Delete passed 9. All 6 isolated corrected JUnit method invocations passed, 148 total checkpoint labels across the two APIs. These counts are not feature coverage or device counts.
+- Real UI entry via saved rules and normal touch sequences to the actually visible button coordinates in a Robolectric Android-framework/SQLite environment. No parent pointer input is injected behind a child that is already showing. On the separate orphan confirmation the child itself receives the fresh tap. Fixture-only suppression is explicitly labeled in source and log.
+- No physical Vivo, retail app, real Android grant, timing prevalence estimate, battery test or signed APK upgrade is represented here.
+
+## Replay
+
+This package includes the full same input fixture plus the extra `parentCancelOwnership` method. The runner reads frozen helper classes from `tests/qa-round06/rule-ui/merged` in `FOCUS_SOURCE`. Use the same pinned offline environment as the earlier modal package. Provide `FOCUS_TOOLCHAIN`, `FOCUS_SOURCE`, `FOCUS_QA_COMPILE_DIR`, `FOCUS_ROBO_QA_HOME`, and a fresh absolute `FOCUS_QA_OUTPUT_DIR`. Against the first modal patch use `CLOSE_CHILD=false MODAL_FIXED=true MODAL_QA_METHODS=parentCancelOwnership bash run.sh 30 35`. On a copy apply `patch --fuzz=0 -p1 < owner.patch.txt`, compile that source and use `CLOSE_CHILD=true MODAL_FIXED=true MODAL_QA_METHODS="parentCancelOwnership queuedEditorTaps childDraftFlow" bash run.sh 30 35`. `CLOSE_CHILD` only sets the test oracle; no production switches or signing keys.

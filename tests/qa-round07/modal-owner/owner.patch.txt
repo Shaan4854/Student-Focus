@@ -1,0 +1,36 @@
+--- a/app/src/main/java/com/shaanguard/studyfocus/MainActivity.kt
++++ b/app/src/main/java/com/shaanguard/studyfocus/MainActivity.kt
+@@ -822,11 +822,11 @@
+     }
+     private fun savedRuleStillMatches(rule:Rule):Boolean =
+         runCatching{store.rules().firstOrNull{it.id==rule.id}==rule}.getOrDefault(false)
+-    private fun confirmRuleDeletion(rule:Rule,onSuccess:()->Unit,onFailure:()->Unit):AlertDialog{
++    private fun confirmRuleDeletion(rule:Rule,onSuccess:()->Unit,onFailure:()->Unit,ownerReady:()->Boolean={true}):AlertDialog{
+         val confirmation=AlertDialog.Builder(this).setTitle("Delete this rule?").setMessage("Other rules for ${label(rule)} will not change.")
+             .setNegativeButton("Keep",null).setPositiveButton("Delete"){dialog,_->
+                 val current=dialog as? AlertDialog ?:return@setPositiveButton
+-                if(activeRuleConfirmation!==current||!current.isShowing||isFinishing||isDestroyed)return@setPositiveButton
++                if(!ownerReady()||activeRuleConfirmation!==current||!current.isShowing||isFinishing||isDestroyed)return@setPositiveButton
+                 // The positive choice consumes this confirmation; a fresh
+                 // explicit confirmation can still retry a failed operation.
+                 activeRuleConfirmation=null
+@@ -982,11 +982,17 @@
+         if(r!=null)b.setNeutralButton("Delete",null)
+         d=b.create()
+         activeRuleEditor=d
+-        d.setOnDismissListener{if(activeRuleEditor===d)activeRuleEditor=null}
++        d.setOnDismissListener{
++            if(activeRuleEditor===d)activeRuleEditor=null
++            // A queued Cancel may finish this editor immediately after its picker opens.
++            // Do not leave a child (especially Delete) acting for a cancelled draft.
++            child?.takeIf{it.isShowing}?.dismiss()
++            child=null
++        }
+         d.show()
+         if(r!=null)d.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener{
+             if(!editorReady())return@setOnClickListener
+-            child=confirmRuleDeletion(r,{d.dismiss();ruleChanged()},{issue.text="Couldn't delete this rule."})
++            child=confirmRuleDeletion(r,{d.dismiss();ruleChanged()},{issue.text="Couldn't delete this rule."},{activeRuleEditor===d && d.isShowing})
+         }
+         ruleEnabled.setOnCheckedChangeListener{_,_->
+             val turnOff=disablingSavedField()

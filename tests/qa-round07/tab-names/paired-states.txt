@@ -1,0 +1,2 @@
+API30: 470 paired tab states; all captions, selection flags, dimensions and ordering identical. Exact name match 226/470 -> 470/470. Renamed aliases: Apps/Rules=4, Now/Today=80, Stats/Insights=80, Time/Focus=80
+API35: 470 paired tab states; all captions, selection flags, dimensions and ordering identical. Exact name match 226/470 -> 470/470. Renamed aliases: Apps/Rules=4, Now/Today=80, Stats/Insights=80, Time/Focus=80

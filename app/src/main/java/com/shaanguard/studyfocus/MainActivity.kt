@@ -262,24 +262,36 @@ class MainActivity : Activity() {
             val labelView=ui.text(name,12,ui.muted,500)
             labelView.gravity=Gravity.CENTER;labelView.textAlignment=View.TEXT_ALIGNMENT_CENTER
             labelView.importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            // Full accessible names stay on the tab. Choose a meaningful whole-word
-            // visual label only when the requested scaled text cannot fit.
+            // The clickable tab owns the accessible name; its first word must
+            // follow the visible caption, including when a smaller label is needed.
             val estimatedWidth=(ui.dp(resources.configuration.screenWidthDp)-ui.dp(8))/tabs.size
             labelView.text=navCaption(key,labelView,estimatedWidth)
-            item.addView(labelView,LinearLayout.LayoutParams(-1,-2));item.contentDescription=name
+            item.addView(labelView,LinearLayout.LayoutParams(-1,-2))
             item.setOnClickListener{navigate(key)}
-            navItems[key]=NavItem(item,icon,labelView)
+            val navItem=NavItem(item,icon,labelView)
+            navItems[key]=navItem;syncNavName(key,navItem)
             navigation.addView(item,LinearLayout.LayoutParams(0,-2,1f))
         }
         bar.addView(navigation,FrameLayout.LayoutParams(-1,-2));outer.addView(bar)
         navigation.addOnLayoutChangeListener{_,l,t,r,b,ol,ot,orr,ob->
             for((key,item)in navItems){
                 val width=item.root.width-item.label.paddingLeft-item.label.paddingRight
-                if(width>0)applyText(item.label,navCaption(key,item.label,width))
+                if(width>0){
+                    applyText(item.label,navCaption(key,item.label,width))
+                    syncNavName(key,item)
+                }
             }
             if(r-l!=orr-ol||b-t!=ob-ot||navPill.visibility!=View.VISIBLE)positionPill(false)
         }
         setContentView(outer)
+    }
+    private fun syncNavName(key:String,item:NavItem){
+        val destination=key.replaceFirstChar{it.uppercaseChar()}
+        val caption=item.label.text.toString()
+        val name=if(caption==destination)destination else "$caption, $destination"
+        val description=if(item.root.isSelected)"$name, current tab" else name
+        // A redundant accessibility update can interrupt speech on some services.
+        if(item.root.contentDescription!=description)item.root.contentDescription=description
     }
     private fun navCaption(key:String,label:TextView,widthPx:Int):String {
         val full=key.replaceFirstChar{it.uppercaseChar()}
@@ -324,8 +336,7 @@ class MainActivity : Activity() {
         ui.ripple(settingsShortcut,if(settings)ui.soft else Color.TRANSPARENT,22)
         for((key,item)in navItems){
             val chosen=key==tab
-            val name=key.replaceFirstChar{it.uppercaseChar()}
-            item.root.isSelected=chosen;item.root.contentDescription=if(chosen)"$name, current tab" else name
+            item.root.isSelected=chosen;syncNavName(key,item)
             item.icon.tint=if(chosen)if(ui.style=="orbit")ui.accent else ui.skinActionInk else ui.muted
             item.label.setTextColor(if(chosen)ui.accent else ui.muted)
             item.label.typeface=if(Build.VERSION.SDK_INT>=28)android.graphics.Typeface.create(android.graphics.Typeface.create("sans-serif",0),if(chosen)730 else 500,false)
@@ -514,13 +525,12 @@ class MainActivity : Activity() {
     private fun accessSettingsHelp(){
         notice("Android Accessibility","Open Android Settings → Accessibility and review Student Focus if you choose. Android may restrict sensitive settings. You do not need this permission to use the timer.")
     }
-    private fun usageDisclosure(){
+    private fun usageDisclosure(): AlertDialog =
         AlertDialog.Builder(this).setTitle("Allow daily usage estimates?")
             .setMessage("Student Focus uses Android's app usage history to calculate optional daily limits and show local usage totals. Android's estimates may differ from actual screen time. Usage access is not needed for the timer. You can decline or revoke it in Android.")
             .setNegativeButton("Not now",null).setPositiveButton("Open Android settings"){_,_->
                 if(!Platform.openUsageSettings(this))notice("Android usage access","Open Android Settings → Special app access → Usage access. The timer and other available rules still work.")
             }.show()
-    }
     private fun segment(text:String,selected:Boolean,night:Boolean=false,onClick:()->Unit):Button {
         val b=ui.action(text,false,onClick);b.minHeight=ui.dp(48);b.minimumHeight=ui.dp(48);b.setTextSize(14f);ui.pad(b,6,5)
         b.isSelected=selected;b.contentDescription=if(selected)"$text, selected" else text
@@ -823,11 +833,11 @@ class MainActivity : Activity() {
     }
     private fun savedRuleStillMatches(rule:Rule):Boolean =
         runCatching{store.rules().firstOrNull{it.id==rule.id}==rule}.getOrDefault(false)
-    private fun confirmRuleDeletion(rule:Rule,onSuccess:()->Unit,onFailure:()->Unit){
+    private fun confirmRuleDeletion(rule:Rule,onSuccess:()->Unit,onFailure:()->Unit,ownerReady:()->Boolean={true}):AlertDialog{
         val confirmation=AlertDialog.Builder(this).setTitle("Delete this rule?").setMessage("Other rules for ${label(rule)} will not change.")
             .setNegativeButton("Keep",null).setPositiveButton("Delete"){dialog,_->
                 val current=dialog as? AlertDialog ?:return@setPositiveButton
-                if(activeRuleConfirmation!==current||!current.isShowing||isFinishing||isDestroyed)return@setPositiveButton
+                if(!ownerReady()||activeRuleConfirmation!==current||!current.isShowing||isFinishing||isDestroyed)return@setPositiveButton
                 // The positive choice consumes this confirmation; a fresh
                 // explicit confirmation can still retry a failed operation.
                 activeRuleConfirmation=null
@@ -836,6 +846,7 @@ class MainActivity : Activity() {
         activeRuleConfirmation=confirmation
         confirmation.setOnDismissListener{if(activeRuleConfirmation===confirmation)activeRuleConfirmation=null}
         confirmation.show()
+        return confirmation
     }
     private fun ruleEditor(pkg:String,name:String,r:Rule?,initialMode:String="BLOCK",preset:BoundaryPresets.Template?=null){
         val body=ui.column();ui.pad(body,20,7,20,18)
@@ -854,7 +865,12 @@ class MainActivity : Activity() {
         spin.adapter=ArrayAdapter(this,android.R.layout.simple_spinner_dropdown_item,modes.map{it.second})
         spin.setSelection(modes.indexOfFirst{it.first==(r?.mode?:initialMode)}.coerceAtLeast(0));body.addView(spin)
         val detail=ui.text("",14,ui.muted);body.addView(detail)
-        val usageButton=ui.action("Optional · Usage Access",false){usageDisclosure()}
+        // Android can queue two eligible touch clicks in one dispatch batch. If the first
+        // opens a modal, the covered editor must not commit the second click's stale draft.
+        lateinit var d:AlertDialog
+        var child:AlertDialog?=null
+        fun editorReady() = activeRuleEditor===d && d.isShowing && child?.isShowing!=true && !isFinishing && !isDestroyed
+        val usageButton=ui.action("Optional · Usage Access",false){if(editorReady())child=usageDisclosure()}
         body.addView(usageButton)
         var updatePreview:()->Unit={}
         val number=EditText(this).apply{inputType=InputType.TYPE_CLASS_NUMBER;minHeight=ui.dp(48);isSingleLine=true}
@@ -912,8 +928,9 @@ class MainActivity : Activity() {
         fun timeButton(isStart:Boolean):Button{
             lateinit var button:Button
             button=ui.action((if(isStart)"From  " else "Until  ")+stamp(if(isStart)start else end),false){
+                if(!editorReady())return@action
                 val current=if(isStart)start else end
-                TimePickerDialog(this,{_,h,m->if(isStart)start=h*60+m else end=h*60+m;button.text=(if(isStart)"From  " else "Until  ")+stamp(if(isStart)start else end);updatePreview()},current/60,current%60,android.text.format.DateFormat.is24HourFormat(this)).show()
+                child=TimePickerDialog(this,{_,h,m->if(isStart)start=h*60+m else end=h*60+m;button.text=(if(isStart)"From  " else "Until  ")+stamp(if(isStart)start else end);updatePreview()},current/60,current%60,android.text.format.DateFormat.is24HourFormat(this)).also{it.show()}
             }
             return button
         }
@@ -926,14 +943,16 @@ class MainActivity : Activity() {
         var days=initial.days
         val dayButton=ui.action("Days · "+humanDays(days),false){}
         dayButton.setOnClickListener{
+            if(!editorReady())return@setOnClickListener
             var draft=days
             val dd=AlertDialog.Builder(this).setTitle("Active days").setMultiChoiceItems(arrayOf("Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"),BooleanArray(7){days and (1 shl it)!=0}){_,i,isOn->draft=if(isOn)draft or (1 shl i) else draft and (1 shl i).inv()}
                 .setNegativeButton("Cancel",null).setPositiveButton("Apply",null).create()
-            dd.show();dd.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener{if(draft==0)toast("Choose at least one day.")else{days=draft;dayButton.text="Days · "+humanDays(days);updatePreview();dd.dismiss()}}
+            child=dd;dd.show();dd.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener{if(draft==0)toast("Choose at least one day.")else{days=draft;dayButton.text="Days · "+humanDays(days);updatePreview();dd.dismiss()}}
         };ui.gap(body,8);body.addView(dayButton)
         templateButton.setOnClickListener{
+            if(!editorReady())return@setOnClickListener
             val choices=BoundaryPresets.templates
-            AlertDialog.Builder(this).setTitle("Change this draft schedule")
+            child=AlertDialog.Builder(this).setTitle("Change this draft schedule")
                 .setItems(choices.map{it.title+" · "+it.draft.summary(humanDays(it.draft.days),::stamp)}.toTypedArray()){_,i->
                     // Edit only local controls; never save a rule or change Android access.
                     val choice=choices[i].draft
@@ -972,13 +991,19 @@ class MainActivity : Activity() {
         val scroll=ui.scroll(body)
         val b=AlertDialog.Builder(this).setTitle(if(r==null)"New rule" else "Edit rule").setView(scroll).setNegativeButton("Cancel",null).setPositiveButton("Save",null)
         if(r!=null)b.setNeutralButton("Delete",null)
-        val d=b.create()
+        d=b.create()
         activeRuleEditor=d
-        d.setOnDismissListener{if(activeRuleEditor===d)activeRuleEditor=null}
+        d.setOnDismissListener{
+            if(activeRuleEditor===d)activeRuleEditor=null
+            // A queued Cancel may finish this editor immediately after its picker opens.
+            // Do not leave a child (especially Delete) acting for a cancelled draft.
+            child?.takeIf{it.isShowing}?.dismiss()
+            child=null
+        }
         d.show()
         if(r!=null)d.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener{
-            if(activeRuleEditor!==d||!d.isShowing||isFinishing||isDestroyed)return@setOnClickListener
-            confirmRuleDeletion(r,{d.dismiss();ruleChanged()},{issue.text="Couldn't delete this rule."})
+            if(!editorReady())return@setOnClickListener
+            child=confirmRuleDeletion(r,{d.dismiss();ruleChanged()},{issue.text="Couldn't delete this rule."},{activeRuleEditor===d && d.isShowing})
         }
         ruleEnabled.setOnCheckedChangeListener{_,_->
             val turnOff=disablingSavedField()
@@ -990,7 +1015,7 @@ class MainActivity : Activity() {
             updatePreview()
         }
         d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener{
-            if(activeRuleEditor!==d||!d.isShowing||isFinishing||isDestroyed)return@setOnClickListener
+            if(!editorReady())return@setOnClickListener
             if(r!=null&&!savedRuleStillMatches(r)){issue.text="Rule changed or unavailable. Close and reopen it before saving. You can pause protection in Settings.";return@setOnClickListener}
             if(r!=null && disablingSavedField()){
                 // Revoking this one rule never requires permission to inspect its target.

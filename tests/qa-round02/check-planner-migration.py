@@ -8,11 +8,20 @@ s=(root/'app/src/main/java/com/shaanguard/studyfocus/SessionStore.kt').read_text
 prefix=s.index('    private class Ledger(')
 suffix=s.index('    private var ledger:Ledger?',prefix)
 outside=s[:prefix]+s[suffix:]
-# Round06 separately reviewed the archive recovery tail; the original
-# non-DDL prefix is byte-identical to the Round05 predecessor.
+# R7 reviewed only the functional exam read/recovery gate. The unchanged
+# bytes before this region and between it and the R6 archive tail are
+# independently pinned to the exact R6 source; DDL and historical fixtures
+# retain their separate checks below.
+start=outside.index('    internal data class UndatedExam(')
+end=outside.index('    /** Edit one existing row',start)
 export_mark=outside.index('    /** Export completed timer records and plans; deliberately no system app usage or app rules. */')
-assert hashlib.sha256(outside[:export_mark].encode()).hexdigest()=='c9824a6e6e482ad7312493a9594c429c2a257f607ed8ad5cdd35974a0040478d', 'unreviewed behavior outside Ledger and approved archive tail'
-assert hashlib.sha256(outside[export_mark:].encode()).hexdigest()=='e78775d523176d1c14322de9d107cb1c6fa9ced2ea59635c2104595c6530bd1d', 'unreviewed archive tail change'
+for region,digest in [
+    (outside[:start],'5fbd03899fbaef66ff88a49b674f37a32b276b9b63d1488cf3face00fb377c33'),
+    (outside[start:end],'f05ac48f6d7218470429ed88b2e84fe07ed532efc842c6525baf0c393f20c027'),
+    (outside[end:export_mark],'d94053b65284dea4d118800f0469b3bfc08ffff98334f53399277c401898293d'),
+    (outside[export_mark:],'e78775d523176d1c14322de9d107cb1c6fa9ced2ea59635c2104595c6530bd1d'),
+]:
+    assert hashlib.sha256(region.encode()).hexdigest()==digest, 'unreviewed non-DDL or archive change'
 assert 'SQLiteOpenHelper(c,"study_ledger_v1.db",null,3)' in s
 old_v1=(here/'legacy-ledger-v1.sql').read_text()
 old_v2=(here/'legacy-ledger-v2.sql').read_text()
@@ -44,4 +53,4 @@ expected_migration=[
 ]
 actual_migration=re.findall(r'db.execSQL\("((?:ALTER|INSERT|DROP) [^"]+)"\)',s[prefix:suffix])
 assert actual_migration==expected_migration
-print('Narrow source gate passed: v3 planner identity/migration and separately reviewed Round06 archive tail only; all other SessionStore code and v1/v2 fixtures remain frozen.')
+print('Narrow source gate passed: v3 planner identity/migration and reviewed archive-tail/exam-date recovery only; all other SessionStore code and v1/v2 fixtures remain frozen.')

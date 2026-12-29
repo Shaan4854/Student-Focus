@@ -1,0 +1,30 @@
+--- a/tests/test_motion_shell.py
++++ b/tests/test_motion_shell.py
+@@ -15,7 +15,10 @@
+         rebind=M.split('fun refresh(){',1)[1].split('private fun title(',1)[0]
+         self.assertIn('if(shellRoot!=null)return',shell)
+         self.assertEqual(M.count('setContentView('),1)
+-        self.assertIn('navItems[key]=NavItem',shell)
++        construction=shell.split('for(key in tabs){',1)[1].split('bar.addView(navigation',1)[0]
++        self.assertEqual(construction.count('NavItem(item,icon,labelView)'),1)
++        self.assertIn('val navItem=NavItem(item,icon,labelView)',construction)
++        self.assertIn('navItems[key]=navItem;syncNavName(key,navItem)',construction)
+         self.assertNotIn('navigation.removeAllViews',M)
+         self.assertIn('ensureShell()',rebind)
+         self.assertIn('surface.removeAllViews()',rebind)
+@@ -83,7 +86,14 @@
+         self.assertGreaterEqual(shell.count('minimumWidth=ui.dp(48)'),2)
+         self.assertGreaterEqual(shell.count('minimumHeight=ui.dp(48)'),2)
+         self.assertIn('item.minimumHeight=ui.dp(53)',shell)
+-        self.assertIn('item.root.contentDescription=if(chosen)',M)
++        selection=M.split('private fun updateNavigation(',1)[1].split('fun refresh(){',1)[0]
++        self.assertIn('item.root.isSelected=chosen;syncNavName(key,item)',selection)
++        self.assertIn('val caption=item.label.text.toString()',shell)
++        self.assertIn('if(caption==destination)destination else "$caption, $destination"',shell)
++        self.assertIn('if(item.root.isSelected)"$name, current tab" else name',shell)
++        self.assertIn('if(item.root.contentDescription!=description)item.root.contentDescription=description',shell)
++        self.assertIn('applyText(item.label,navCaption(key,item.label,width))',shell)
++        self.assertIn('syncNavName(key,item)',shell.split('navigation.addOnLayoutChangeListener',1)[1].split('setContentView',1)[0])
+         self.assertIn('v.accessibilityPaneTitle=tab.replaceFirstChar',M)
+         self.assertIn('minimumHeight=dp(49)',UI)
+         self.assertIn('MotionPolicy.PREF_HAPTICS',UI)

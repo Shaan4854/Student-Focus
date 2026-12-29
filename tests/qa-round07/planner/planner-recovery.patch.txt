@@ -1,0 +1,137 @@
+--- a/app/src/main/java/com/shaanguard/studyfocus/SessionStore.kt
++++ b/app/src/main/java/com/shaanguard/studyfocus/SessionStore.kt
+@@ -433,13 +433,34 @@
+         }
+         return totals
+     }
+-    @Synchronized fun plans(c:Context):List<ExamPlan> = db(c).rawQuery("SELECT id,subject,day,goal FROM plans ORDER BY day,id",null).use {
+-        val a=mutableListOf<ExamPlan>();while(it.moveToNext())a+=ExamPlan(it.getLong(0),it.getString(1),LocalDate.parse(it.getString(2)),it.getInt(3));a
++    internal data class UndatedExam(val id:Long,val subject:String,val rawDay:String,val goal:Int)
++    internal data class ExamRows(val dated:List<ExamPlan>,val undated:List<UndatedExam>)
++    // The database permits arbitrary non-null TEXT. Quarantine only the individual
++    // unparseable date; a database/schema read failure is not an empty dataset.
++    @Synchronized internal fun examRows(c:Context):ExamRows =
++        db(c).rawQuery("SELECT id,subject,day,goal FROM plans ORDER BY day,id",null).use { q ->
++            val dated=mutableListOf<ExamPlan>();val undated=mutableListOf<UndatedExam>()
++            while(q.moveToNext()){
++                val id=q.getLong(0);val subject=q.getString(1);val raw=q.getString(2);val goal=q.getInt(3)
++                val day=try{LocalDate.parse(raw)}catch(_:java.time.format.DateTimeParseException){null}
++                if(day==null)undated+=UndatedExam(id,subject,raw,goal) else dated+=ExamPlan(id,subject,day,goal)
++            }
++            ExamRows(dated,undated)
++        }
++    @Synchronized fun plans(c:Context):List<ExamPlan> = examRows(c).dated
++    // Explicit picker confirmation is the only recovery write. A stale editor
++    // cannot overwrite a concurrently changed/recreated record or another field.
++    @Synchronized internal fun correctExamDate(c:Context,expected:UndatedExam,day:LocalDate) {
++        val changed=db(c).update("plans",ContentValues().apply{put("day",day.toString())},
++            "id=? AND subject=? AND day=? AND goal=?",arrayOf(expected.id.toString(),expected.subject,expected.rawDay,expected.goal.toString()))
++        check(changed==1){"This exam plan changed. Refresh and try again."}
+     }
+     @Synchronized fun addPlan(c:Context,subject:String,day:LocalDate,goal:Int):Long {
+         require(subject.trim().length in 1..72 && goal in 1..180)
+-        require(plans(c).size<50){"Keep up to 50 exam plans; remove a finished one first."}
+-        return db(c).insertOrThrow("plans",null,ContentValues().apply{put("subject",subject.trim());put("day",day.toString());put("goal",goal)})
++        val data=db(c)
++        val count=data.rawQuery("SELECT COUNT(*) FROM plans",null).use{check(it.moveToFirst());it.getLong(0)}
++        require(count<50){"Keep up to 50 exam plans; remove a finished one first."}
++        return data.insertOrThrow("plans",null,ContentValues().apply{put("subject",subject.trim());put("day",day.toString());put("goal",goal)})
+     }
+     /** Edit one existing row without replacing its identity or touching timer history. */
+     @Synchronized fun updatePlan(c:Context,expected:ExamPlan,subject:String,day:LocalDate,goal:Int) {
+--- a/app/src/main/java/com/shaanguard/studyfocus/FocusPages.kt
++++ b/app/src/main/java/com/shaanguard/studyfocus/FocusPages.kt
+@@ -1089,13 +1089,20 @@
+         dialog.show()
+     }
+     private fun addPlanner(a:MainActivity,u:UiKit,body:LinearLayout,idle:Boolean){
+-        val now=LocalDate.now();val plans=SessionStore.plans(a)
++        val now=LocalDate.now()
++        val rows=try { SessionStore.examRows(a) } catch(_:android.database.sqlite.SQLiteException) {
++            body.addView(u.text("Exam plans unavailable",19,u.ink,700))
++            body.addView(u.text("The app couldn't read your saved exam plans. No plans were changed.",14,u.muted))
++            body.addView(u.action("Retry",false){a.refresh()})
++            return
++        }
++        val plans=rows.dated;val empty=plans.isEmpty()&&rows.undated.isEmpty()
+         u.gap(body,9)
+         val blank=panel(u)
+         blank.addView(u.text("Exam countdown",19,u.ink,700).apply{if(u.style!="orbit")typeface=u.displayFace()})
+         u.gap(blank,5)
+-        blank.addView(u.text(if(plans.isEmpty())"Put your next exam on the horizon." else "Start a saved study block or adjust its plan.",14,u.muted))
+-        if(plans.isEmpty()){
++        blank.addView(u.text(if(empty)"Put your next exam on the horizon." else if(plans.isEmpty())"Your saved exams need a date before you can use their countdowns." else "Start a saved study block or adjust its plan.",14,u.muted))
++        if(empty){
+             if(u.style!="orbit"){u.gap(blank,5);blank.addView(u.art(90))}
+             u.gap(blank,8);blank.addView(u.text("Set the date and a target work block. Your days remaining update automatically.",15,u.ink))
+         }
+@@ -1118,6 +1125,25 @@
+             edit.contentDescription="Edit exam plan for ${p.subject}"
+             if(idle){item.addView(launch);u.gap(item,4)}
+             item.addView(edit);blank.addView(item)
++        }
++        rows.undated.forEach { p ->
++            u.gap(blank,10)
++            val item=u.column();u.material(item,u.paper,16,u.line);u.pad(item,11,10)
++            item.addView(u.text(p.subject,18,u.ink,700))
++            item.addView(u.text("Date unavailable. Choose the correct exam date to use this plan.",14,u.muted))
++            val repair=u.action("Choose exam date",false){}
++            repair.contentDescription="Choose exam date for ${p.subject}"
++            repair.setOnClickListener {
++                if(!repair.isAttachedToWindow||!repair.isShown||a.isFinishing||a.isDestroyed)return@setOnClickListener
++                lateinit var picker:DatePickerDialog
++                picker=DatePickerDialog(a,{_,year,month,day->
++                    if(picker.isShowing&&repair.isAttachedToWindow&&repair.isShown&&!a.isFinishing&&!a.isDestroyed){
++                        attempt(a){SessionStore.correctExamDate(a,p,LocalDate.of(year,month+1,day));a.refresh()}
++                    }
++                },now.year,now.monthValue-1,now.dayOfMonth)
++                picker.show();picker.getButton(AlertDialog.BUTTON_POSITIVE).text="Save date"
++            }
++            item.addView(repair);blank.addView(item)
+         }
+         body.addView(blank);u.gap(body,8)
+         body.addView(u.action("Add exam plan",false){editExamPlan(a,u,null)})
+--- a/tests/qa-round02/check-planner-migration.py
++++ b/tests/qa-round02/check-planner-migration.py
+@@ -8,11 +8,20 @@
+ prefix=s.index('    private class Ledger(')
+ suffix=s.index('    private var ledger:Ledger?',prefix)
+ outside=s[:prefix]+s[suffix:]
+-# Round06 separately reviewed the archive recovery tail; the original
+-# non-DDL prefix is byte-identical to the Round05 predecessor.
++# R7 reviewed only the functional exam read/recovery gate. The unchanged
++# bytes before this region and between it and the R6 archive tail are
++# independently pinned to the exact R6 source; DDL and historical fixtures
++# retain their separate checks below.
++start=outside.index('    internal data class UndatedExam(')
++end=outside.index('    /** Edit one existing row',start)
+ export_mark=outside.index('    /** Export completed timer records and plans; deliberately no system app usage or app rules. */')
+-assert hashlib.sha256(outside[:export_mark].encode()).hexdigest()=='c9824a6e6e482ad7312493a9594c429c2a257f607ed8ad5cdd35974a0040478d', 'unreviewed behavior outside Ledger and approved archive tail'
+-assert hashlib.sha256(outside[export_mark:].encode()).hexdigest()=='e78775d523176d1c14322de9d107cb1c6fa9ced2ea59635c2104595c6530bd1d', 'unreviewed archive tail change'
++for region,digest in [
++    (outside[:start],'5fbd03899fbaef66ff88a49b674f37a32b276b9b63d1488cf3face00fb377c33'),
++    (outside[start:end],'f05ac48f6d7218470429ed88b2e84fe07ed532efc842c6525baf0c393f20c027'),
++    (outside[end:export_mark],'d94053b65284dea4d118800f0469b3bfc08ffff98334f53399277c401898293d'),
++    (outside[export_mark:],'e78775d523176d1c14322de9d107cb1c6fa9ced2ea59635c2104595c6530bd1d'),
++]:
++    assert hashlib.sha256(region.encode()).hexdigest()==digest, 'unreviewed non-DDL or archive change'
+ assert 'SQLiteOpenHelper(c,"study_ledger_v1.db",null,3)' in s
+ old_v1=(here/'legacy-ledger-v1.sql').read_text()
+ old_v2=(here/'legacy-ledger-v2.sql').read_text()
+@@ -44,4 +53,4 @@
+ ]
+ actual_migration=re.findall(r'db.execSQL\("((?:ALTER|INSERT|DROP) [^"]+)"\)',s[prefix:suffix])
+ assert actual_migration==expected_migration
+-print('Narrow source gate passed: v3 planner identity/migration and separately reviewed Round06 archive tail only; all other SessionStore code and v1/v2 fixtures remain frozen.')
++print('Narrow source gate passed: v3 planner identity/migration and reviewed archive-tail/exam-date recovery only; all other SessionStore code and v1/v2 fixtures remain frozen.')
+--- a/tests/theme_baseline_contract.json
++++ b/tests/theme_baseline_contract.json
+@@ -4,7 +4,7 @@
+   "sha256": {
+     "app/src/main/java/com/shaanguard/studyfocus/Core.kt": "0418b59e5fbbede2813e4aecfbb9a5d942b3f1c6e6db18e0b87ddc5263956ab2",
+     "app/src/main/java/com/shaanguard/studyfocus/FocusStore.kt": "b425e0acf4ac2973a9c47ed260b0c6a81b70381ccb72f1386c8e8cd404cb8497",
+-    "app/src/main/java/com/shaanguard/studyfocus/SessionStore.kt": "a824881a4d813f381539519397cba613082318747d54f8a98ec4acf7f58a194b",
++    "app/src/main/java/com/shaanguard/studyfocus/SessionStore.kt": "aeddb019640dd0b2a2c9e6b2fdcf443e3a7718f0374a25133b91dbbee30d907a",
+     "app/src/main/java/com/shaanguard/studyfocus/GranularClassifier.kt": "6613e012639bc4bee9284193722ce7c829422b466a9b4b04b9b8733e809e7de2",
+     "app/src/main/res/xml/guard_service.xml": "163cb95dc8ba575e79fbfed792bab49df01cdcd4120066099bc0005cf90e99ac",
+     "app/src/main/res/xml/device_admin.xml": "f5a322f3e21fc59235c8bd0a1c4f8ccbefb9314e733fd542cda19bb2944858f9",

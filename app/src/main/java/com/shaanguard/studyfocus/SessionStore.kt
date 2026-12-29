@@ -433,13 +433,34 @@ object SessionStore {
         }
         return totals
     }
-    @Synchronized fun plans(c:Context):List<ExamPlan> = db(c).rawQuery("SELECT id,subject,day,goal FROM plans ORDER BY day,id",null).use {
-        val a=mutableListOf<ExamPlan>();while(it.moveToNext())a+=ExamPlan(it.getLong(0),it.getString(1),LocalDate.parse(it.getString(2)),it.getInt(3));a
+    internal data class UndatedExam(val id:Long,val subject:String,val rawDay:String,val goal:Int)
+    internal data class ExamRows(val dated:List<ExamPlan>,val undated:List<UndatedExam>)
+    // The database permits arbitrary non-null TEXT. Quarantine only the individual
+    // unparseable date; a database/schema read failure is not an empty dataset.
+    @Synchronized internal fun examRows(c:Context):ExamRows =
+        db(c).rawQuery("SELECT id,subject,day,goal FROM plans ORDER BY day,id",null).use { q ->
+            val dated=mutableListOf<ExamPlan>();val undated=mutableListOf<UndatedExam>()
+            while(q.moveToNext()){
+                val id=q.getLong(0);val subject=q.getString(1);val raw=q.getString(2);val goal=q.getInt(3)
+                val day=try{LocalDate.parse(raw)}catch(_:java.time.format.DateTimeParseException){null}
+                if(day==null)undated+=UndatedExam(id,subject,raw,goal) else dated+=ExamPlan(id,subject,day,goal)
+            }
+            ExamRows(dated,undated)
+        }
+    @Synchronized fun plans(c:Context):List<ExamPlan> = examRows(c).dated
+    // Explicit picker confirmation is the only recovery write. A stale editor
+    // cannot overwrite a concurrently changed/recreated record or another field.
+    @Synchronized internal fun correctExamDate(c:Context,expected:UndatedExam,day:LocalDate) {
+        val changed=db(c).update("plans",ContentValues().apply{put("day",day.toString())},
+            "id=? AND subject=? AND day=? AND goal=?",arrayOf(expected.id.toString(),expected.subject,expected.rawDay,expected.goal.toString()))
+        check(changed==1){"This exam plan changed. Refresh and try again."}
     }
     @Synchronized fun addPlan(c:Context,subject:String,day:LocalDate,goal:Int):Long {
         require(subject.trim().length in 1..72 && goal in 1..180)
-        require(plans(c).size<50){"Keep up to 50 exam plans; remove a finished one first."}
-        return db(c).insertOrThrow("plans",null,ContentValues().apply{put("subject",subject.trim());put("day",day.toString());put("goal",goal)})
+        val data=db(c)
+        val count=data.rawQuery("SELECT COUNT(*) FROM plans",null).use{check(it.moveToFirst());it.getLong(0)}
+        require(count<50){"Keep up to 50 exam plans; remove a finished one first."}
+        return data.insertOrThrow("plans",null,ContentValues().apply{put("subject",subject.trim());put("day",day.toString());put("goal",goal)})
     }
     /** Edit one existing row without replacing its identity or touching timer history. */
     @Synchronized fun updatePlan(c:Context,expected:ExamPlan,subject:String,day:LocalDate,goal:Int) {

@@ -1089,13 +1089,20 @@ object FocusPages {
         dialog.show()
     }
     private fun addPlanner(a:MainActivity,u:UiKit,body:LinearLayout,idle:Boolean){
-        val now=LocalDate.now();val plans=SessionStore.plans(a)
+        val now=LocalDate.now()
+        val rows=try { SessionStore.examRows(a) } catch(_:android.database.sqlite.SQLiteException) {
+            body.addView(u.text("Exam plans unavailable",19,u.ink,700))
+            body.addView(u.text("The app couldn't read your saved exam plans. No plans were changed.",14,u.muted))
+            body.addView(u.action("Retry",false){a.refresh()})
+            return
+        }
+        val plans=rows.dated;val empty=plans.isEmpty()&&rows.undated.isEmpty()
         u.gap(body,9)
         val blank=panel(u)
         blank.addView(u.text("Exam countdown",19,u.ink,700).apply{if(u.style!="orbit")typeface=u.displayFace()})
         u.gap(blank,5)
-        blank.addView(u.text(if(plans.isEmpty())"Put your next exam on the horizon." else "Start a saved study block or adjust its plan.",14,u.muted))
-        if(plans.isEmpty()){
+        blank.addView(u.text(if(empty)"Put your next exam on the horizon." else if(plans.isEmpty())"Your saved exams need a date before you can use their countdowns." else "Start a saved study block or adjust its plan.",14,u.muted))
+        if(empty){
             if(u.style!="orbit"){u.gap(blank,5);blank.addView(u.art(90))}
             u.gap(blank,8);blank.addView(u.text("Set the date and a target work block. Your days remaining update automatically.",15,u.ink))
         }
@@ -1118,6 +1125,25 @@ object FocusPages {
             edit.contentDescription="Edit exam plan for ${p.subject}"
             if(idle){item.addView(launch);u.gap(item,4)}
             item.addView(edit);blank.addView(item)
+        }
+        rows.undated.forEach { p ->
+            u.gap(blank,10)
+            val item=u.column();u.material(item,u.paper,16,u.line);u.pad(item,11,10)
+            item.addView(u.text(p.subject,18,u.ink,700))
+            item.addView(u.text("Date unavailable. Choose the correct exam date to use this plan.",14,u.muted))
+            val repair=u.action("Choose exam date",false){}
+            repair.contentDescription="Choose exam date for ${p.subject}"
+            repair.setOnClickListener {
+                if(!repair.isAttachedToWindow||!repair.isShown||a.isFinishing||a.isDestroyed)return@setOnClickListener
+                lateinit var picker:DatePickerDialog
+                picker=DatePickerDialog(a,{_,year,month,day->
+                    if(picker.isShowing&&repair.isAttachedToWindow&&repair.isShown&&!a.isFinishing&&!a.isDestroyed){
+                        attempt(a){SessionStore.correctExamDate(a,p,LocalDate.of(year,month+1,day));a.refresh()}
+                    }
+                },now.year,now.monthValue-1,now.dayOfMonth)
+                picker.show();picker.getButton(AlertDialog.BUTTON_POSITIVE).text="Save date"
+            }
+            item.addView(repair);blank.addView(item)
         }
         body.addView(blank);u.gap(body,8)
         body.addView(u.action("Add exam plan",false){editExamPlan(a,u,null)})

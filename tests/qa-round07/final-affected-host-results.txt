@@ -1,0 +1,4 @@
+Stored start minute 150 -> actual next boundary 2027-03-15T02:30-04:00[America/New_York]; UI label 2:30 AM
+PASS exact production label expression
+[0.001s][warning][perf,memops] Cannot use file /tmp/hsperfdata_agent/74 because it is locked by another process (errno = 11)
+Production Platform + ProtectionStatus + extracted dialog paths: 61/61 host checks; failures=0

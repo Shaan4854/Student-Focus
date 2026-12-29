@@ -1,0 +1,55 @@
+--- a/app/src/main/java/com/shaanguard/studyfocus/MainActivity.kt
++++ b/app/src/main/java/com/shaanguard/studyfocus/MainActivity.kt
+@@ -262,25 +262,37 @@
+             val labelView=ui.text(name,12,ui.muted,500)
+             labelView.gravity=Gravity.CENTER;labelView.textAlignment=View.TEXT_ALIGNMENT_CENTER
+             labelView.importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO
+-            // Full accessible names stay on the tab. Choose a meaningful whole-word
+-            // visual label only when the requested scaled text cannot fit.
++            // The clickable tab owns the accessible name; its first word must
++            // follow the visible caption, including when a smaller label is needed.
+             val estimatedWidth=(ui.dp(resources.configuration.screenWidthDp)-ui.dp(8))/tabs.size
+             labelView.text=navCaption(key,labelView,estimatedWidth)
+-            item.addView(labelView,LinearLayout.LayoutParams(-1,-2));item.contentDescription=name
++            item.addView(labelView,LinearLayout.LayoutParams(-1,-2))
+             item.setOnClickListener{navigate(key)}
+-            navItems[key]=NavItem(item,icon,labelView)
++            val navItem=NavItem(item,icon,labelView)
++            navItems[key]=navItem;syncNavName(key,navItem)
+             navigation.addView(item,LinearLayout.LayoutParams(0,-2,1f))
+         }
+         bar.addView(navigation,FrameLayout.LayoutParams(-1,-2));outer.addView(bar)
+         navigation.addOnLayoutChangeListener{_,l,t,r,b,ol,ot,orr,ob->
+             for((key,item)in navItems){
+                 val width=item.root.width-item.label.paddingLeft-item.label.paddingRight
+-                if(width>0)applyText(item.label,navCaption(key,item.label,width))
++                if(width>0){
++                    applyText(item.label,navCaption(key,item.label,width))
++                    syncNavName(key,item)
++                }
+             }
+             if(r-l!=orr-ol||b-t!=ob-ot||navPill.visibility!=View.VISIBLE)positionPill(false)
+         }
+         setContentView(outer)
+     }
++    private fun syncNavName(key:String,item:NavItem){
++        val destination=key.replaceFirstChar{it.uppercaseChar()}
++        val caption=item.label.text.toString()
++        val name=if(caption==destination)destination else "$caption, $destination"
++        val description=if(item.root.isSelected)"$name, current tab" else name
++        // A redundant accessibility update can interrupt speech on some services.
++        if(item.root.contentDescription!=description)item.root.contentDescription=description
++    }
+     private fun navCaption(key:String,label:TextView,widthPx:Int):String {
+         val full=key.replaceFirstChar{it.uppercaseChar()}
+         if(widthPx<=0)return full
+@@ -324,8 +336,7 @@
+         ui.ripple(settingsShortcut,if(settings)ui.soft else Color.TRANSPARENT,22)
+         for((key,item)in navItems){
+             val chosen=key==tab
+-            val name=key.replaceFirstChar{it.uppercaseChar()}
+-            item.root.isSelected=chosen;item.root.contentDescription=if(chosen)"$name, current tab" else name
++            item.root.isSelected=chosen;syncNavName(key,item)
+             item.icon.tint=if(chosen)if(ui.style=="orbit")ui.accent else ui.skinActionInk else ui.muted
+             item.label.setTextColor(if(chosen)ui.accent else ui.muted)
+             item.label.typeface=if(Build.VERSION.SDK_INT>=28)android.graphics.Typeface.create(android.graphics.Typeface.create("sans-serif",0),if(chosen)730 else 500,false)

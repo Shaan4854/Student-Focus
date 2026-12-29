@@ -1,5 +1,7 @@
 # Student Focus — simplified Today (unreleased source candidate)
 
+> **Round 07 source-only: compact accessible tab names, safe legacy exam recovery and nested rule editor ownership.** See [Round 07 QA](tests/qa-round07/ROUND-07.md). Keep the existing signed Calm Preview .2 installed; this candidate is not an update APK. Physical Vivo testing and forward same-signer migration remain pending.
+
 > **Round 06 source-only: signing is intentionally disabled in this branch. Do not run historical signed build instructions below; use the internal compile-only QA path.** See [compile-only and forward recovery gate](tools/SOURCE-ONLY-QA.md).
 
 > **Round 05 source-only candidate:** optional permission recovery, large-text layout and bounded rendering-resource fixes. Inherits proposed ledger schema v3. No signed update, no release version change; keep the installed signed Calm Preview .2 and its data. Physical migration and Vivo/retail-app enforcement still pending. See tests/qa-round05/ROUND-05.md.

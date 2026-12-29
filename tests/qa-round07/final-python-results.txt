@@ -1,0 +1,15 @@
+........ssssssssss.....................s................................ [ 63%]
+..........................................                               [100%]
+=========================== short test summary info ============================
+SKIPPED [1] tests/qa-044/test_preservation_checker.py:27: Provide exact baseline zip via FOCUS_QA_BASELINE_ZIP; no fake check
+SKIPPED [1] tests/qa-044/test_preservation_checker.py:20: Provide exact baseline zip via FOCUS_QA_BASELINE_ZIP; no fake check
+SKIPPED [1] tests/qa-044/test_preservation_checker.py:36: Provide exact baseline zip via FOCUS_QA_BASELINE_ZIP; no fake check
+SKIPPED [1] tests/qa-044/test_preservation_checker.py:40: Provide exact baseline zip via FOCUS_QA_BASELINE_ZIP; no fake check
+SKIPPED [1] tests/qa-044/test_preservation_checker.py:16: Provide exact baseline zip via FOCUS_QA_BASELINE_ZIP; no fake check
+SKIPPED [1] tests/qa-044/test_preservation_checker.py:24: Provide exact baseline zip via FOCUS_QA_BASELINE_ZIP; no fake check
+SKIPPED [1] tests/qa-044/test_preservation_checker.py:45: Provide exact baseline zip via FOCUS_QA_BASELINE_ZIP; no fake check
+SKIPPED [1] tests/qa-044/test_preservation_checker.py:13: Provide exact baseline zip via FOCUS_QA_BASELINE_ZIP; no fake check
+SKIPPED [1] tests/qa-044/test_preservation_checker.py:31: Provide exact baseline zip via FOCUS_QA_BASELINE_ZIP; no fake check
+SKIPPED [1] tests/qa-044/test_preservation_checker.py:48: Provide exact baseline zip via FOCUS_QA_BASELINE_ZIP; no fake check
+SKIPPED [1] tests/test_guard_theme_scope.py:82: Pass previous-source.zip for a strict original comparison
+103 passed, 11 skipped in 13.80s

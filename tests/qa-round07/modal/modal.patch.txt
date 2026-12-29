@@ -1,0 +1,104 @@
+--- a/app/src/main/java/com/shaanguard/studyfocus/MainActivity.kt
++++ b/app/src/main/java/com/shaanguard/studyfocus/MainActivity.kt
+@@ -514,13 +514,12 @@
+     private fun accessSettingsHelp(){
+         notice("Android Accessibility","Open Android Settings → Accessibility and review Student Focus if you choose. Android may restrict sensitive settings. You do not need this permission to use the timer.")
+     }
+-    private fun usageDisclosure(){
++    private fun usageDisclosure(): AlertDialog =
+         AlertDialog.Builder(this).setTitle("Allow daily usage estimates?")
+             .setMessage("Student Focus uses Android's app usage history to calculate optional daily limits and show local usage totals. Android's estimates may differ from actual screen time. Usage access is not needed for the timer. You can decline or revoke it in Android.")
+             .setNegativeButton("Not now",null).setPositiveButton("Open Android settings"){_,_->
+                 if(!Platform.openUsageSettings(this))notice("Android usage access","Open Android Settings → Special app access → Usage access. The timer and other available rules still work.")
+             }.show()
+-    }
+     private fun segment(text:String,selected:Boolean,night:Boolean=false,onClick:()->Unit):Button {
+         val b=ui.action(text,false,onClick);b.minHeight=ui.dp(48);b.minimumHeight=ui.dp(48);b.setTextSize(14f);ui.pad(b,6,5)
+         b.isSelected=selected;b.contentDescription=if(selected)"$text, selected" else text
+@@ -823,7 +822,7 @@
+     }
+     private fun savedRuleStillMatches(rule:Rule):Boolean =
+         runCatching{store.rules().firstOrNull{it.id==rule.id}==rule}.getOrDefault(false)
+-    private fun confirmRuleDeletion(rule:Rule,onSuccess:()->Unit,onFailure:()->Unit){
++    private fun confirmRuleDeletion(rule:Rule,onSuccess:()->Unit,onFailure:()->Unit):AlertDialog{
+         val confirmation=AlertDialog.Builder(this).setTitle("Delete this rule?").setMessage("Other rules for ${label(rule)} will not change.")
+             .setNegativeButton("Keep",null).setPositiveButton("Delete"){dialog,_->
+                 val current=dialog as? AlertDialog ?:return@setPositiveButton
+@@ -836,6 +835,7 @@
+         activeRuleConfirmation=confirmation
+         confirmation.setOnDismissListener{if(activeRuleConfirmation===confirmation)activeRuleConfirmation=null}
+         confirmation.show()
++        return confirmation
+     }
+     private fun ruleEditor(pkg:String,name:String,r:Rule?,initialMode:String="BLOCK",preset:BoundaryPresets.Template?=null){
+         val body=ui.column();ui.pad(body,20,7,20,18)
+@@ -854,7 +854,12 @@
+         spin.adapter=ArrayAdapter(this,android.R.layout.simple_spinner_dropdown_item,modes.map{it.second})
+         spin.setSelection(modes.indexOfFirst{it.first==(r?.mode?:initialMode)}.coerceAtLeast(0));body.addView(spin)
+         val detail=ui.text("",14,ui.muted);body.addView(detail)
+-        val usageButton=ui.action("Optional · Usage Access",false){usageDisclosure()}
++        // Android can queue two eligible touch clicks in one dispatch batch. If the first
++        // opens a modal, the covered editor must not commit the second click's stale draft.
++        lateinit var d:AlertDialog
++        var child:AlertDialog?=null
++        fun editorReady() = activeRuleEditor===d && d.isShowing && child?.isShowing!=true && !isFinishing && !isDestroyed
++        val usageButton=ui.action("Optional · Usage Access",false){if(editorReady())child=usageDisclosure()}
+         body.addView(usageButton)
+         var updatePreview:()->Unit={}
+         val number=EditText(this).apply{inputType=InputType.TYPE_CLASS_NUMBER;minHeight=ui.dp(48);isSingleLine=true}
+@@ -912,8 +917,9 @@
+         fun timeButton(isStart:Boolean):Button{
+             lateinit var button:Button
+             button=ui.action((if(isStart)"From  " else "Until  ")+stamp(if(isStart)start else end),false){
++                if(!editorReady())return@action
+                 val current=if(isStart)start else end
+-                TimePickerDialog(this,{_,h,m->if(isStart)start=h*60+m else end=h*60+m;button.text=(if(isStart)"From  " else "Until  ")+stamp(if(isStart)start else end);updatePreview()},current/60,current%60,android.text.format.DateFormat.is24HourFormat(this)).show()
++                child=TimePickerDialog(this,{_,h,m->if(isStart)start=h*60+m else end=h*60+m;button.text=(if(isStart)"From  " else "Until  ")+stamp(if(isStart)start else end);updatePreview()},current/60,current%60,android.text.format.DateFormat.is24HourFormat(this)).also{it.show()}
+             }
+             return button
+         }
+@@ -926,14 +932,16 @@
+         var days=initial.days
+         val dayButton=ui.action("Days · "+humanDays(days),false){}
+         dayButton.setOnClickListener{
++            if(!editorReady())return@setOnClickListener
+             var draft=days
+             val dd=AlertDialog.Builder(this).setTitle("Active days").setMultiChoiceItems(arrayOf("Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"),BooleanArray(7){days and (1 shl it)!=0}){_,i,isOn->draft=if(isOn)draft or (1 shl i) else draft and (1 shl i).inv()}
+                 .setNegativeButton("Cancel",null).setPositiveButton("Apply",null).create()
+-            dd.show();dd.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener{if(draft==0)toast("Choose at least one day.")else{days=draft;dayButton.text="Days · "+humanDays(days);updatePreview();dd.dismiss()}}
++            child=dd;dd.show();dd.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener{if(draft==0)toast("Choose at least one day.")else{days=draft;dayButton.text="Days · "+humanDays(days);updatePreview();dd.dismiss()}}
+         };ui.gap(body,8);body.addView(dayButton)
+         templateButton.setOnClickListener{
++            if(!editorReady())return@setOnClickListener
+             val choices=BoundaryPresets.templates
+-            AlertDialog.Builder(this).setTitle("Change this draft schedule")
++            child=AlertDialog.Builder(this).setTitle("Change this draft schedule")
+                 .setItems(choices.map{it.title+" · "+it.draft.summary(humanDays(it.draft.days),::stamp)}.toTypedArray()){_,i->
+                     // Edit only local controls; never save a rule or change Android access.
+                     val choice=choices[i].draft
+@@ -972,13 +980,13 @@
+         val scroll=ui.scroll(body)
+         val b=AlertDialog.Builder(this).setTitle(if(r==null)"New rule" else "Edit rule").setView(scroll).setNegativeButton("Cancel",null).setPositiveButton("Save",null)
+         if(r!=null)b.setNeutralButton("Delete",null)
+-        val d=b.create()
++        d=b.create()
+         activeRuleEditor=d
+         d.setOnDismissListener{if(activeRuleEditor===d)activeRuleEditor=null}
+         d.show()
+         if(r!=null)d.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener{
+-            if(activeRuleEditor!==d||!d.isShowing||isFinishing||isDestroyed)return@setOnClickListener
+-            confirmRuleDeletion(r,{d.dismiss();ruleChanged()},{issue.text="Couldn't delete this rule."})
++            if(!editorReady())return@setOnClickListener
++            child=confirmRuleDeletion(r,{d.dismiss();ruleChanged()},{issue.text="Couldn't delete this rule."})
+         }
+         ruleEnabled.setOnCheckedChangeListener{_,_->
+             val turnOff=disablingSavedField()
+@@ -990,7 +998,7 @@
+             updatePreview()
+         }
+         d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener{
+-            if(activeRuleEditor!==d||!d.isShowing||isFinishing||isDestroyed)return@setOnClickListener
++            if(!editorReady())return@setOnClickListener
+             if(r!=null&&!savedRuleStillMatches(r)){issue.text="Rule changed or unavailable. Close and reopen it before saving. You can pause protection in Settings.";return@setOnClickListener}
+             if(r!=null && disablingSavedField()){
+                 // Revoking this one rule never requires permission to inspect its target.
