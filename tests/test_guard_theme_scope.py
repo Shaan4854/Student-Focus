@@ -35,7 +35,7 @@ class GuardThemeScope(unittest.TestCase):
     def test_recovery_labels_and_target(self):
         self.assertIn('minHeight=dp(52)',SOURCE)
         self.assertIn('button("Return to my home screen",true)',SOURCE)
-        self.assertIn('button("Pause protection for 5 min",false) { pause() }',SOURCE)
+        self.assertIn('button("Pause all protection for 5 min",false) { pause() }',SOURCE)
         self.assertIn('WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE',SOURCE)
         self.assertIn('WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL',SOURCE)
 

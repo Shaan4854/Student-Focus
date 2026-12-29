@@ -170,6 +170,7 @@ object ContentRules {
         else -> emptyList()
     }
     private val host=Regex("""(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?[.])+[a-z]{2,63}""")
+    private val absoluteScheme=Regex("""^[A-Za-z][A-Za-z0-9+.-]*://""")
     private val handle=Regex("@[a-z0-9_.-]{3,30}")
     fun entries(target:String)=target.split(',').map{it.trim().lowercase(java.util.Locale.ROOT)}
     fun valid(rule:Rule):Boolean{
@@ -181,7 +182,9 @@ object ContentRules {
     }
     fun hostname(raw:String):String?{
         if(raw.length !in 4..2048 || raw.any{it.isWhitespace()||it=='\\'||it.isISOControl()})return null
-        val uri=try{java.net.URI(if("://" in raw)raw else "//$raw")}catch(_:java.net.URISyntaxException){return null}
+        // Browsers may omit the page's scheme, even when a query or fragment contains
+        // a second URL. Only the leading authority describes the currently shown host.
+        val uri=try{java.net.URI(if(absoluteScheme.containsMatchIn(raw))raw else "//$raw")}catch(_:java.net.URISyntaxException){return null}
         if(uri.scheme!=null&&uri.scheme.lowercase(java.util.Locale.ROOT) !in listOf("http","https"))return null
         if(uri.rawUserInfo!=null||uri.port !in -1..65535)return null
         return uri.host?.lowercase(java.util.Locale.ROOT)?.removeSuffix(".")?.takeIf{it.length<=253&&host.matches(it)}

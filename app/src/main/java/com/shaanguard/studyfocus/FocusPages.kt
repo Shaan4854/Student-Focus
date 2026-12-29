@@ -41,7 +41,12 @@ object FocusPages {
     }
 
     private fun confirmStop(a:MainActivity,pausing:Boolean,commit:()->Unit){
-        val reflect=FocusStore.get(a).prefs.getBoolean("reflect",false)
+        val prefs=FocusStore.get(a).prefs
+        // Strict mode adds a reflection during active study, not breaks or paused work.
+        // The independent reflection preference continues to work on its own.
+        val strictWork=prefs.getBoolean(StrictFocus.PREF,false) &&
+            SessionStore.snapshot(a)?.let{!it.paused&&!it.phase.rest}==true
+        val reflect=prefs.getBoolean("reflect",false)||strictWork
         if(pausing&&!reflect){commit();return}
         val action=if(pausing)"Pause" else "End & save"
         val builder=AlertDialog.Builder(a).setTitle("$action?")
@@ -675,54 +680,70 @@ object FocusPages {
         body.addView(slots);plan(planTab)
         return u.scroll(body)
     }
-    /** Explicit foreground preview. No media service, network, audio recorder, alarms, or wake locks. */
+    /** Explicit audio controls, scoped to the visible Focus tab. */
     private fun addAmbience(a:MainActivity,u:UiKit,col:LinearLayout) {
-        val am=a.getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
-        val attrs=android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_MEDIA)
-            .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION).build()
-        var player:android.media.MediaPlayer?=null
-        var request:android.media.AudioFocusRequest?=null
+        val prefs=FocusStore.get(a).prefs
+        val titles=listOf("Soft rain","Pink noise","Brown noise")
+        val descriptions=listOf("Light rainfall texture","Balanced, airy noise","Deeper, gentle rumble")
+        val assets=intArrayOf(R.raw.quiet_rain,R.raw.pink_noise,R.raw.brown_noise)
+        var selected=prefs.getInt("focus_sound",0).coerceIn(0,titles.lastIndex)
+        val level=prefs.getInt("focus_sound_volume",FocusAudioGate.DEFAULT_VOLUME).coerceIn(0,100)
+        val room=FocusAudioRoom(a).apply{orientation=LinearLayout.VERTICAL
+            u.material(this,u.surface,u.skinRound,u.line,specular=.66f,grain=.44f);u.pad(this,15,14)}
         val play=u.action("Play soft rain",false){}
-        fun stop(){
-            val sound=player;player=null
-            runCatching{sound?.release()}
-            val r=request;request=null
-            if(r!=null)runCatching{am.abandonAudioFocusRequest(r)}
-            play.text="Play soft rain"
+        val status=u.text("",13,u.muted).apply{accessibilityLiveRegion=View.ACCESSIBILITY_LIVE_REGION_POLITE}
+        fun update(phase:FocusAudioGate.Phase){
+            val title=titles[selected].lowercase(Locale.ROOT)
+            play.text=when(phase){
+                FocusAudioGate.Phase.IDLE->"Play $title"
+                FocusAudioGate.Phase.PREPARING->"Cancel loading"
+                FocusAudioGate.Phase.PLAYING->"Stop $title"
+            }
+            status.text=when(phase){
+                FocusAudioGate.Phase.IDLE->descriptions[selected]+" · Not playing"
+                FocusAudioGate.Phase.PREPARING->"Opening "+title+"…"
+                FocusAudioGate.Phase.PLAYING->descriptions[selected]+" · Playing"
+            }
         }
-        val lifecycle=object:android.app.Application.ActivityLifecycleCallbacks {
-            override fun onActivityPaused(activity:Activity){if(activity===a)stop()}
-            override fun onActivityResumed(activity:Activity){}
-            override fun onActivityCreated(activity:Activity,state:android.os.Bundle?){}
-            override fun onActivityStarted(activity:Activity){}
-            override fun onActivityStopped(activity:Activity){}
-            override fun onActivitySaveInstanceState(activity:Activity,out:android.os.Bundle){}
-            override fun onActivityDestroyed(activity:Activity){if(activity===a)stop()}
-        }
-        play.addOnAttachStateChangeListener(object:View.OnAttachStateChangeListener{
-            override fun onViewAttachedToWindow(v:View){a.application.registerActivityLifecycleCallbacks(lifecycle)}
-            override fun onViewDetachedFromWindow(v:View){stop();a.application.unregisterActivityLifecycleCallbacks(lifecycle)}
-        })
-        play.setOnClickListener{
-            if(player!=null){stop();return@setOnClickListener}
-            val r=android.media.AudioFocusRequest.Builder(android.media.AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
-                .setAudioAttributes(attrs).setOnAudioFocusChangeListener({change->if(change<0)stop()},Handler(Looper.getMainLooper())).build()
-            if(am.requestAudioFocus(r)!=android.media.AudioManager.AUDIOFOCUS_REQUEST_GRANTED){notice(a,"Audio is busy. Try again when you’re ready.");return@setOnClickListener}
-            request=r
-            try{
-                val sound=android.media.MediaPlayer.create(a,R.raw.quiet_rain,attrs,android.media.AudioManager.AUDIO_SESSION_ID_GENERATE)
-                    ?:error("Can’t open audio")
-                player=sound;sound.isLooping=true;sound.setOnErrorListener{_,_,_->stop();true}
-                sound.start();play.text="Stop soft rain"
-            }catch(e:RuntimeException){stop();notice(a,"Audio couldn’t start. Your timer is unaffected.")}
-        }
+        val sound=FocusAudioPlayer(room,::update){notice(a,it)}
+        sound.volume(level);update(sound.phase)
+        play.setOnClickListener{if(sound.phase==FocusAudioGate.Phase.IDLE)sound.play(assets[selected])else sound.stop()}
+
         u.gap(col,11)
-        val room=panel(u);val heading=u.horizontal();val txt=u.column()
-        txt.addView(u.text("Soft rain",17,u.ink,700));u.gap(txt,4)
-        txt.addView(u.text("Offline sound, on this page only.",13,u.muted));heading.addView(txt,LinearLayout.LayoutParams(0,H,1f))
+        val heading=u.horizontal();val txt=u.column()
+        txt.addView(u.text("Focus sounds",17,u.ink,700));u.gap(txt,4)
+        txt.addView(u.text("Offline ambience • no autoplay",13,u.muted));heading.addView(txt,LinearLayout.LayoutParams(0,H,1f))
         val symbol=u.text("≋",23,u.deep,700).apply{gravity=Gravity.CENTER;background=u.box(u.peach,14)}
         heading.addView(symbol,LinearLayout.LayoutParams(u.dp(42),u.dp(42)))
-        room.addView(heading);u.gap(room,7);room.addView(play);col.addView(room)
+        room.addView(heading);u.gap(room,8)
+        room.addView(segmented(u,listOf("Rain","Pink noise","Brown noise"),selected){i->
+            if(i!=selected){
+                selected=i;sound.stop();update(sound.phase)
+                prefs.edit().putInt("focus_sound",i).apply()
+            }
+        });u.gap(room,6);room.addView(status);u.gap(room,7)
+        val volumeLabel=u.text("Sound volume · $level%",14,u.ink,600)
+        room.addView(volumeLabel)
+        val volume=SeekBar(a).apply{
+            max=100;progress=level;minimumHeight=u.dp(48);contentDescription="Focus sound volume"
+            progressTintList=android.content.res.ColorStateList.valueOf(u.accent)
+            thumbTintList=android.content.res.ColorStateList.valueOf(u.accent)
+        }
+        volume.setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener{
+            private var dragging=false
+            override fun onProgressChanged(bar:SeekBar,value:Int,fromUser:Boolean){
+                volumeLabel.text="Sound volume · $value%"
+                sound.volume(value)
+                if(fromUser&&!dragging)prefs.edit().putInt("focus_sound_volume",value).apply()
+            }
+            override fun onStartTrackingTouch(bar:SeekBar){dragging=true}
+            override fun onStopTrackingTouch(bar:SeekBar){
+                dragging=false;prefs.edit().putInt("focus_sound_volume",bar.progress).apply()
+            }
+        })
+        room.addView(volume);room.addView(play);u.gap(room,5)
+        room.addView(u.text("Play after starting your timer. Sound stops if this page is rebuilt, hidden, or the app loses audio focus.",13,u.muted))
+        col.addView(room)
     }
     private fun addPlanner(a:MainActivity,u:UiKit,body:LinearLayout,idle:Boolean){
         val now=LocalDate.now();val plans=SessionStore.plans(a)

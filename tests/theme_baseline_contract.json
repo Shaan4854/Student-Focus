@@ -1,11 +1,11 @@
 {
   "format": "theme-only-regression-baseline",
-  "from": "Student Focus v0.4.0 study controls. Rebased only changed modules and guard decisions from 0.2.2.",
+  "from": "Student Focus 0.4.2: intentional strict focus overlay work-state/reflection/pause recovery changes reviewed; core, storage, assets, Device Admin policy fingerprints retained from 0.4.1.",
   "sha256": {
-    "app/src/main/java/com/shaanguard/studyfocus/Core.kt": "7af6149e6f17234cb111d8181b2ea474fd9ea2869cb52c56e44f102ec4e93f85",
+    "app/src/main/java/com/shaanguard/studyfocus/Core.kt": "c8bd40cbf46e03e4fa100f1d2d7372bf410c7e95b78104dc708bb84521b7e5c8",
     "app/src/main/java/com/shaanguard/studyfocus/FocusStore.kt": "c84d24611f75ea50ac10c2a747930409fd30e961ad497df6a63513fbfa0b4d19",
     "app/src/main/java/com/shaanguard/studyfocus/SessionStore.kt": "f92a8f56be9164070d4438a5253131c58cd396f7b1152b6206744d05d85e1512",
-    "app/src/main/java/com/shaanguard/studyfocus/GranularClassifier.kt": "55eb3983ea5200b8e04198418c719dd909bc6702e91185b62cbcb8d997e40f8c",
+    "app/src/main/java/com/shaanguard/studyfocus/GranularClassifier.kt": "0c496c9ec767db09edb66692afbf99f58a7d60c8df112ab2c32fa6ef1463e1e3",
     "app/src/main/res/xml/guard_service.xml": "163cb95dc8ba575e79fbfed792bab49df01cdcd4120066099bc0005cf90e99ac",
     "app/src/main/res/xml/device_admin.xml": "f5a322f3e21fc59235c8bd0a1c4f8ccbefb9314e733fd542cda19bb2944858f9",
     "app/src/main/res/xml/backup_rules.xml": "865cae97840e81b9950d70457a05c5c1125a68364b0a83f44cd3daa030bc7e96",
@@ -16,13 +16,13 @@
     "app/src/main/java/com/shaanguard/studyfocus/GuardService.kt": {
       "allowed": "f309867aad1e2464ea900079add895c252c3bf406c63cca0ada2260bd375618d",
       "reload": "bb431998d59a36809ac18d313d1e903e1799fd18e11fd289dec78a22dc00f9d4",
-      "enter": "5c0ebb4e04af0956c5adc9b1654076438240819069142278452a7a1f8982e06e",
+      "enter": "957ea9dc1e5256920afd27f0442b23cf5bb6bf5e1a74a7110afbcd6e5a7686d2",
       "eligible": "3b913ef62dc103cd24c49a19bf8154a76829cbbed022f2e6ede8eeb93c737bcf",
       "proof": "fb6b71d6d7ebd4761defa3450a7a285d2c4b5a3c074781faf5cda69c39ed2fd0",
-      "evaluate": "0a075cafc477ac164fef376e67f5f8e27b523606235020bb628582690c683df6",
+      "evaluate": "9ced6a07dd6c63492f978e608bd319df49d81f7ce3ad96ed980472462d279642",
       "usage": "f2c586336e9702517a1222ceb537173658298556a8ad74448151905261e03b33",
       "pause": "fb3b481e827432ad513850e94f1bc63be8029004d64c9c404cc4d53dd63455c3",
-      "dismiss": "9865d41f9bc39f5850164bedd37c3ddba185a7d4dedfca134b74575c7bcfd8a5",
+      "dismiss": "5379195622a63985fd06e2ddfae4c82eeb98997accf759d62a9da8323f9c6b43",
       "stopInternal": "a937cf0bd5e482dc769ceab24bca060d3c13c7abfe07c0ff89e74c9c132f0464"
     },
     "app/src/main/java/com/shaanguard/studyfocus/Platform.kt": {

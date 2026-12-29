@@ -66,9 +66,16 @@ class GuardService : AccessibilityService(), SharedPreferences.OnSharedPreferenc
     private val delayStarts = mutableMapOf<Long,Long>()
     private var view: View? = null
     private var showing: String? = null
+    private var showingStrictWork: StrictFocus.Work? = null
+    private var reflectionUpdate: Runnable? = null
     private var viewRect = Rect()
     private var granularListening = false
+    private var subscriptionKnown = false
     private var examinerPending = false
+    // Voluntary grace for the YouTube Home surface only (including duplicate schedules).
+    // All other modes remain active. Never an app-wide or persisted exception.
+    private var youtubeHomeGraceUntil = 0L
+    private var recovery: Runnable? = null
     private var receiverRegistered = false
     private var watchingOps = false
     private val check = Runnable { evaluate() }
@@ -108,7 +115,7 @@ class GuardService : AccessibilityService(), SharedPreferences.OnSharedPreferenc
         if (current !== this) return
         when (key) {
             null, "rules_revision" -> reload()
-            "consented","protection_enabled","pause_until_wall","session_seq" -> {
+            "consented","protection_enabled","pause_until_wall","session_seq",StrictFocus.PREF -> {
                 if (!allowed()) forget() else if (observed != null) evaluate() else discover()
             }
         }
@@ -131,23 +138,24 @@ class GuardService : AccessibilityService(), SharedPreferences.OnSharedPreferenc
     }
 
     /** Root package metadata only; no node contents are read here. */
-    private fun discover() {
+    private fun discover(allowRecovery: Boolean = true, skipPkg: String? = null) {
         if (!allowed() || byPkg.isEmpty() || !interactive()) { forget(); return }
         val pkg = runCatching {
             val n = rootInActiveWindow ?: return@runCatching null
             try { n.packageName?.toString() } finally { @Suppress("DEPRECATION") n.recycle() }
         }.getOrNull()
-        enter(pkg)
+        if (skipPkg != null && (pkg == null || pkg == skipPkg)) return
+        enter(pkg, allowRecovery)
     }
 
-    private fun enter(pkg: String?) {
+    private fun enter(pkg: String?, allowRecovery: Boolean = true) {
         if (pkg == null || byPkg[pkg].isNullOrEmpty()) { forget(); return }
         if (observed != pkg) {
             forget()
             if (!eligible(pkg)) return
             observed = pkg
         }
-        evaluate()
+        evaluate(allowRecovery)
     }
 
     private fun eligible(pkg: String): Boolean = try {
@@ -157,37 +165,72 @@ class GuardService : AccessibilityService(), SharedPreferences.OnSharedPreferenc
 
     override fun onAccessibilityEvent(event: Event?) {
         if (byPkg.isEmpty()) return
-        if (!allowed() || !interactive()) { forget(); return }
         val e = event ?: run { forget(); return }
         val pkg = e.packageName?.toString()
+        // CONTENT is globally subscribed by Android. Ignore unrelated/burst events before
+        // inspecting windows or consulting power/keyguard services. The queued evaluation
+        // rechecks consent, lock state, package, rules and the currently focused window.
+        if (e.eventType == CONTENT) {
+            if (granularListening && observed != null && pkg == observed && !examinerPending) {
+                examinerPending = true
+                main.postDelayed(inspect, if (getSystemService(PowerManager::class.java).isPowerSaveMode) 450L else 200L)
+            }
+            return
+        }
+        if (!allowed() || !interactive()) { forget(); return }
         when (e.eventType) {
             Event.TYPE_WINDOW_STATE_CHANGED -> {
                 if (pkg == packageName && observed != null) evaluate()
                 else enter(pkg)
             }
-            Event.TYPE_WINDOWS_CHANGED -> if (observed != null) evaluate() else if (pkg in byPkg) enter(pkg)
-                else if (Build.VERSION.SDK_INT < 28 || e.windowChanges == 0 || e.windowChanges and
+            Event.TYPE_WINDOWS_CHANGED -> {
+                val prior = observed
+                if (prior != null) evaluate()
+                if (observed == null && (Build.VERSION.SDK_INT < 28 || e.windowChanges == 0 || e.windowChanges and
                     (Event.WINDOWS_CHANGE_ADDED or Event.WINDOWS_CHANGE_REMOVED or Event.WINDOWS_CHANGE_ACTIVE or
-                     Event.WINDOWS_CHANGE_FOCUSED) != 0) discover()
-            CONTENT -> if (granularListening && observed != null && pkg == observed && !examinerPending) {
-                examinerPending = true; main.postDelayed(inspect,if(getSystemService(PowerManager::class.java).isPowerSaveMode) 450L else 200L)
+                     Event.WINDOWS_CHANGE_FOCUSED or Event.WINDOWS_CHANGE_BOUNDS) != 0)) {
+                    // A switch can consist of just this event. If old proof failed, inspect the
+                    // newly active package, not the old target twice. Never trust event package alone.
+                    discover(skipPkg = prior)
+                }
             }
         }
     }
 
-    private fun listenGranular(enable: Boolean) {
-        if (granularListening == enable) return
-        granularListening = enable
+    private fun listenGranular(enable: Boolean): Boolean {
+        if (subscriptionKnown && granularListening == enable) return true
         if (!enable) { main.removeCallbacks(inspect); examinerPending = false }
-        val info = serviceInfo ?: return
         val types = BASE or (if (enable) CONTENT else 0)
-        if (info.eventTypes != types) runCatching { info.eventTypes = types; serviceInfo = info }
+        val applied = runCatching {
+            val info = serviceInfo ?: return@runCatching false
+            if (info.eventTypes != types) { info.eventTypes = types; serviceInfo = info }
+            true
+        }.getOrDefault(false)
+        // Do not paint using a transient content decision if we cannot observe its exit.
+        // A later BASE event retries enabling. Off-target content is always ignored.
+        subscriptionKnown = applied
+        granularListening = enable && applied
+        return applied
+    }
+
+    /** Only one delayed retry after a target window briefly has no usable proof. No polling. */
+    private fun retryWindowOnce(pkg: String) {
+        recovery?.let { main.removeCallbacks(it) }
+        val task = Runnable {
+            recovery = null
+            if (current === this && observed == null && allowed() && interactive() && pkg in byPkg)
+                discover(allowRecovery = false)
+        }
+        recovery = task
+        main.postDelayed(task, 240L)
     }
 
     private fun invalidateUsage() {
         epoch++; usageDay = null; usageAttempt = false; usageMs = null; sampledAt = 0L
     }
     private fun forget() {
+        recovery?.let { main.removeCallbacks(it) }; recovery = null
+        youtubeHomeGraceUntil = 0L
         observed = null
         invalidateUsage(); nextScheduleAt = null; delayStarts.clear(); main.removeCallbacks(check); listenGranular(false); dismiss()
     }
@@ -241,7 +284,7 @@ class GuardService : AccessibilityService(), SharedPreferences.OnSharedPreferenc
         } finally { @Suppress("DEPRECATION") ws.forEach { it.recycle() } }
     }
 
-    private fun evaluate() {
+    private fun evaluate(allowRecovery: Boolean = true) {
         main.removeCallbacks(check)
         val pkg = observed ?: return
         if (!allowed() || !interactive()) { forget(); return }
@@ -256,19 +299,28 @@ class GuardService : AccessibilityService(), SharedPreferences.OnSharedPreferenc
                 main.postDelayed(check,paused.coerceAtMost(86_400_000L)); return
             }
             val focusScoped = all.any { it.duringFocus }
-            // One coherent sample for work/break eligibility AND its deadline.
-            val focus = if (focusScoped) SessionStore.snapshot(this) else null
+            val strictRequested = store.prefs.getBoolean(StrictFocus.PREF, false)
+            // One coherent sample for work/break eligibility, strict mode AND their deadline.
+            val focus = if (focusScoped || strictRequested) SessionStore.snapshot(this) else null
             val focusActive = focus != null && !focus.paused && !focus.phase.rest
+            val strictWork = focus?.let {
+                StrictFocus.work(strictRequested, true, it.paused, it.phase.rest, it.startWall,
+                    it.phase.round, store.prefs.getLong("session_seq", 0L))
+            }
             val active = all.filter { Rules.active(it,now,focusActive) }
             // A whole-app block needs no content lookup. No per-rule traversal.
             val shorts = pkg == GranularClassifier.YOUTUBE && active.any { it.mode == "SHORTS" }
             val checks = if(active.any{it.mode=="BLOCK"})emptyList() else active.filter {
                 (shorts && it.mode=="SHORTS") || it.mode in ContentRules.types
             }
-            val granular=checks.isNotEmpty()
-            val window = proof(pkg,checks)
-            if (window == null) { forget(); return }
-            listenGranular(granular)
+            val granular = if (checks.isNotEmpty()) listenGranular(true)
+                else { listenGranular(false); false }
+            val window = proof(pkg, if (granular) checks else emptyList())
+            if (window == null) {
+                forget()
+                if (allowRecovery) retryWindowOnce(pkg)
+                return
+            }
             var next = Long.MAX_VALUE
             fun boundary(delta: Long) { if (delta > 0) next = minOf(next,delta) }
             if (nextScheduleAt == null || nextScheduleAt!! <= wall) {
@@ -288,7 +340,11 @@ class GuardService : AccessibilityService(), SharedPreferences.OnSharedPreferenc
                     "BLOCK" -> true
                     "LIMIT" -> GuardEdges.limitLeft(rule.minutes,used)?.let { left -> boundary(left); left <= 0 } ?: false
                     "SHORTS","CLIPS" -> granular && window.content.clip
-                    "YT_HOME" -> window.content.home
+                    "YT_HOME" -> {
+                        val grace = GuardEdges.homeGraceLeft(pkg, youtubeHomeGraceUntil, nowMono)
+                        boundary(grace)
+                        window.content.home && grace == 0L
+                    }
                     in ContentRules.fields -> rule.id == window.content.rule
                     "DELAY" -> {
                         val start = delayStarts.getOrPut(rule.id) { nowMono }
@@ -303,7 +359,7 @@ class GuardService : AccessibilityService(), SharedPreferences.OnSharedPreferenc
                 // The phase/schedule/limit changed while proving the window: never paint stale policy.
                 dismiss(); main.postDelayed(check,1L); return
             }
-            if (selected == null) dismiss() else show(pkg,selected,window.rect)
+            if (selected == null) dismiss() else show(pkg,selected,window.rect,strictWork)
             if (next != Long.MAX_VALUE) main.postDelayed(check,
                 (next - (SystemClock.elapsedRealtime() - nowMono)).coerceAtLeast(1L))
         } catch (_: Exception) { forget() }
@@ -331,9 +387,21 @@ class GuardService : AccessibilityService(), SharedPreferences.OnSharedPreferenc
     private fun dp(n:Int): Int = (n * resources.displayMetrics.density + .5f).toInt()
     private fun bg(color:Int,r:Int):GradientDrawable = GradientDrawable().apply { setColor(color); cornerRadius = dp(r).toFloat() }
 
-    private fun show(pkg: String, rule: Rule, rect: Rect) {
+    private fun show(pkg: String, rule: Rule, rect: Rect, strictWork: StrictFocus.Work?) {
         val id = "$pkg:${rule.id}:${rule.mode}"
-        if (showing == id && rect == viewRect && view?.isAttachedToWindow == true) return
+        val prior = view
+        val sameIntervention = showing == id && prior?.isAttachedToWindow == true
+        if (sameIntervention && showingStrictWork == strictWork) {
+            if (rect == viewRect) return
+            // Resizing an existing intervention is not a second interruption.
+            val moved = runCatching {
+                val p = prior.layoutParams as WindowManager.LayoutParams
+                p.x = rect.left; p.y = rect.top; p.width = rect.width(); p.height = rect.height()
+                wm.updateViewLayout(prior, p); viewRect = Rect(rect)
+            }.isSuccess
+            if (!moved) dismiss()
+            return
+        }
         dismiss()
         val palette = UiKit(this, store.prefs.getBoolean("dark", false))
         val ink = palette.ink; val paper = palette.paper
@@ -348,8 +416,11 @@ class GuardService : AccessibilityService(), SharedPreferences.OnSharedPreferenc
                 setPadding(0,0,0,dp(if (size > 25f) 10 else 14))
             })
         }
-        fun button(title:String,primary:Boolean,act:()->Unit) {
-            panel.addView(Button(this).apply {
+        // Bind controls to this particular view; an earlier panel can never pause a
+        // later session after its removal, cancellation, screen-off or foreground change.
+        val scroller=ScrollView(this).apply { isFillViewport=true; setBackgroundColor(paper); addView(panel) }
+        fun button(title:String,primary:Boolean,act:()->Unit): Button {
+            val control = Button(this).apply {
                 text = title; isAllCaps=false; textSize=16f; minHeight=dp(52)
                 // Every skin uses the same recovery controls. Pick a readable foreground for
                 // saturated accents, including yellow/lime in either appearance.
@@ -365,10 +436,12 @@ class GuardService : AccessibilityService(), SharedPreferences.OnSharedPreferenc
                 setTextColor(fg)
                 background=bg(fill,palette.skinRound.coerceIn(10,24))
                 stateListAnimator=null
-                setOnClickListener { act() }
-            },LinearLayout.LayoutParams(-1,-2).apply { topMargin=dp(8) })
+                setOnClickListener { if (view === scroller && scroller.isAttachedToWindow) act() }
+            }
+            panel.addView(control, LinearLayout.LayoutParams(-1,-2).apply { topMargin=dp(8) })
+            return control
         }
-        label("${palette.skinName.uppercase(Locale.ROOT)}  /  INTENTIONAL PAUSE",13f,true)
+        label("${palette.skinName.uppercase(Locale.ROOT)}  /  ${if (strictWork != null) "STRICT FOCUS" else "INTENTIONAL PAUSE"}",13f,true)
         label(when(rule.mode) {
             "LIMIT" -> "Your daily limit is up."; "SHORTS" -> "Pause before the next Short."
             "DELAY" -> "Take a breath."; else -> "You've set this time aside."
@@ -389,8 +462,47 @@ class GuardService : AccessibilityService(), SharedPreferences.OnSharedPreferenc
             val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             try { startActivity(home); forget() } catch (_: Exception) { pause() }
         }
-        button("Pause protection for 5 min",false) { pause() }
-        val scroller=ScrollView(this).apply { isFillViewport=true; setBackgroundColor(paper); addView(panel) }
+        if (strictWork != null) button("Emergency pause now · 5 min",false) { pause() }
+        if (rule.mode == "YT_HOME") button("Let me reach search · 20s",false) {
+            // Let the user navigate independently. Other rules still apply; no injected input.
+            youtubeHomeGraceUntil = SystemClock.elapsedRealtime() + 20_000L
+            dismiss(); evaluate()
+        }
+        if (strictWork == null) {
+            button("Pause all protection for 5 min",false) { pause() }
+        } else {
+            label("You chose Strict focus for active study. Reconsider pausing for 10 seconds, then decide. Home and immediate emergency pause stay available.",14f,false)
+            val reflection = StrictFocus.Reflection()
+            lateinit var confirm: Button
+            lateinit var cancel: Button
+            fun reset() {
+                reflectionUpdate?.let { main.removeCallbacks(it) }; reflectionUpdate = null
+                reflection.cancel(); confirm.isEnabled = true; confirm.text = "Reconsider pause · 10s"
+                cancel.visibility = View.GONE
+            }
+            confirm = button("Reconsider pause · 10s",false) {
+                val now = SystemClock.elapsedRealtime()
+                if (reflection.confirm(now)) {
+                    pause()
+                } else if (reflection.begin(now)) {
+                    confirm.text = "Reflect for 10 seconds…"; confirm.isEnabled = false
+                    cancel.visibility = View.VISIBLE
+                    // A single bounded visible UI callback, not a background tick/scan loop.
+                    val ready = Runnable {
+                        reflectionUpdate = null
+                        if (view === scroller && showingStrictWork == strictWork) {
+                            if (reflection.timeLeft(SystemClock.elapsedRealtime()) == 0L) {
+                                confirm.text = "Pause all protection for 5 min"; confirm.isEnabled = true
+                            } else reset()
+                        }
+                    }
+                    reflectionUpdate = ready
+                    main.postDelayed(ready, StrictFocus.REFLECTION_MS)
+                }
+            }
+            cancel = button("Keep studying",false) { reset() }
+            cancel.visibility = View.GONE
+        }
         val flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
             WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
         val p=WindowManager.LayoutParams(rect.width(),rect.height(),WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
@@ -398,16 +510,19 @@ class GuardService : AccessibilityService(), SharedPreferences.OnSharedPreferenc
             gravity=Gravity.TOP or Gravity.LEFT; x=rect.left; y=rect.top
             title="Study focus · voluntary pause"
         }
-        wm.addView(scroller,p); view=scroller; showing=id; viewRect=Rect(rect)
-        val recordGeneration = store.interventionGeneration()
-        worker.execute { runCatching { store.recordIntervention(pkg,rule.mode,recordGeneration) } }
+        wm.addView(scroller,p); view=scroller; showing=id; showingStrictWork=strictWork; viewRect=Rect(rect)
+        if (!sameIntervention) {
+            val recordGeneration = store.interventionGeneration()
+            worker.execute { runCatching { store.recordIntervention(pkg,rule.mode,recordGeneration) } }
+        }
     }
     private fun pause() {
         store.prefs.edit().putLong("pause_until_wall",System.currentTimeMillis()+300_000L).apply()
         invalidateUsage(); dismiss(); evaluate()
     }
     private fun dismiss() {
-        val old = view; view=null; showing=null; viewRect.setEmpty()
+        reflectionUpdate?.let { main.removeCallbacks(it) }; reflectionUpdate = null
+        val old = view; view=null; showing=null; showingStrictWork=null; viewRect.setEmpty()
         if (old != null) {
             // Even if WM is traversing and synchronous detachment fails, immediately release touch.
             old.visibility = View.GONE

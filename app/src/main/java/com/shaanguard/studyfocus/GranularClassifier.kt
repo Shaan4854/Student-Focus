@@ -4,69 +4,120 @@ import android.graphics.Rect
 import android.view.accessibility.AccessibilityNodeInfo as Node
 import java.util.ArrayDeque
 
-/** Experimental, opt-in signatures. Text comparisons require an explicit site or creator rule.
- * Deliberately not a claim that these undocumented resource IDs exist on every YouTube build. */
+/**
+ * Best-effort local classifier, NOT a supported API of the observed apps. Unknown layouts
+ * pass. Metadata only, except one explicitly enabled, unambiguous native address/owner label.
+ * No copied tree, screen history or retained node survives the call.
+ */
 internal object GranularClassifier {
     const val YOUTUBE = "com.google.android.youtube"
     internal val shortPlayerIds = setOf("$YOUTUBE:id/reel_watch_player", "$YOUTUBE:id/reel_player_page_container")
-    // Candidate signatures only. Unknown layouts never imply a match.
-    private val playerIds=mapOf(YOUTUBE to shortPlayerIds,
+    private val playerIds = mapOf(YOUTUBE to shortPlayerIds,
         "com.instagram.android" to setOf("com.instagram.android:id/clips_viewer_view_pager"),
         "com.facebook.katana" to setOf("com.facebook.katana:id/reels_viewer_pager"),
         "com.snapchat.android" to setOf("com.snapchat.android:id/spotlight_view_pager"))
-    fun player(pkg:String,id:String?)=id!=null&&playerIds[pkg]?.contains(id)==true
-    data class Match(val clip:Boolean=false,val home:Boolean=false,val rule:Long?=null)
-    /** Return decisions, never addresses. Only a separately selected rule can compare a
-     * non-editing address label or creator handle. No title, form, event or description. */
-    fun classify(root:Node,area:Rect,pkg:String,rules:List<Rule>):Match {
-        if(root.packageName?.toString()!=pkg||area.isEmpty)return Match()
-        val inspectField=rules.any{it.mode in ContentRules.fields}
-        val bar=ContentRules.addressBars[pkg]
-        val fieldId=if(!inspectField)null else if(bar!=null)"$pkg:id/$bar" else "$YOUTUBE:id/channel_handle"
-        val queue=ArrayDeque<Pair<Node,Int>>()
-        @Suppress("DEPRECATION")
-        queue.add(Node.obtain(root) to 0)
-        var allocated=1
-        val rect=Rect()
-        var clip=false
-        var home=false
-        var seen=0
-        var match:Long?=null
-        try {
-            while(queue.isNotEmpty()){
-                val (control,depth)=queue.removeFirst()
-                try{
-                    if(control.packageName?.toString()!=pkg||!control.isVisibleToUser||control.isPassword)continue
-                    val id=control.viewIdResourceName
-                    if(fieldId!=null && id==fieldId){
-                        seen++
-                        control.getBoundsInScreen(rect)
-                        if(seen==1&&!control.isFocused&&!control.isEditable&&rect.intersect(area)){
-                            val raw=control.text?.toString().orEmpty()
-                            match=ContentRules.matchingId(rules,if(bar!=null)ContentRules.hostname(raw) else ContentRules.creator(raw))
-                        }
-                    }
-                    if(control.isEditable)continue
-                    if(player(pkg,id)){
-                        control.getBoundsInScreen(rect)
-                        if(rect.intersect(area)&&GuardEdges.largePlayer(rect.width(),rect.height(),area.width(),area.height()))clip=true
-                    }
-                    if(pkg==YOUTUBE&&id=="$YOUTUBE:id/home_tab"&&control.isSelected)home=true
-                    if(clip&&!inspectField&&rules.none{it.mode=="YT_HOME"})break
-                    if(depth < 12){
-                        val count=control.childCount.coerceAtMost(96 - allocated)
-                        for(i in 0 until count){
-                            allocated++
-                            control.getChild(i)?.let{queue.add(it to depth+1)}
-                        }
-                    }
-                }finally{@Suppress("DEPRECATION") control.recycle()}
-            }
-        }finally{
-            @Suppress("DEPRECATION")
-            while(queue.isNotEmpty())queue.removeFirst().first.recycle()
+    fun player(pkg: String, id: String?) = id != null && playerIds[pkg]?.contains(id) == true
+    data class Match(val clip: Boolean = false, val home: Boolean = false, val rule: Long? = null)
+    private data class Visit(val node: Node, val depth: Int, val trustedLabelParent: Boolean)
+
+    // Conservative structural candidates, not a claim of compatibility with a live app
+    // version. A handle in a search result/comment/recommendation is not the video's owner.
+    private val ownerContainers = setOf("channel_header", "channel_header_container", "video_owner", "video_owner_layout")
+    private val browserToolbars = setOf("toolbar", "toolbar_container", "location_bar", "url_bar_container",
+        "mozac_browser_toolbar", "mozac_browser_toolbar_display", "mozac_browser_toolbar_url_box")
+    private val incompatible = setOf("search_results", "search_results_container", "search_edit_text",
+        "search_query", "search_src_text", "comment_section", "comments_panel", "direct_thread",
+        "message_thread", "conversation_thread")
+    private val watchSurfaces = setOf("watch_player", "watch_player_view", "watch_fragment", "watch_frame")
+    private fun usable(area: Rect, r: Rect) = !r.isEmpty && area.contains(r.centerX(), r.centerY())
+    private fun framed(area: Rect, r: Rect) = !r.isEmpty && area.contains(r)
+    private fun dominant(area: Rect, r: Rect) = r.intersect(area) &&
+        r.contains(area.centerX(), area.centerY()) &&
+        GuardEdges.largePlayer(r.width(), r.height(), area.width(), area.height())
+
+    @Suppress("DEPRECATION")
+    fun classify(root: Node, area: Rect, pkg: String, rules: List<Rule>): Match {
+        if (root.packageName?.toString() != pkg || area.isEmpty) return Match()
+        val relevant = rules.filter { it.packageName == pkg && it.enabled }
+        val clipRequested = relevant.any {
+            (pkg == YOUTUBE && it.mode == "SHORTS") || (pkg in ContentRules.players && it.mode == "CLIPS")
         }
-        return Match(clip,home,if(seen==1)match else null)
+        val homeRequested = pkg == YOUTUBE && relevant.any { it.mode == "YT_HOME" }
+        val bar = ContentRules.addressBars[pkg]
+        val fields = relevant.filter {
+            (bar != null && it.mode in ContentRules.websites) || (pkg == YOUTUBE && it.mode in ContentRules.creators)
+        }
+        if (!clipRequested && !homeRequested && fields.isEmpty()) return Match()
+        val fieldId = if (fields.isEmpty()) null else if (bar != null) "$pkg:id/$bar" else "$YOUTUBE:id/channel_handle"
+        val prefix = "$pkg:id/"
+        val queue = ArrayDeque<Visit>()
+        queue.add(Visit(Node.obtain(root), 0, false))
+        var allocated = 1
+        val rect = Rect()
+        var clip = false
+        var homeTabs = 0
+        var nonHomeTabSelected = false
+        var nonShortsTabSelected = false
+        var feedViewport = false
+        var regularWatch = false
+        var seen = 0
+        var label: Node? = null
+        try {
+            while (queue.isNotEmpty()) {
+                val (control, depth, trustedLabelParent) = queue.removeFirst()
+                try {
+                    if (control.packageName?.toString() != pkg || !control.isVisibleToUser) continue
+                    // Never inspect or act on sensitive/typing windows (including hardware keyboards).
+                    if (control.isPassword || (control.isEditable && control.isFocused)) return Match()
+                    val id = control.viewIdResourceName
+                    val local = if (id != null && id.startsWith(prefix)) id.substring(prefix.length) else ""
+                    // Web page descendants are untrusted content, not a native browser toolbar.
+                    if (control.className?.toString() == "android.webkit.WebView") continue
+                    control.getBoundsInScreen(rect)
+                    val onScreen = usable(area, rect)
+                    if (local in incompatible && onScreen) return Match()
+                    if (local in watchSurfaces && onScreen) regularWatch = true
+                    if (fieldId != null && id == fieldId && Rect.intersects(rect, area)) {
+                        seen++
+                        if (seen == 1 && trustedLabelParent && !control.isFocused && !control.isEditable && framed(area, rect))
+                            label = Node.obtain(control)
+                    }
+                    if (control.isEditable) continue
+                    if (pkg == YOUTUBE && onScreen && control.isSelected && local.endsWith("_tab")) {
+                        if (local == "home_tab" && framed(area, rect) &&
+                            rect.centerY() >= area.top + area.height() / 2) homeTabs++
+                        if (local != "shorts_tab") nonShortsTabSelected = true
+                        if (local != "home_tab") nonHomeTabSelected = true
+                    }
+                    if (player(pkg, id) && dominant(area, rect)) clip = true
+                    // Selected chrome alone is not evidence of a Home feed on a watch/detail page.
+                    if (homeRequested && control.isScrollable && dominant(area, rect)) feedViewport = true
+                    val isParent = trustedLabelParent || (onScreen &&
+                        ((bar != null && local in browserToolbars) || (pkg == YOUTUBE && local in ownerContainers)))
+                    val count = control.childCount
+                    // A partial/invalid tree cannot prove a unique label or absence of conflicting
+                    // surfaces elsewhere. Do not inspect beyond these hard budgets, and do not block.
+                    if ((depth >= 12 && count != 0) || count > 96 - allocated) return Match()
+                    for (i in 0 until count) {
+                        allocated++
+                        val child = control.getChild(i) ?: return Match()
+                        queue.add(Visit(child, depth + 1, isParent))
+                    }
+                } finally { control.recycle() }
+            }
+            // Only read the specific opt-in value after proving uniqueness, scope and completeness.
+            val fieldRule = if (seen == 1 && label != null) {
+                val value = label.text
+                val maxLength = if (bar == null) 31 else 2048
+                val raw = if (value != null && value.length in 4..maxLength) value.toString() else ""
+                ContentRules.matchingId(fields, if (bar != null) ContentRules.hostname(raw) else ContentRules.creator(raw))
+            } else null
+            return Match(clipRequested && clip && !regularWatch && !nonShortsTabSelected,
+                homeRequested && homeTabs == 1 && !nonHomeTabSelected && feedViewport && !regularWatch && !clip, fieldRule)
+        } finally {
+            label?.recycle()
+            while (queue.isNotEmpty()) queue.removeFirst().node.recycle()
+        }
     }
 }
 
@@ -74,6 +125,9 @@ internal object GranularClassifier {
 internal object GuardEdges {
     fun candidate(singleAppCount:Int,focused:Boolean,pip:Boolean):Boolean = singleAppCount == 1 && focused && !pip
     fun sameWindow(actual:String?,wanted:String):Boolean = wanted.isNotBlank() && actual == wanted
+    fun homeGraceLeft(pkg: String, until: Long, now: Long): Long =
+        if (pkg == GranularClassifier.YOUTUBE && now >= 0L && until > now)
+            (until - now).coerceAtMost(20_000L) else 0L
     fun pauseLeft(until:Long,now:Long):Long = if (until <= now || now < 0L) 0L else until - now
     fun limitLeft(minutes:Int,used:Long?):Long? =
         if (minutes !in 1..1440 || used == null || used < 0L) null else minutes * 60_000L - used
@@ -81,6 +135,6 @@ internal object GuardEdges {
         if (seconds !in 1..3600 || now < entered || entered < 0L) 0L else
             (seconds * 1000L - (now - entered)).coerceAtLeast(0L)
     fun largePlayer(width:Int,height:Int,appW:Int,appH:Int) =
-        appW > 0 && appH > 0 && width > 0 && height > 0 && width.toLong() * 100 >= appW.toLong() * 55 &&
-            height.toLong() * 100 >= appH.toLong() * 45
+        appW > 0 && appH > 0 && width > 0 && height > 0 && width.toLong() * 100 >= appW.toLong() * 82 &&
+            height.toLong() * 100 >= appH.toLong() * 65
 }

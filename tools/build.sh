@@ -5,22 +5,33 @@ P="$(cd "$(dirname "$0")/.." && pwd)"; T="${FOCUS_TOOLCHAIN:-$(dirname "$P")/stu
 S="${ANDROID_SDK_ROOT:-$T/sdk}"; B="$S/build-tools/35.0.0"; A="$S/platforms/android-35/android.jar"; K="${KOTLIN_LIB_DIR:-$T/kotlin}"
 O="$P/build"; W="$(mktemp -d "$P/.focus-build.XXXXXX")"; trap 'rm -rf -- "$W"' EXIT
 mkdir -p "$O/outputs/apk" "$W/gen" "$W/rclasses" "$W/classes" "$W/dex"
-# The previously released signer is not in the recovered project. Default to a separate
-# Themes preview package so that installing it cannot require deleting an existing app.
-# Use FOCUS_VARIANT=original only with the owner-controlled matching signing key.
-VARIANT="${FOCUS_VARIANT:-themes}"
+# By default update the existing offline Lab RC. Other install tracks remain separate.
+# Every track requires its own verified signer; never recreate a missing signing key.
+VARIANT="${FOCUS_VARIANT:-lab-candidate}"
+VERSION='0.4.2'; VERSION_CODE=8; EXPECTED_CERT=
 case "$VARIANT" in
- lab) DEST=Student-Focus-Lab-v0.4.0.apk ;;
- themes) DEST=Student-Focus-Themes-v0.4.0-preview.apk ;;
- original)
-  : "${FOCUS_KEYSTORE:?Supply your owner-controlled original signing key}"
-  DEST=Student-Focus-v0.4.0.apk ;;
- *) echo 'FOCUS_VARIANT must be themes, lab or original' >&2; exit 2 ;;
+ lab-candidate) DEST=Student-Focus-Lab-RC-v${VERSION}.apk
+                EXPECTED_CERT=64afe994d86b79267516fd67d2081ea531a6ab9895459c65d66c0eba274e2df6 ;;
+ lab) DEST=Student-Focus-Lab-v${VERSION}.apk
+      EXPECTED_CERT=e66c70e249410297201e6b1b9780430db8bedd6020a1a91810e7c2afe99de346 ;;
+ themes) DEST=Student-Focus-Themes-v${VERSION}-preview.apk
+         EXPECTED_CERT=d968844d17f886ba7369306c179c88834e4da786a595ab779580ea6416fde894 ;;
+ original) DEST=Student-Focus-v${VERSION}.apk
+           EXPECTED_CERT=e1a892d8d73b0bb349867e8ac735e54f7619424759edc14916e7a84dc72f217c ;;
+ *) echo 'FOCUS_VARIANT must be lab-candidate, lab, themes or original' >&2; exit 2 ;;
 esac
+if [ "$VARIANT" != lab-candidate ]; then
+ : "${FOCUS_KEYSTORE:?Existing install track: supply its matching owner-controlled signing key.}"
+elif [ -z "${FOCUS_KEYSTORE:-}" ]; then
+ # Retain the already-issued 0.4.1 candidate identity, never generate another.
+ KEY_HOME="$T/private/hardened-lab"
+ [ -s "$KEY_HOME/candidate-test.p12" ] && [ -s "$KEY_HOME/test-sign-pass" ] || {
+    echo 'Existing Lab RC signer unavailable; restore matching signing material before building an update.' >&2; exit 1; }
+fi
 python3 "$P/tools/stage-variant.py" "$P/app/src/main" "$W/staged" "$VARIANT"
 [ -s "$A" ] && [ -s "$K/kotlin-stdlib-2.1.20.jar" ] && [ -x "$B/aapt2" ] || { echo "Missing SDK 35 / Kotlin 2.1.20; run tools/bootstrap.py first." >&2; exit 1; }
 "$B/aapt2" compile --dir "$W/staged/res" -o "$W/res.zip"
-"$B/aapt2" link -o "$W/base.apk" --manifest "$W/staged/AndroidManifest.xml" --custom-package com.shaanguard.studyfocus --java "$W/gen" -A "$P/app/src/main/assets" --min-sdk-version 26 --target-sdk-version 35 --version-code 6 --version-name '0.4.0' --auto-add-overlay -I "$A" "$W/res.zip"
+"$B/aapt2" link -o "$W/base.apk" --manifest "$W/staged/AndroidManifest.xml" --custom-package com.shaanguard.studyfocus --java "$W/gen" -A "$P/app/src/main/assets" --min-sdk-version 26 --target-sdk-version 35 --version-code "$VERSION_CODE" --version-name "$VERSION" --auto-add-overlay -I "$A" "$W/res.zip"
 mapfile -t RJ < <(find "$W/gen" -name '*.java' | sort)
 java -m jdk.compiler/com.sun.tools.javac.Main -source 8 -target 8 -Xlint:-options -classpath "$A" -d "$W/rclasses" "${RJ[@]}"
 mapfile -t KT < <(find "$W/staged/java" -name '*.kt' | sort)
@@ -39,19 +50,18 @@ java -XX:ActiveProcessorCount=3 -Xmx1200m -cp "$T/r8/r8-8.9.35.jar" com.android.
 if [ -n "${FOCUS_KEYSTORE:-}" ]; then
  : "${FOCUS_KEY_PASS:?Supply FOCUS_KEY_PASS for your existing key}"; : "${FOCUS_KEY_ALIAS:?Supply FOCUS_KEY_ALIAS}"
 else
- umask 077; mkdir -p "$T/private"; FOCUS_KEYSTORE="$T/private/student-focus-test.p12"; FOCUS_KEY_ALIAS=focus
- if [ ! -s "$FOCUS_KEYSTORE" ]; then
-  python3 -c 'import secrets; print(secrets.token_urlsafe(32))' > "$T/private/test-sign-pass"
-  FOCUS_KEY_PASS="$(cat "$T/private/test-sign-pass")"; export FOCUS_KEY_PASS
-  keytool -genkeypair -alias "$FOCUS_KEY_ALIAS" -keystore "$FOCUS_KEYSTORE" -storetype PKCS12 -storepass:env FOCUS_KEY_PASS -keypass:env FOCUS_KEY_PASS -keyalg RSA -keysize 3072 -validity 10000 -dname 'CN=Student Focus Themes Preview, O=Independent Study Tools, C=IN'
- fi
- FOCUS_KEY_PASS="$(cat "$T/private/test-sign-pass")"; umask 022
+ # Only reached for Lab RC when the previously issued signing files exist.
+ FOCUS_KEYSTORE="$KEY_HOME/candidate-test.p12"; FOCUS_KEY_ALIAS=focus
+ FOCUS_KEY_PASS="$(cat "$KEY_HOME/test-sign-pass")"
 fi
 export FOCUS_KEY_PASS
 "$B/apksigner" sign --ks "$FOCUS_KEYSTORE" --ks-key-alias "$FOCUS_KEY_ALIAS" --ks-pass env:FOCUS_KEY_PASS --key-pass env:FOCUS_KEY_PASS --v4-signing-enabled false --out "$W/signed.apk" "$W/aligned.apk"
 "$B/apksigner" verify --verbose --print-certs "$W/signed.apk" | tee "$W/signing-report.txt"
-if [ "$VARIANT" = original ]; then
-  grep -q 'Signer #1 certificate SHA-256 digest: e1a892d8d73b0bb349867e8ac735e54f7619424759edc14916e7a84dc72f217c' "$W/signing-report.txt" || { echo 'Refusing to create same-ID release signed by a different certificate' >&2; exit 1; }
+if [ -n "$EXPECTED_CERT" ]; then
+  grep -Fqx "Number of signers: 1" "$W/signing-report.txt" || {
+    echo "Refusing to produce a $VARIANT update with unexpected signer count" >&2; exit 1; }
+  grep -Fqx "Signer #1 certificate SHA-256 digest: $EXPECTED_CERT" "$W/signing-report.txt" || {
+    echo "Refusing to produce a $VARIANT update signed with a different certificate" >&2; exit 1; }
 fi
 "$B/zipalign" -c -P 16 4 "$W/signed.apk"
 chmod 644 "$W/signed.apk"; mv -f "$W/signed.apk" "$O/outputs/apk/$DEST"; sha256sum "$O/outputs/apk/$DEST"

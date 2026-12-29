@@ -1,44 +1,85 @@
 #!/usr/bin/env python3
-"""Stage distinct install identities without changing the canonical Kotlin namespace.
-No user data copied. Original mode preserves package ID and demands the original signer.
-"""
-import sys, shutil, re, xml.etree.ElementTree as ET
+"""Stage a separate install identity without changing its Kotlin namespace or user data."""
+import argparse
+import shutil
+import xml.etree.ElementTree as ET
 from pathlib import Path
-source,dest,variant=Path(sys.argv[1]),Path(sys.argv[2]),sys.argv[3]
-assert variant in ('original','themes','lab')
-shutil.copytree(source,dest)
-if variant in ('themes','lab'):
-    orig='com.shaanguard.studyfocus'; new=orig+'.'+variant
-    A='{http://schemas.android.com/apk/res/android}'
-    ET.register_namespace('android',A.strip('{}'))
-    m=dest/'AndroidManifest.xml'; t=ET.parse(m); root=t.getroot(); assert root.get('package')==orig
-    root.set('package',new)
-    # Android component short names resolve against the install ID. Resolve explicitly
-    # against the unchanged source namespace before setting the new manifest package.
-    for component in root.find('application'):
-        if component.tag in ('activity','activity-alias','service','receiver','provider'):
-            for attribute in ['name','targetActivity']:
-                k=A+attribute; x=component.get(k)
-                if x and x.startswith('.'): component.set(k,orig+x)
-            assert component.get(A+'authorities') is None,'Review authority collision before building.'
-    t.write(m,encoding='utf-8',xml_declaration=True)
-    # Explicitly identify permission surfaces and launcher label as the separate preview.
-    vals=dest/'res/values/strings.xml'; t=ET.parse(vals)
-    values={'app_name':'Student Focus Themes','guard_name':'Student Focus Themes · app rules','admin_label':'Student Focus Themes · uninstall reminder','widget_name':'Themes timer shortcut','tile_name':'Themes focus timer','widget_description':'Open the Student Focus Themes timer'}
-    for el in t.getroot():
-        if el.get('name') in values:el.text=values[el.get('name')].replace('Themes','Lab' if variant=='lab' else 'Themes')
-    t.write(vals,encoding='utf-8',xml_declaration=True)
-    platform=dest/'java/com/shaanguard/studyfocus/Platform.kt'
-    s=platform.read_text(); s=s.replace('.setAction("com.shaanguard.studyfocus.OPEN_FOCUS")','.setAction(context.packageName + ".OPEN_FOCUS")')
-    platform.write_text(s)
-    # A pair of co-installed focus apps must not be able to accidentally cover each
-    # other's permission/recovery UI. Both package IDs are essential in preview rules.
-    core=dest/'java/com/shaanguard/studyfocus/Core.kt'
-    s=core.read_text().replace('packageName == ownPackage || packageName in essential', f'packageName == ownPackage || packageName == "{orig}" || packageName == "{orig}.themes" || packageName == "{orig}.lab" || packageName in essential')
-    core.write_text(s)
 
-    if variant=='lab':
-        t=ET.parse(m)
-        for perm in t.getroot().findall('uses-permission'):
-            if perm.get(A+'name')=='android.permission.INTERNET': t.getroot().remove(perm)
-        t.write(m,encoding='utf-8',xml_declaration=True)
+ORIGINAL = "com.shaanguard.studyfocus"
+IDENTITIES = {
+    "original": ORIGINAL,
+    "themes": ORIGINAL + ".themes",
+    "lab": ORIGINAL + ".lab",
+    "lab-candidate": ORIGINAL + ".hardened.lab",
+}
+LABELS = {"themes": "Themes", "lab": "Lab", "lab-candidate": "Lab RC"}
+OFFLINE = {"lab", "lab-candidate"}
+A = "{http://schemas.android.com/apk/res/android}"
+
+
+def replace_once(path, before, after):
+    source = path.read_text()
+    if source.count(before) != 1:
+        raise ValueError("Review staging hook after source change: " + str(path.name))
+    path.write_text(source.replace(before, after))
+
+
+def stage(source, dest, variant):
+    shutil.copytree(source, dest)
+    ET.register_namespace("android", A[1:-1])
+    manifest = dest / "AndroidManifest.xml"
+    doc = ET.parse(manifest)
+    root = doc.getroot()
+    if root.get("package") != ORIGINAL:
+        raise ValueError("Unexpected source package")
+    java = dest / "java/com/shaanguard/studyfocus"
+    # All produced variants fail open for app configuration and recovery in every sibling.
+    before = "packageName == ownPackage || packageName in essential"
+    after = " || ".join(["packageName == ownPackage"] +
+                        [f'packageName == "{pkg}"' for pkg in IDENTITIES.values()] +
+                        ["packageName in essential"])
+    replace_once(java / "Core.kt", before, after)
+    if variant == "original":
+        return
+
+    root.set("package", IDENTITIES[variant])
+    for component in root.find("application"):
+        if component.tag not in ("activity", "activity-alias", "service", "receiver", "provider"):
+            continue
+        for attr in ("name", "targetActivity"):
+            name = component.get(A + attr)
+            if name and name.startswith("."):
+                component.set(A + attr, ORIGINAL + name)
+        if component.get(A + "authorities") is not None:
+            raise ValueError("Review authority collision before building")
+    if variant in OFFLINE:
+        network = [e for e in root.findall("uses-permission") if e.get(A + "name") == "android.permission.INTERNET"]
+        if len(network) != 1:
+            raise ValueError("Review offline variant network policy")
+        root.remove(network[0])
+    doc.write(manifest, encoding="utf-8", xml_declaration=True)
+    role = LABELS[variant]
+    labels = {
+        "app_name": "Student Focus " + role,
+        "guard_name": "Student Focus " + role + " · app rules",
+        "admin_label": "Student Focus " + role + " · uninstall reminder",
+        "widget_name": role + " timer shortcut", "tile_name": role + " focus timer",
+        "widget_description": "Open the Student Focus " + role + " timer",
+    }
+    res = dest / "res/values/strings.xml"
+    resources = ET.parse(res)
+    for el in resources.getroot():
+        if el.get("name") in labels:
+            el.text = labels[el.get("name")]
+    resources.write(res, encoding="utf-8", xml_declaration=True)
+    replace_once(java / "Platform.kt", '.setAction("com.shaanguard.studyfocus.OPEN_FOCUS")',
+                 '.setAction(context.packageName + ".OPEN_FOCUS")')
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("source", type=Path)
+    parser.add_argument("dest", type=Path)
+    parser.add_argument("variant", choices=IDENTITIES)
+    args = parser.parse_args()
+    stage(args.source, args.dest, args.variant)

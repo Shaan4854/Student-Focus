@@ -4,7 +4,7 @@ import argparse,json,subprocess,time,shlex,re,sys,hashlib,os,io,csv,unicodedata
 from pathlib import Path
 p=argparse.ArgumentParser();p.add_argument('--serial',required=True);p.add_argument('--fresh-disposable',action='store_true',required=True);p.add_argument('--phase',choices=['setup','base','offline','timer','rules','settings','insights','showcase','admin','guard','collect','system-settings','themes','ensure-rule'],required=True);p.add_argument('--out',required=True); args=p.parse_args()
 assert args.serial.startswith('emulator-'),"Use a synthetic test emulator, NEVER a user's phone."
-P=Path(__file__).resolve().parent.parent; O=Path(args.out);O.mkdir(parents=True,exist_ok=True);source_ns='com.shaanguard.studyfocus';pk=os.environ.get('FOCUS_QA_PACKAGE',source_ns+'.themes');act=pk+'/'+source_ns+'.MainActivity';fx='org.focusqa.fixture'; app=Path(os.environ.get('FOCUS_QA_APK',str(P/'build/outputs/apk/Student-Focus-Themes-v0.4.0-preview.apk')))
+P=Path(__file__).resolve().parent.parent; O=Path(args.out);O.mkdir(parents=True,exist_ok=True);source_ns='com.shaanguard.studyfocus';pk=os.environ.get('FOCUS_QA_PACKAGE',source_ns+'.hardened.lab');act=pk+'/'+source_ns+'.MainActivity';fx='org.focusqa.fixture'; app=Path(os.environ.get('FOCUS_QA_APK',str(P/'build/outputs/apk/Student-Focus-Lab-RC-v0.4.1.apk')))
 def adb(*a,limit=120,binary=False):
  x=subprocess.run(['adb','-s',args.serial,*map(str,a)],stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=limit)
  if x.returncode: raise RuntimeError(x.stdout.decode(errors='replace'))
@@ -115,17 +115,17 @@ def consent_and_guard():
  # Explicit test fixture precondition: enable only the suite app's service on this sterile emulator; separately tested real disclosure and OS Settings presentation.
  comp=pk+'/'+source_ns+'.GuardService';shell('settings','put','secure','enabled_accessibility_services',comp);shell('settings','put','secure','accessibility_enabled','1');time.sleep(1.5); launch('settings')
  has('Protection · Connected',True);dd=shot('07-Guard-connected');assert 'Connected' in dd,dd
- shell('am','start','-W','-n',fx+'/.Fixture');time.sleep(1);d=settled_shot('08-Guard-fixture',['Return to my home screen','Pause protection','INTENTIONAL PAUSE']);assert 'Return to my home screen' in d,d
+ shell('am','start','-W','-n',fx+'/.Fixture');time.sleep(1);d=settled_shot('08-Guard-fixture',['Return to my home screen','Pause all protection','INTENTIONAL PAUSE']);assert 'Return to my home screen' in d,d
  # UiAutomation is targeted at the fixture in this suite; overlay is not part of the application window. Tap the actual overlay bounds recorded by accessibility.
- rr=re.search(r'Pause protection for 5 min[^|]*?\[(\d+),(\d+)\]\[(\d+),(\d+)\]',d)
+ rr=re.search(r'Pause all protection for 5 min[^|]*?\[(\d+),(\d+)\]\[(\d+),(\d+)\]',d)
  if rr:
   x,y,x2,y2=map(int,rr.groups());pt=((x+x2)//2,(y+y2)//2)
- else:pt=pixels('Pause protection for 5 min')
+ else:pt=pixels('Pause all protection for 5 min')
  assert pt,d
  shell('input','tap',*pt);time.sleep(.4);d=shot('09-Fixture-uncovered');assert 'Return to my home screen' not in d
  launch('settings');tap('Resume now',True)
  shell('am','start','-W','-n',fx+'/.Fixture');time.sleep(1)
- d=settled_shot('09b-Guard-return-home',['Return to my home screen','Pause protection','INTENTIONAL PAUSE'])
+ d=settled_shot('09b-Guard-return-home',['Return to my home screen','Pause all protection','INTENTIONAL PAUSE'])
  rr=re.search(r'Return to my home screen[^|]*?\[(\d+),(\d+)\]\[(\d+),(\d+)\]',d)
  if rr:
   x,y,x2,y2=map(int,rr.groups());pt=((x+x2)//2,(y+y2)//2)

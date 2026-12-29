@@ -19,10 +19,10 @@ class GuardWiring(unittest.TestCase):
     def test_consent_and_recognized_shorts_only(self):
         self.assertIn('getBoolean("consented",false) && store.prefs.getBoolean("protection_enabled",false)',S)
         self.assertIn('pkg == GranularClassifier.YOUTUBE && active.any { it.mode == "SHORTS" }',S)
-        self.assertIn('depth < 12',G); self.assertIn('96 - allocated',G)
+        self.assertIn('depth >= 12 && count != 0',G); self.assertIn('96 - allocated',G)
     def test_role_or_window_uncertain_is_open(self):
         self.assertIn('if (excluded == null || Rules.isEssential(pkg,own)',S)
-        self.assertIn('if (window == null) { forget(); return }',S)
+        self.assertRegex(S, r'if \(window == null\) \{\s*forget\(\)\s*if \(allowRecovery\) retryWindowOnce\(pkg\)\s*return')
         self.assertIn('!r.intersect(left,top,dm.widthPixels-right,dm.heightPixels-bottom)',S)
     def test_system_surfaces_exit(self):
         self.assertIn('it.type == Win.TYPE_INPUT_METHOD',S)
@@ -35,13 +35,47 @@ class GuardWiring(unittest.TestCase):
         self.assertIn('FLAG_NOT_TOUCHABLE',cleanup); self.assertIn('wm.updateViewLayout(old,p)',cleanup)
         self.assertIn('wm.removeView(old)',cleanup)
     def test_shortcuts_are_user_controls(self):
-        self.assertIn('button("Pause protection for 5 min",false) { pause() }',S)
+        self.assertIn('button("Pause all protection for 5 min",false) { pause() }',S)
         self.assertIn('button("Return to my home screen",true)',S)
+    def test_home_only_escape_and_expiry(self):
+        self.assertIn('if (rule.mode == "YT_HOME") button("Let me reach search · 20s"',S)
+        self.assertEqual(S.count('GuardEdges.homeGraceLeft('),1)
+        block=S[S.index('"YT_HOME" -> {'):S.index('in ContentRules.fields -> rule.id')]
+        for v in ('GuardEdges.homeGraceLeft(pkg, youtubeHomeGraceUntil, nowMono)', 'boundary(grace)', 'window.content.home && grace == 0L'):
+            self.assertIn(v,block)
+        self.assertIn('youtubeHomeGraceUntil = 0L',S[S.index('private fun forget()'):S.index('private data class WindowProof')])
+    def test_bounded_recovery_and_subscription(self):
+        retry=S[S.index('private fun retryWindowOnce('):S.index('private fun invalidateUsage()')]
+        self.assertIn('discover(allowRecovery = false)',retry)
+        self.assertIn('postDelayed(task, 240L)',retry)
+        self.assertIn('if (allowRecovery) retryWindowOnce(pkg)',S)
+        self.assertIn('granularListening = enable && applied',S)
+        self.assertIn('proof(pkg, if (granular) checks else emptyList())',S)
     def test_single_phase_snapshot_and_barrier(self):
         self.assertEqual(S.count('SessionStore.snapshot(this)'),1)
         self.assertNotIn('SessionStore.active(this)',S)
         self.assertNotIn('SessionStore.nextBoundaryMs(this)',S)
         self.assertIn('spent >= next',S); self.assertIn('dismiss(); main.postDelayed(check,1L); return',S)
+    def test_strict_work_phase_stays_opt_in_and_uses_existing_deadline(self):
+        self.assertIn('store.prefs.getBoolean(StrictFocus.PREF, false)',S)
+        self.assertIn('if (focusScoped || strictRequested) SessionStore.snapshot(this)',S)
+        self.assertIn('StrictFocus.work(strictRequested, true, it.paused, it.phase.rest',S)
+        self.assertIn('if (focus != null && !focus.paused) boundary(focus.phase.remaining.coerceAtLeast(1L))',S)
+        self.assertIn('"session_seq",StrictFocus.PREF -> {',S)
+        self.assertIn('sameIntervention && showingStrictWork == strictWork',S)
+        self.assertIn('if (!sameIntervention) {',S)
+    def test_strict_recovery_and_reflection(self):
+        self.assertIn('button("Emergency pause now · 5 min",false) { pause() }',S)
+        self.assertIn('button("Return to my home screen",true)',S)
+        self.assertIn('if (reflection.confirm(now)) {\n                    pause()',S)
+        self.assertIn('main.postDelayed(ready, StrictFocus.REFLECTION_MS)',S)
+        self.assertIn('cancel = button("Keep studying",false) { reset() }',S)
+        self.assertIn('if (view === scroller && showingStrictWork == strictWork)',S)
+        self.assertIn('if (view === scroller && scroller.isAttachedToWindow) act()',S)
+        dismiss=S[S.index('private fun dismiss()'):S.index('override fun onInterrupt')]
+        self.assertIn('reflectionUpdate?.let { main.removeCallbacks(it) }; reflectionUpdate = null',dismiss)
+        self.assertIn('showingStrictWork=null',dismiss)
+        self.assertNotIn('pause()',S[S.index('val ready = Runnable {'):S.index('reflectionUpdate = ready')])
     def test_record_reset_generation_before_enqueue(self):
         g=S.index('val recordGeneration = store.interventionGeneration()')
         self.assertLess(g,S.index('worker.execute { runCatching { store.recordIntervention(pkg,rule.mode,recordGeneration) } }'))

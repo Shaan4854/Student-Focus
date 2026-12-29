@@ -18,19 +18,57 @@ def main():
     p=argparse.ArgumentParser()
     p.add_argument("aapt2",type=pathlib.Path)
     p.add_argument("apk",type=pathlib.Path)
-    p.add_argument("--lab", action="store_true")
+    group=p.add_mutually_exclusive_group()
+    group.add_argument("--lab", action="store_true",help="Existing offline Lab install track")
+    group.add_argument("--lab-candidate", action="store_true",help="0.4.2 offline Lab RC update")
     a=p.parse_args()
     def tree(path): return run(a.aapt2,["dump","xmltree",a.apk,"--file",path])
     privs=run(a.aapt2,["dump","permissions",a.apk])
-    expected={"android.permission.PACKAGE_USAGE_STATS"}
-    if not a.lab:expected.add("android.permission.INTERNET")
-    else:require("com.shaanguard.studyfocus.lab" in privs,"Unexpected lab identity")
+    expected={"android.permission.PACKAGE_USAGE_STATS", "android.permission.ACCESS_NOTIFICATION_POLICY"}
+    if not (a.lab or a.lab_candidate):expected.add("android.permission.INTERNET")
+    else:
+        badging=run(a.aapt2,["dump","badging",a.apk])
+        pkg="com.shaanguard.studyfocus.hardened.lab" if a.lab_candidate else "com.shaanguard.studyfocus.lab"
+        require(re.search(r"^package: name='"+re.escape(pkg)+r"'",badging,re.M),"Unexpected offline install identity")
+        if a.lab_candidate:
+            require(re.search(r"^package: [^\n]*versionCode='8' [^\n]*versionName='0\.4\.2'",badging,re.M),"Wrong candidate version")
+            require(re.search(r"^(?:minSdkVersion|sdkVersion):'26'$",badging,re.M) and re.search(r"^targetSdkVersion:'35'$",badging,re.M),"Unexpected SDK compatibility range")
     require(set(re.findall(r"uses-permission(?:-sdk-\d+)?: name='([^']+)'",privs))==expected,"Unexpected manifest permission set")
     man=tree("AndroidManifest.xml")
     require(re.search(r"android:allowBackup[^\n]*=(false|0x0|0)\b",man),"Backup not disabled")
     require("android:dataExtractionRules" in man and "android:fullBackupContent" in man,"Missing backup rule references")
-    for s in ["android.permission.BIND_ACCESSIBILITY_SERVICE", "android.permission.BIND_DEVICE_ADMIN", "android.permission.BIND_QUICK_SETTINGS_TILE"]:
-        require(s in man,"Missing component system binding "+s)
+    require(re.search(r"android:usesCleartextTraffic[^\n]*=(false|0x0|0)\b",man),"Cleartext permitted")
+    expected_components={
+        "MainActivity":("activity",True,None),
+        "GuardService":("service",True,"android.permission.BIND_ACCESSIBILITY_SERVICE"),
+        "FocusAdminReceiver":("receiver",True,"android.permission.BIND_DEVICE_ADMIN"),
+        "FocusWidgetProvider":("receiver",False,None),
+        "FocusTileService":("service",True,"android.permission.BIND_QUICK_SETTINGS_TILE"),
+        "QuietExpiryReceiver":("receiver",False,None),
+    }
+    components={}
+    component_lines=list(re.finditer(r"^( +)E: (activity|activity-alias|service|receiver|provider) \(line=\d+\).*$",man,re.M))
+    for match in component_lines:
+        indent=match.group(1)
+        tail=man[match.end():]
+        # Restrict fields and intent filters to this component's tree. Siblings and
+        # parent elements use less-than-or-equal indentation in SDK xmltree output.
+        stop=re.search(r"^ {0,"+str(len(indent))+r"}E: ",tail,re.M)
+        body=tail[:stop.start()] if stop else tail
+        def attribute(key):
+            field=re.search(r"^"+indent+r"  A: [^\n]*android:"+key+r"\([^)]*\)=(\"[^\"]*\"|[^\n ]+)",body,re.M)
+            return field.group(1).strip('"') if field else None
+        name=attribute("name")
+        namespace="com.shaanguard.studyfocus."
+        require(name is not None and name.startswith(namespace),"Unexpected component name")
+        name=name[len(namespace):]
+        require(name not in components,"Duplicate packaged component")
+        exposed=attribute("exported")
+        require(exposed in ("true","false","0x0","0","0xffffffff","1"),"Explicit exported value missing")
+        components[name]=(match.group(2),exposed in ("true","0xffffffff","1"),attribute("permission"))
+        if name=="QuietExpiryReceiver":
+            require("E: intent-filter " not in body,"Quiet expiry may only receive explicit private broadcasts")
+    require(components==expected_components,"Unexpected packaged component exposure: "+str(components))
     require("android.permission.QUERY_ALL_PACKAGES" not in man and "android.permission.REQUEST_INSTALL_PACKAGES" not in man,"Unwanted all-package access or installation permission")
     domains={"root","file","database","sharedpref","external","device_root","device_file","device_database","device_sharedpref"}
     def excludes(t):
@@ -53,7 +91,7 @@ def main():
     wid=tree("res/xml/widget_info.xml")
     require(re.search(r'android:updatePeriodMillis[^\n]*=(?:0x0|0)\b',wid),"Polling widget")
     print("PASS: packaged permission allowlist, protected components, variant-specific network policy, zero admin policies, "+
-          "disclosed non-gesture accessibility service, no widget polling, 27 explicit backup/transfer exclusions.")
+          "private quiet-expiry receiver, disclosed non-gesture accessibility service, no widget polling, 27 explicit backup/transfer exclusions.")
 if __name__ == "__main__":
     try: main()
     except (OSError,RuntimeError,subprocess.CalledProcessError,ValueError) as e:

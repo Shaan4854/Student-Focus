@@ -2,6 +2,7 @@ package com.shaanguard.studyfocus
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.app.NotificationManager
 import android.app.TimePickerDialog
 import android.content.*
 import android.graphics.Color
@@ -72,7 +73,7 @@ class MainActivity : Activity() {
         super.onCreate(state)
         if(packageName.endsWith(".lab")&&!store.prefs.contains(UiKit.THEME_KEY))
             store.prefs.edit().putString(UiKit.THEME_KEY,"paper").apply()
-        tab=(state?.getString("page")?:intent?.getStringExtra("tab")?:"today").lowercase(Locale.ROOT).takeIf{it in pages}?:"today"
+        tab=(state?.getString("page")?:if(intent?.action==NotificationManager.ACTION_AUTOMATIC_ZEN_RULE)"settings" else intent?.getStringExtra("tab")?:"today").lowercase(Locale.ROOT).takeIf{it in pages}?:"today"
         state?.getIntArray("offsets")?.forEachIndexed{i,n->if(i<pages.size)tabScroll[pages[i]]=n}
         applyDisplayTheme()
         refresh()
@@ -88,14 +89,21 @@ class MainActivity : Activity() {
     }
     override fun onResume(){
         super.onResume();resumed=true;store.prefs.registerOnSharedPreferenceChangeListener(listener)
-        val filter=IntentFilter().apply{addAction(Intent.ACTION_TIME_CHANGED);addAction(Intent.ACTION_TIMEZONE_CHANGED);addAction(Intent.ACTION_DATE_CHANGED)}
+        NotificationFocus.reconcile(this)
+        val filter=IntentFilter().apply{
+            addAction(Intent.ACTION_TIME_CHANGED);addAction(Intent.ACTION_TIMEZONE_CHANGED);addAction(Intent.ACTION_DATE_CHANGED)
+            if(Build.VERSION.SDK_INT>=35){
+                addAction(NotificationManager.ACTION_AUTOMATIC_ZEN_RULE_STATUS_CHANGED)
+                addAction(NotificationManager.ACTION_NOTIFICATION_POLICY_ACCESS_GRANTED_CHANGED)
+            }
+        }
         clockListening=runCatching{if(Build.VERSION.SDK_INT>=33)registerReceiver(clockChange,filter,Context.RECEIVER_NOT_EXPORTED) else registerReceiver(clockChange,filter);true}.getOrDefault(false)
         if(started)refresh();started=true
         if(!packageName.endsWith(".lab")&&store.prefs.getBoolean(UpdateChecker.OPT_IN,false))checkUpdates(false)
     }
     override fun onPause(){resumed=false;store.prefs.unregisterOnSharedPreferenceChangeListener(listener);if(clockListening)unregisterReceiver(clockChange);clockListening=false;main.removeCallbacks(repaint);super.onPause()}
     override fun onSaveInstanceState(out:Bundle){rememberScroll();out.putString("page",tab);out.putIntArray("offsets",pages.map{tabScroll[it]?:0}.toIntArray());super.onSaveInstanceState(out)}
-    override fun onNewIntent(i:Intent){super.onNewIntent(i);setIntent(i);i.getStringExtra("tab")?.let{navigate(it)}}
+    override fun onNewIntent(i:Intent){super.onNewIntent(i);setIntent(i);if(i.action==NotificationManager.ACTION_AUTOMATIC_ZEN_RULE)navigate("settings")else i.getStringExtra("tab")?.let{navigate(it)}}
     override fun onTrimMemory(level:Int){
         super.onTrimMemory(level)
         if(level>=android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW)SceneCache.trim()
@@ -384,6 +392,8 @@ class MainActivity : Activity() {
     }
 
     private fun ruleSummary(r:Rule):String{
+        if(r.mode !in setOf("BLOCK","LIMIT","DELAY")&&ContentRules.choices(r.packageName).none{it.first==r.mode})
+            return "Unavailable in this build · tap to manage"
         val type=when(r.mode){"BLOCK"->"Block";"LIMIT"->"Daily limit · ${r.minutes} min";"DELAY"->"Opening delay · ${r.delaySeconds} sec";"SHORTS"->"YouTube Shorts · experimental";else->ContentRules.choices(r.packageName).firstOrNull{it.first==r.mode}?.second?.plus(" · experimental")?:r.mode}
         val window=if(r.startMinute==r.endMinute)"all day" else "${stamp(r.startMinute)}–${stamp(r.endMinute)}"+(if(r.endMinute<r.startMinute)" (+1 day)" else "")
         return type+"\n"+humanDays(r.daysMask)+" · "+window+(if(r.duringFocus)" · Focus sessions only" else "")
@@ -475,12 +485,25 @@ class MainActivity : Activity() {
             runOnUiThread{if(!isDestroyed&&!isFinishing&&d.isShowing){result.onSuccess{options=it;loaded=true;filter()}.onFailure{status.text="App list unavailable. Close and try again."}}}
         }
     }
+    private fun confirmRuleDeletion(rule:Rule,onSuccess:()->Unit,onFailure:()->Unit){
+        AlertDialog.Builder(this).setTitle("Delete this rule?").setMessage("Other rules for ${label(rule)} will not change.")
+            .setNegativeButton("Keep",null).setPositiveButton("Delete"){_,_->
+                runCatching{store.deleteRule(rule.id)}.onSuccess{onSuccess()}.onFailure{onFailure()}
+            }.show()
+    }
     private fun ruleEditor(pkg:String,name:String,r:Rule?,initialMode:String="BLOCK"){
         val body=ui.column();ui.pad(body,20,7,20,18)
         val identity=ui.horizontal();identity.background=ui.box(ui.soft,14);ui.pad(identity,10,8);identity.addView(ui.symbol("shield",ui.deep,ui.lime,34),LinearLayout.LayoutParams(ui.dp(34),ui.dp(34)));val words=ui.column();ui.pad(words,9,0,0,0);words.addView(ui.text(name,18,ui.ink,700));ui.gap(words,2);words.addView(ui.text(pkg,12,ui.muted));identity.addView(words,LinearLayout.LayoutParams(0,-2,1f));body.addView(identity);ui.gap(body,10)
         body.addView(ui.tag("BEHAVIOR"))
         val modes=(listOf("BLOCK" to "Block this app","LIMIT" to "Daily time limit","DELAY" to "Delay each opening")+ContentRules.choices(pkg).map{it.first to (it.second+" · experimental")})
-        if(r!=null && modes.none{it.first==r.mode}){notice("Unavailable rule","This rule type is not supported in this build.");return}
+        if(r!=null && modes.none{it.first==r.mode}){
+            AlertDialog.Builder(this).setTitle("Unavailable rule")
+                .setMessage("This saved rule for ${label(r)} is not supported by this build. You can keep it or remove just this rule.")
+                .setNegativeButton("Keep",null).setPositiveButton("Remove rule…"){_,_->
+                    confirmRuleDeletion(r,{ruleChanged();toast("Rule removed")},{toast("Couldn't remove this rule.")})
+                }.show()
+            return
+        }
         val spin=Spinner(this);spin.minimumHeight=ui.dp(48);spin.contentDescription="Rule behavior"
         spin.adapter=ArrayAdapter(this,android.R.layout.simple_spinner_dropdown_item,modes.map{it.second})
         spin.setSelection(modes.indexOfFirst{it.first==(r?.mode?:initialMode)}.coerceAtLeast(0));body.addView(spin)
@@ -492,6 +515,8 @@ class MainActivity : Activity() {
             filters=arrayOf(android.text.InputFilter.LengthFilter(512))
             setText(r?.target.orEmpty());minHeight=ui.dp(48)
         }
+        val ruleEnabled=CheckBox(this).apply{text="Rule enabled";isChecked=r?.enabled?:true;minHeight=ui.dp(48);textSize=15f}
+        fun disablingSavedField() = r!=null && r.enabled && r.mode in ContentRules.fields && !ruleEnabled.isChecked
         val consent=CheckBox(this).apply{minHeight=ui.dp(48)}
         body.addView(targets);body.addView(consent)
         var previous=-1;val values=mutableMapOf("LIMIT" to (r?.minutes?:30).toString(),"DELAY" to (r?.delaySeconds?:10).toString())
@@ -505,7 +530,7 @@ class MainActivity : Activity() {
             val field=mode in ContentRules.fields
             targets.visibility=if(field)View.VISIBLE else View.GONE
             targets.hint=if(web)"example.org, school.edu" else "@creator, @teacher"
-            consent.visibility=targets.visibility;consent.isChecked=false
+            consent.visibility=if(field&&!disablingSavedField())View.VISIBLE else View.GONE;consent.isChecked=false
             consent.text=if(web)"Allow local comparison of the visible address bar for this rule" else "Allow local comparison of the visible creator handle for this rule"
             detail.text=when(mode){
                 in ContentRules.fields-> (if(web)"Enter up to 20 domains, including subdomains automatically. " else "Enter up to 20 exact @handles. ")+
@@ -549,7 +574,7 @@ class MainActivity : Activity() {
                 .setNegativeButton("Cancel",null).setPositiveButton("Apply",null).create()
             dd.show();dd.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener{if(draft==0)toast("Choose at least one day.")else{days=draft;dayButton.text="Days · "+humanDays(days);dd.dismiss()}}
         };ui.gap(body,8);body.addView(dayButton)
-        val ruleEnabled=check("Rule enabled",r?.enabled?:true);body.addView(ruleEnabled)
+        body.addView(ruleEnabled)
         val issue=ui.text("",14,ui.warm);issue.accessibilityLiveRegion=View.ACCESSIBILITY_LIVE_REGION_POLITE;body.addView(issue)
         body.isFocusableInTouchMode=true;body.requestFocus()
         val scroll=ui.scroll(body)
@@ -557,9 +582,25 @@ class MainActivity : Activity() {
         if(r!=null)b.setNeutralButton("Delete",null)
         val d=b.create();d.show()
         if(r!=null)d.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener{
-            AlertDialog.Builder(this).setTitle("Delete this rule?").setMessage("Other rules for ${label(r)} will not change.").setNegativeButton("Keep",null).setPositiveButton("Delete"){_,_->runCatching{store.deleteRule(r.id)}.onSuccess{d.dismiss();ruleChanged()}.onFailure{issue.text="Couldn't delete this rule."}}.show()
+            confirmRuleDeletion(r,{d.dismiss();ruleChanged()},{issue.text="Couldn't delete this rule."})
+        }
+        ruleEnabled.setOnCheckedChangeListener{_,_->
+            val turnOff=disablingSavedField()
+            d.getButton(AlertDialog.BUTTON_POSITIVE).text=if(turnOff)"Turn off rule" else "Save"
+            issue.text=if(turnOff)"Only this rule will turn off. Its saved settings stay unchanged; other edits are not applied." else ""
+            consent.error=null;consent.isChecked=false
+            val field=modes[spin.selectedItemPosition].first in ContentRules.fields
+            consent.visibility=if(field&&!turnOff)View.VISIBLE else View.GONE
         }
         d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener{
+            if(r!=null && disablingSavedField()){
+                // Revoking this one rule never requires permission to inspect its target.
+                // Copy the last saved version; do not silently apply unconfirmed field edits.
+                runCatching{store.saveRule(r.copy(enabled=false))}
+                    .onSuccess{d.dismiss();ruleChanged();toast("Rule turned off")}
+                    .onFailure{issue.text="Couldn't turn off this rule."}
+                return@setOnClickListener
+            }
             val mode=modes[spin.selectedItemPosition].first
             val n=number.text.toString().toIntOrNull()
             if(mode=="LIMIT" && (n==null || n !in 1..1440)){number.error="Enter 1 to 1440 minutes";return@setOnClickListener}
@@ -649,10 +690,9 @@ class MainActivity : Activity() {
         }
         option("Light rendering","Smaller illustrations and less motion. Also automatic on low-RAM devices and when opened in Battery Saver.","economy")
         option("Pause before stopping","Take ten seconds to reconsider pausing or ending a timer. You can always stop immediately.","reflect")
-        ui.lineItem(c,"Do Not Disturb","Manage interruptions in Android. You choose when to turn it on or off.",{
-            runCatching{startActivity(Intent("android.settings.ZEN_MODE_SETTINGS"))}.onFailure{
-                notice("Do Not Disturb","Use Android Quick Settings to manage notifications.")
-            }
+        option("Strict focus","During active study, pausing or ending a study timer, or pausing app protection, adds a ten-second reflection. Home, immediate stop and Android recovery stay available.","strict_focus")
+        ui.lineItem(c,"Quiet notifications",NotificationFocus.settingsSummary(this),{
+            NotificationFocus.showControls(this) { refresh() }
         })
         val h=health();ui.section(c,"App protection")
         ui.lineItem(c,"Protection · "+h.first,h.second)
@@ -711,11 +751,12 @@ class MainActivity : Activity() {
         AlertDialog.Builder(this).setTitle("Erase your local data?").setMessage("All rules, timer sessions, plans, stops and local settings will be deleted. This can't be undone. Android's usage records and permission grants are separate. Protection will be switched off. Export your study records from Insights first if needed.")
             .setNegativeButton("Keep data",null).setPositiveButton("Erase local data"){_,_->
                 runCatching{
+                    val quietStopped=NotificationFocus.stopForReset(this)
                     setPrefs{putBoolean("consented",false);putBoolean("protection_enabled",false);putLong("pause_until_wall",0L)}
                     SessionStore.clearAll(this);store.clearRules();store.clearInterventions()
                     store.prefs.edit().clear().putBoolean("consented",false).putBoolean("protection_enabled",false).apply()
                     GuardService.refresh();Platform.updateSurfaces(this)
-                    toast("Local data erased. Android permissions can be revoked in Settings.");recreate()
+                    toast(if(quietStopped)"Local data erased. Android permissions can be revoked in Settings." else "Local study data erased. Check Android Modes to stop any remaining Student Focus Quiet rule.");recreate()
                 }.onFailure{notice("Reset incomplete","Some local data could not be removed. Check your rules and history, then try again.")}
             }.show()
     }

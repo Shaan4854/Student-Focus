@@ -20,7 +20,7 @@ class PlatformContract(unittest.TestCase):
 
     def test_permission_allowlist_excludes_screenshot_overlay_admin_wakelock_installer(self):
         actual = {attr(x, "name") for x in self.man.findall("uses-permission")}
-        self.assertEqual(actual, {"android.permission.PACKAGE_USAGE_STATS","android.permission.INTERNET"})
+        self.assertEqual(actual, {"android.permission.PACKAGE_USAGE_STATS","android.permission.INTERNET","android.permission.ACCESS_NOTIFICATION_POLICY"})
         self.assertEqual(attr(self.app, "usesCleartextTraffic"), "false")
 
     def test_minimal_system_component_exposure(self):
@@ -30,6 +30,7 @@ class PlatformContract(unittest.TestCase):
             ".GuardService":("service","true","android.permission.BIND_ACCESSIBILITY_SERVICE"),
             ".FocusAdminReceiver":("receiver","true","android.permission.BIND_DEVICE_ADMIN"),
             ".FocusWidgetProvider":("receiver","false",None),
+            ".QuietExpiryReceiver":("receiver","false",None),
             ".FocusTileService":("service","true","android.permission.BIND_QUICK_SETTINGS_TILE")})
 
     def test_visibility_scoped(self):

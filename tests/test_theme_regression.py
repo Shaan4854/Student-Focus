@@ -38,7 +38,7 @@ class Regression(unittest.TestCase):
         m=ET.parse(ROOT/"app/src/main/AndroidManifest.xml").getroot()
         a="{http://schemas.android.com/apk/res/android}"
         names=lambda elems:{e.get(a+"name") for e in elems}
-        self.assertEqual(names(m.findall("uses-permission")),{"android.permission.PACKAGE_USAGE_STATS","android.permission.INTERNET"})
+        self.assertEqual(names(m.findall("uses-permission")),{"android.permission.PACKAGE_USAGE_STATS","android.permission.INTERNET","android.permission.ACCESS_NOTIFICATION_POLICY"})
         app=m.find("application")
         self.assertEqual(app.get(a+"allowBackup"),"false")
         self.assertEqual(app.get(a+"usesCleartextTraffic"),"false")
@@ -52,6 +52,7 @@ class Regression(unittest.TestCase):
            ("service","GuardService","true","android.permission.BIND_ACCESSIBILITY_SERVICE"),
            ("receiver","FocusAdminReceiver","true","android.permission.BIND_DEVICE_ADMIN"),
            ("receiver","FocusWidgetProvider","false",None),
+           ("receiver","QuietExpiryReceiver","false",None),
            ("service","FocusTileService","true","android.permission.BIND_QUICK_SETTINGS_TILE"),
         })
 
@@ -108,7 +109,7 @@ class Regression(unittest.TestCase):
         show=guard[guard.index('private fun show('):guard.index('private fun pause()')]
         for token in ('UiKit(this, store.prefs.getBoolean("dark", false))',
                       'palette.paper','palette.ink','palette.skinAction','palette.skinActionInk',
-                      'button("Return to my home screen",true)','button("Pause protection for 5 min",false)',
+                      'button("Return to my home screen",true)','button("Pause all protection for 5 min",false)',
                       'store.interventionGeneration()','store.recordIntervention(pkg,rule.mode'):
             self.assertIn(token,show)
         listener=guard[guard.index('override fun onSharedPreferenceChanged'):guard.index('private fun allowed()')]
