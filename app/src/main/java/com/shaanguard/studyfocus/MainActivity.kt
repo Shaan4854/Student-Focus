@@ -62,6 +62,9 @@ class MainActivity : Activity() {
     private var rulePage=0
     private var todayBoundary=Long.MAX_VALUE
     private var clockListening=false
+    // A Plan subpage can update its date-dependent labels in place. Clear the
+    // callback when switching subpages or tearing down the page; no extra receiver.
+    internal var onPlannerCalendarEvent:(()->Unit)?=null
     private val scaleObserver=object:ContentObserver(main){
         override fun onChange(selfChange:Boolean){
             if(resumed&&::ui.isInitialized&&!ui.motion.profile().animate)ui.motion.stopAll()
@@ -70,6 +73,9 @@ class MainActivity : Activity() {
     private val clockChange=object:BroadcastReceiver(){
         override fun onReceive(c:Context,i:Intent){
             if(!resumed)return
+            when(i.action){
+                Intent.ACTION_TIME_CHANGED,Intent.ACTION_TIMEZONE_CHANGED,Intent.ACTION_DATE_CHANGED->onPlannerCalendarEvent?.invoke()
+            }
             if(i.action==PowerManager.ACTION_POWER_SAVE_MODE_CHANGED){
                 ui.motion.stopAll()
                 if(ui.economy)SceneCache.trim()
@@ -174,7 +180,7 @@ class MainActivity : Activity() {
         super.onTrimMemory(level)
         if(level>=android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW)SceneCache.trim()
     }
-    override fun onDestroy(){protectionSubscription?.close();protectionSubscription=null;main.removeCallbacks(repaint);main.removeCallbacks(boundaryRepaint);if(::ui.isInitialized)ui.motion.stopAll();workers.shutdownNow();super.onDestroy()}
+    override fun onDestroy(){onPlannerCalendarEvent=null;protectionSubscription?.close();protectionSubscription=null;main.removeCallbacks(repaint);main.removeCallbacks(boundaryRepaint);if(::ui.isInitialized)ui.motion.stopAll();workers.shutdownNow();super.onDestroy()}
     override fun onBackPressed(){if(tab!="today")navigate("today") else super.onBackPressed()}
     @Deprecated("Framework delegate")
     override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?){
@@ -348,7 +354,7 @@ class MainActivity : Activity() {
         if(isFinishing||isDestroyed)return
         rememberScroll();ensureShell()
         val entering=tabChanged
-        tabChanged=false;livePageRefresh=null;liveBoundary=null
+        tabChanged=false;livePageRefresh=null;liveBoundary=null;onPlannerCalendarEvent=null
         // Detach previous page before reading new prefs (e.g. final volume on hide).
         // Nav focus and shell identity are unaffected by this data rebind.
         surface.removeAllViews()

@@ -1,0 +1,27 @@
+Matched test against compiled app JAR + linked resources, native SQLite in Robolectric.
+R12 before:
+API 30: FAILURES!!!
+Tests run: 6,  Failures: 4
+API 35: FAILURES!!!
+Tests run: 6,  Failures: 4
+R13 after:
+API 30: OK (6 tests)
+API 35: OK (6 tests)
+R12 fails in same-zone midnight, visible timezone move, stale suggestion, open editor underlying date.
+R12 already passes weekly/background isolation and last-moment stale-dialog action refusal.
+Final locale-asserting run en-rUS base
+API 30: FAILURES!!!
+Tests run: 6,  Failures: 4
+API 35: FAILURES!!!
+Tests run: 6,  Failures: 4
+Final locale-asserting run en-rUS new
+API 30: OK (6 tests)
+API 35: OK (6 tests)
+Final locale-asserting run hi-rIN base
+API 30: FAILURES!!!
+Tests run: 6,  Failures: 4
+API 35: FAILURES!!!
+Tests run: 6,  Failures: 4
+Final locale-asserting run hi-rIN new
+API 30: OK (6 tests)
+API 35: OK (6 tests)

@@ -62,7 +62,8 @@ class DashboardContract(unittest.TestCase):
         self.assertIn('Select a day',INSIGHTS)
         self.assertIn("SessionStore.filteredEntries",FOCUS)
         planner=FOCUS.split("private fun addPlanner(",1)[1].split("private fun editWeeklySlot(",1)[0]
-        self.assertIn("proposal=explicitUpcomingExam(now,plans.map",planner)
+        self.assertIn("inputs=plans.map{ExplicitExamBlock(it.subject,it.day,it.goalMinutes)}",planner)
+        self.assertIn("explicitUpcomingExam(today,inputs)",planner)
         self.assertIn('getBoolean(StudyLaunchPlan.SUGGEST_PREF,true)',planner)
         self.assertIn('putBoolean(StudyLaunchPlan.SUGGEST_PREF,false)',planner)
         self.assertIn('current!=proposal||SessionStore.snapshot(a)!=null',planner)

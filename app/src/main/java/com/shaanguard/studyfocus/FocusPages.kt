@@ -936,6 +936,7 @@ object FocusPages {
         val slots=u.column()
         val planTab=prefs.getInt("focus_plan_tab",0).coerceIn(0,1)
         fun plan(i:Int){
+            a.onPlannerCalendarEvent=null
             val idle=SessionStore.snapshot(a)==null
             slots.removeAllViews();if(i==0)addPlanner(a,u,slots,idle)else addTimetable(a,u,slots,idle)
         }
@@ -1110,14 +1111,19 @@ object FocusPages {
             u.gap(blank,8);blank.addView(u.action("Continue current timer",false){a.navigate("focus")})
             blank.addView(u.text("End the current session before starting a different block.",13,u.muted))
         }
-        plans.forEach{p->
-            val days=ChronoUnit.DAYS.between(now,p.day)
+        val datedLabels=ArrayList<Pair<ExamPlan,TextView>>(plans.size)
+        fun countdown(p:ExamPlan,today:LocalDate):String {
+            val days=ChronoUnit.DAYS.between(today,p.day)
             val whenText=when{days==0L->"Today";days==1L->"Tomorrow";days>1->"$days days left";else->"Past exam"}
+            return "$whenText · ${dateLabel(p.day)}\n${p.goalMinutes} min per block"
+        }
+        plans.forEach{p->
             u.gap(blank,10)
             val item=u.column();u.material(item,u.paper,16,u.line);u.pad(item,11,10)
             item.addView(u.text(p.subject,18,u.ink,700))
             u.gap(item,3)
-            item.addView(u.text("$whenText · ${dateLabel(p.day)}\n${p.goalMinutes} min per block",14,u.muted))
+            val countdownLabel=u.text(countdown(p,now),14,u.muted)
+            item.addView(countdownLabel);datedLabels.add(p to countdownLabel)
             u.gap(item,7)
             val launch=u.action("Start ${p.goalMinutes} min"){startExamBlock(a,p)}
             launch.contentDescription="Start ${p.goalMinutes} minute study block for ${p.subject}"
@@ -1150,11 +1156,18 @@ object FocusPages {
         // This optional suggestion uses plans already fetched for this screen.
         // Selecting it configures the draft only; it never starts a session.
         val prefs=FocusStore.get(a).prefs
-        val proposal=explicitUpcomingExam(now,plans.map{ExplicitExamBlock(it.subject,it.day,it.goalMinutes)})
-        if(idle && proposal!=null && prefs.getBoolean(StudyLaunchPlan.SUGGEST_PREF,true)){
-            u.gap(body,6)
-            u.lineItem(body,"Suggested study block","${proposal.subject} · ${proposal.minutes} min",{
-                AlertDialog.Builder(a).setTitle("Suggested study block").setMessage(proposal.reason(now))
+        if(plans.isEmpty())return
+        val suggestions=u.column();body.addView(suggestions)
+        val inputs=plans.map{ExplicitExamBlock(it.subject,it.day,it.goalMinutes)}
+        var shown:ExplicitExamBlock?=null
+        fun suggest(today:LocalDate){
+            val proposal=if(idle && prefs.getBoolean(StudyLaunchPlan.SUGGEST_PREF,true))explicitUpcomingExam(today,inputs)else null
+            if(proposal==shown)return
+            shown=proposal;suggestions.removeAllViews()
+            if(proposal==null)return
+            u.gap(suggestions,6)
+            u.lineItem(suggestions,"Suggested study block","${proposal.subject} · ${proposal.minutes} min",{
+                AlertDialog.Builder(a).setTitle("Suggested study block").setMessage(proposal.reason(LocalDate.now()))
                     .setNegativeButton("Not now",null)
                     .setNeutralButton("Hide suggestions"){_,_->
                         prefs.edit().putBoolean(StudyLaunchPlan.SUGGEST_PREF,false).apply();a.refresh()
@@ -1165,6 +1178,18 @@ object FocusPages {
                         saveLaunchDraft(a,proposal.plan());a.navigate("today")
                     }}.show()
             })
+        }
+        var displayedDay=now
+        suggest(now)
+        a.onPlannerCalendarEvent={
+            val today=LocalDate.now()
+            if(today!=displayedDay){
+                for((p,label) in datedLabels){
+                    val message=countdown(p,today)
+                    if(label.text.toString()!=message)label.text=message
+                }
+                suggest(today);displayedDay=today
+            }
         }
 
     }
