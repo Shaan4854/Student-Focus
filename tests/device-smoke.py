@@ -1,10 +1,44 @@
 #!/usr/bin/env python3
-"""Interactive-system integration checks, for disposable emulators only. Installs a test-only fixture; clears app data in that emulator."""
-import argparse,json,subprocess,time,shlex,re,sys,hashlib,os,io,csv,unicodedata
+"""Disposable synthetic-emulator smoke QA; never a migration test.
+
+The setup phase erases the candidate app's test data, and collect uninstalls it.
+Only use a sterile AOSP debug emulator with no personal data or alternate active guard.
+"""
+import argparse,json,subprocess,time,shlex,re,sys,hashlib,os,io,csv,unicodedata,shutil
 from pathlib import Path
-p=argparse.ArgumentParser();p.add_argument('--serial',required=True);p.add_argument('--fresh-disposable',action='store_true',required=True);p.add_argument('--phase',choices=['setup','base','offline','timer','rules','settings','insights','showcase','admin','guard','collect','system-settings','themes','ensure-rule'],required=True);p.add_argument('--out',required=True); args=p.parse_args()
-assert args.serial.startswith('emulator-'),"Use a synthetic test emulator, NEVER a user's phone."
-P=Path(__file__).resolve().parent.parent; O=Path(args.out);O.mkdir(parents=True,exist_ok=True);source_ns='com.shaanguard.studyfocus';pk=os.environ.get('FOCUS_QA_PACKAGE',source_ns+'.hardened.lab');act=pk+'/'+source_ns+'.MainActivity';fx='org.focusqa.fixture'; app=Path(os.environ.get('FOCUS_QA_APK',str(P/'build/outputs/apk/Student-Focus-Lab-RC-v0.4.1.apk')))
+from smoke_preflight import (validate_intent, verify_apk, verify_disposable_device,
+                              verify_installed, prepare_output, require)
+p=argparse.ArgumentParser()
+p.add_argument('--serial',required=True)
+p.add_argument('--fresh-disposable',action='store_true',required=True,
+    help="Confirm a sterile synthetic AOSP emulator; never a user's device.")
+p.add_argument('--erase-test-data',action='store_true',
+    help="Explicitly allow setup to clear the synthetic app data or collect to uninstall it.")
+p.add_argument('--phase',choices=['setup','base','offline','timer','rules','settings','insights','showcase','admin','guard','collect','system-settings','themes','ensure-rule'],required=True)
+p.add_argument('--out',required=True)
+p.add_argument('--apk',default=os.environ.get('FOCUS_QA_APK'),help="Explicit candidate APK path (or FOCUS_QA_APK).")
+p.add_argument('--apk-sha256',default=os.environ.get('FOCUS_QA_APK_SHA256'),help="Independently expected SHA-256 (or FOCUS_QA_APK_SHA256).")
+p.add_argument('--version-name',default=os.environ.get('FOCUS_QA_VERSION_NAME'),help="Expected version name (or FOCUS_QA_VERSION_NAME).")
+p.add_argument('--version-code',type=int,default=os.environ.get('FOCUS_QA_VERSION_CODE'),help="Expected version code (or FOCUS_QA_VERSION_CODE).")
+p.add_argument('--aapt2',default=os.environ.get('FOCUS_QA_AAPT2'),help="SDK aapt2 path (or FOCUS_QA_AAPT2).")
+args=p.parse_args()
+require(__debug__,"Run Python without -O; existing smoke scenario assertions must stay enabled.")
+P=Path(__file__).resolve().parent.parent
+O=Path(args.out)
+source_ns='com.shaanguard.studyfocus'
+pk=os.environ.get('FOCUS_QA_PACKAGE',source_ns+'.hardened.lab')
+act=pk+'/'+source_ns+'.MainActivity';fx='org.focusqa.fixture'
+validate_intent(args.serial,args.fresh_disposable,args.erase_test_data,args.phase,pk)
+require(bool(args.apk),"Pass --apk or FOCUS_QA_APK; no previous-version fallback.")
+app=Path(args.apk).resolve()
+sdk=os.environ.get("ANDROID_SDK_ROOT") or os.environ.get("ANDROID_HOME")
+if sdk is None and os.environ.get("FOCUS_TOOLCHAIN"):
+    sdk=str(Path(os.environ["FOCUS_TOOLCHAIN"])/"sdk")
+aapt=args.aapt2 or shutil.which("aapt2") or (str(Path(sdk)/"build-tools/35.0.0/aapt2") if sdk else None)
+require(bool(aapt),"Provide --aapt2, FOCUS_QA_AAPT2, or the bootstrapped Android SDK.")
+def badging(path):
+    return subprocess.check_output([aapt,'dump','badging',str(path)],text=True,stderr=subprocess.STDOUT,timeout=30)
+candidate=verify_apk(app,args.apk_sha256,pk,args.version_name,args.version_code,badging)
 def adb(*a,limit=120,binary=False):
  x=subprocess.run(['adb','-s',args.serial,*map(str,a)],stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=limit)
  if x.returncode: raise RuntimeError(x.stdout.decode(errors='replace'))
@@ -20,6 +54,17 @@ def installed_path(package):
  if x.returncode==1 and not q:return ''
  if x.returncode:raise RuntimeError(q or f'pm path exit {x.returncode}')
  return q
+def installed_digest(package):
+    paths=installed_path(package).splitlines()
+    if not paths:return None
+    require(len(paths)==1 and paths[0].startswith('package:') and len(paths[0])>8,
+            "Expected exactly one standalone installed APK, not a split or ambiguous package.")
+    return hashlib.sha256(adb('exec-out','cat',paths[0][8:],binary=True)).hexdigest()
+# Device proof is read only; no screenshot, Settings mutation, install, data clear,
+# permission change or uninstall can happen before local and emulator gates pass.
+verify_disposable_device(lambda key:shell('getprop',key))
+if args.phase!='setup':verify_installed(candidate,installed_digest(pk))
+context=prepare_output(O,candidate,args.serial,args.phase)
 def probe(op,key='',scroll=False):
  s=shell('am','instrument','-w','-e','op',op,'-e','key',key,'-e','scroll','yes' if scroll else 'no','org.focusqa.probe/.UiProbe'); return s
 def pixels(key):
@@ -67,31 +112,49 @@ def settled_shot(name,phrases):
  raise AssertionError('Pixels did not settle for '+name)
 def step(n,f):
  print('BEGIN',n,flush=True); t=time.monotonic()
- try:f();r={'scenario':n,'outcome':'PASS','elapsed_host_s':round(time.monotonic()-t,1)}
+ try:
+  if args.phase!='setup':verify_installed(candidate,installed_digest(pk))
+  f()
+  if args.phase!='collect':verify_installed(candidate,installed_digest(pk))
+  r=dict(context,scenario=n,outcome='PASS',elapsed_host_s=round(time.monotonic()-t,1))
  except Exception as e:
-  r={'scenario':n,'outcome':'FAIL','detail':str(e),'elapsed_host_s':round(time.monotonic()-t,1)};print(r,flush=True)
-  try:shot('FAILED-'+n)
+  r=dict(context,scenario=n,outcome='FAIL',detail=str(e),elapsed_host_s=round(time.monotonic()-t,1));print(r,flush=True)
+  try:
+   verify_installed(candidate,installed_digest(pk));shot('FAILED-'+n)
   except Exception:pass
   with (O/'results.jsonl').open('a') as h:h.write(json.dumps(r)+'\n')
   raise
  with (O/'results.jsonl').open('a') as h:h.write(json.dumps(r)+'\n')
  print('PASS',n,r['elapsed_host_s'],flush=True)
 def package_info():
- meta={'apk_sha256':hashlib.sha256(app.read_bytes()).hexdigest(),'api':shell('getprop','ro.build.version.sdk'),'fingerprint':shell('getprop','ro.build.fingerprint'),'device':args.serial,'test_fixture':'separate ephemeral signed APK; not part of shipped package'}
+ meta=dict(context,installed_apk_sha256=installed_digest(pk),
+    api=shell('getprop','ro.build.version.sdk'), fingerprint=shell('getprop','ro.build.fingerprint'),
+    data_cleared_by_setup=True, test_fixture='separate ephemeral signed APK; not part of shipped package')
+ verify_installed(candidate,meta['installed_apk_sha256'])
  (O/'device.json').write_text(json.dumps(meta,indent=2)); print(meta,flush=True)
 def prep():
- assert shell('getprop','sys.boot_completed')=='1'
+ verify_disposable_device(lambda key:shell('getprop',key))
+ require(hashlib.sha256(app.read_bytes()).hexdigest()==candidate.apk_sha256,
+         "Candidate file changed since preflight.")
  shell('input','keyevent','KEYCODE_WAKEUP');shell('wm','dismiss-keyguard')
  for k in ('window_animation_scale','transition_animation_scale','animator_duration_scale'):shell('settings','put','global',k,'0')
  shell('settings','put','system','screen_off_timeout','2147483647')
- installed=installed_path(pk)
- same=installed.startswith('package:') and hashlib.sha256(adb('exec-out','cat',installed.splitlines()[0][8:],binary=True)).digest()==hashlib.sha256(app.read_bytes()).digest()
- if not same: assert 'Success' in adb('install','-r',app,limit=360)
+ if installed_digest(pk)!=candidate.apk_sha256:
+  require('Success' in adb('install','-r',app,limit=360),"Candidate installation did not succeed.")
+ # Installation output by itself does not prove the correct build; check device bytes.
+ verify_installed(candidate,installed_digest(pk))
  for installed_pkg,name in [(fx,'test-fixture'),('org.focusqa.probe','test-probe')]:
-  fixture=P/f'build/qa/{name}.apk'; inst=installed_path(installed_pkg)
-  same_fixture=inst.startswith('package:') and hashlib.sha256(adb('exec-out','cat',inst.splitlines()[0][8:],binary=True)).digest()==hashlib.sha256(fixture.read_bytes()).digest()
-  if not same_fixture: assert 'Success' in adb('install','-r','-t',fixture,limit=360)
- assert shell('pm','clear',pk)=='Success';package_info()
+  fixture=P/f'build/qa/{name}.apk'
+  digest=hashlib.sha256(fixture.read_bytes()).hexdigest()
+  if installed_digest(installed_pkg)!=digest:
+   require('Success' in adb('install','-r','-t',fixture,limit=360),"Synthetic fixture installation failed.")
+  require(installed_digest(installed_pkg)==digest,"Installed synthetic fixture differs from its test APK.")
+ # Clear only the intended verified standalone test app on the explicit synthetic setup path.
+ verify_disposable_device(lambda key:shell('getprop',key))
+ verify_installed(candidate,installed_digest(pk))
+ require(args.erase_test_data and args.fresh_disposable,"Test-data erase consent missing.")
+ require(shell('pm','clear',pk)=='Success',"Synthetic test-data clear failed.")
+ package_info()
 def fresh():
  shell('am','force-stop',pk);launch('today');ss=settled_shot('01-Today',['Your orbit','One clear stretch','Ready for takeoff','Find your flow','Find your signal','Study time','Lock in']);assert 'Not set up' in ss or 'has(Protection · Not set up)=true' in probe('has','Protection · Not set up',True)
 def airplane():
@@ -159,8 +222,11 @@ def showcase():
  launch('insights');settled_shot('03-V2-Insights',['Insights','7 days','Pulse'])
  launch('settings');settled_shot('04-V2-Settings',['Settings','Orbit theme']);tap('Midnight theme');settled_shot('05-V2-Midnight',['Settings','Orbit theme']);tap('Midnight theme')
 def collect():
+ verify_disposable_device(lambda key:shell('getprop',key))
+ require(args.erase_test_data and args.fresh_disposable,"Test-app uninstall consent missing.")
+ verify_installed(candidate,installed_digest(pk))
  (O/'package.txt').write_text(shell('dumpsys','package',pk));(O/'fatal.txt').write_text(shell('logcat','-b','crash','-d','-t','100')); r=adb('uninstall',pk);assert 'Success' in r,r
-if args.phase=='setup':step('install-without-grants',prep)
+if args.phase=='setup':step('synthetic-fresh-setup-clear-test-data-not-migration',prep)
 if args.phase=='base':
  step('fresh-state-not-active',fresh);step('airplane-mode',airplane);step('offline-timer-pause-process-restart-resume-save',timer);step('offline-rule-create-persist',rules);step('optional-disclosure-decline',settings)
 if args.phase=='offline':step('airplane-mode',airplane)
@@ -200,7 +266,7 @@ def themes():
  names=['Little Orbit','Paper Skies','Koi','Signal','After School','Pop Press']
  keys=['orbit','paper','koi','signal','after','pop']
  # Settings, database, code package and installed artifact reflect the preview only.
- actual=shell('sha256sum',shell('pm','path',pk).splitlines()[0][8:]).split()[0];assert actual==hashlib.sha256(app.read_bytes()).hexdigest()
+ verify_installed(candidate,installed_digest(pk))
  original=installed_path(source_ns)
  old_sha=None
  if original.startswith('package:'):

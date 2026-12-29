@@ -1,0 +1,4 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.focusqa.themeprobe">
+  <application android:label="Student Focus visual QA fixture" android:allowBackup="false" android:testOnly="true" android:debuggable="true"/>
+  <instrumentation android:name=".ThemeProbe" android:targetPackage="org.focusqa.themeprobe"/>
+</manifest>
