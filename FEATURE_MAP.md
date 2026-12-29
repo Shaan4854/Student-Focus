@@ -1,6 +1,6 @@
-# Student Focus 0.4.2 Lab RC • Feature map and implementation decisions
+# Student Focus 0.4.3 Lab RC • Feature map and implementation decisions
 
-This inventory is carried forward from 0.4.0. The 0.4.1 changes improved selective blocking accuracy and recovery. 0.4.2 expands strict reflection, notification Quiet mode, and foreground audio; all four granular families are still experimental until consenting physical-device tests establish compatibility. See HARDENING.md for changed behavior and measured scope.
+This inventory is carried forward from 0.4.0. The 0.4.1 changes improved selective blocking accuracy and recovery. 0.4.2 expands strict reflection, notification Quiet mode, and foreground audio; 0.4.3 hardens usage evidence, selective proof, timer dialog identity, volume persistence and quiet status. All four granular families still remain experimental until consenting physical-device tests establish compatibility. See HARDENING.md for changed behavior and measured scope.
 
 ## What this comparison can establish
 
@@ -15,13 +15,13 @@ There are 46 premium ad or promo title keys in this build. Several are duplicate
 | Reference surface | Student Focus coverage | Where and limitations |
 |---|---|---|
 | App block and six numbered slides | Existing | Rules → Add an app rule. One selected eligible app per rule. No assertion that the six slide numbers represent six distinct controls. |
-| Unlimited app limits | Existing | Multiple rules without a paid quota. Daily 1–1,440 minutes per app. Android Usage Access is separate. Unknown usage cannot exhaust a budget. |
+| Unlimited app limits | Existing | Multiple rules without a paid quota. Daily 1–1,440 minutes per app. Android Usage Access is separate. Unknown usage cannot exhaust a budget; revoked access on a new evaluation or a global pause discards cached evidence. |
 | Unlimited schedules | Existing | Multiple weekday masks and overnight windows without a paywall. The selected start day owns the overnight tail. New pagination at 15 rules per page. |
 | Strict mode, strict limits, strict short-video and website blocks | Partial | User-selected windows and focus gates apply to each mode. Optional active-work Strict focus gives app-rule pause reflection, with immediate emergency escape. Strict Focus also adds reflection to pausing or ending active study timers; independent timer reflection remains optional. No irreversible lock, PIN trap or disabled recovery. |
 | Shorts and Reels bundle, standalone Shorts | Experimental | YouTube player IDs and on-screen size check. New candidate signatures for Instagram and Facebook Reels and Snapchat Spotlight. Structural evidence only. |
-| YouTube home | Experimental, new | Requires a recognized selected home tab. Does not suppress normal player controls. |
-| Distracting channels and YouTube study mode | Experimental, new | Comma-separated exact @handles for deny or study lists. Requires a visible, non-editable, unique recognized handle. No search restriction or video classification. |
-| Website block, distracting sites and browser study mode | Experimental, new | Exact domains and subdomains, optional allow lists. Candidate Chrome, Edge and Firefox address labels. No VPN, DNS redirect or browser history. Hidden or editable address bars pass. |
+| YouTube home | Experimental, new | Requires a recognized selected home tab and recognized centered Home feed, with contradictory visible watch or search excluded. Does not suppress normal player controls. |
+| Distracting channels and YouTube study mode | Experimental, new | Comma-separated exact @handles for deny or study lists. Requires a visible, non-editable, unique recognized handle fully inside a recognized owner container. No search restriction or video classification. |
+| Website block, distracting sites and browser study mode | Experimental, new | Exact domains and subdomains, optional allow lists. Candidate Chrome, Edge and Firefox native address labels must lie in the trusted toolbar geometry. Focused opaque WebViews fail open without page inspection. No VPN, DNS redirect or browser history. Hidden or editable address bars pass. |
 | Adult-content filter | Open | A user can enter individual domains. No automatic categorization or curated database. |
 | Blocking notifications, including first-time promotion | Partial | Android 15+ optionally controls only an app-owned priority Quiet mode after explicit policy access. Android 8–14 uses native Android settings. No message capture, per-app filtering, notification inbox or dismissal. |
 | Block floating windows and split screen | Excluded | The guard clears for ambiguous windows, PiP, keyboard or split screen. It never changes Android multi-window behavior. |
@@ -58,7 +58,7 @@ There are 46 premium ad or promo title keys in this build. Several are duplicate
 | Today, Rules, Focus, Plan, Insights with settings in the header | Planning below the timer | Keep exams and the weekly timetable directly accessible. Countdown, Pomodoro and stopwatch share one session state machine. |
 | Paginated history and rule list, indexed day count, aggregate by subject | Materialize the entire journal on home | Bound list views and avoid up to 10,000 history objects on each home refresh. |
 | 2,304 KiB decoded scene cache, smaller thumbnails and light mode | Decode each card at viewport resolution | Cache limits its own retained objects. Attached views and other app memory are additional. Battery Saver or a low-RAM classification is sampled when UI is constructed. |
-| Separate Lab RC install with an independent test key | Same-ID upgrade | Original private signer is unavailable. No existing data or grant is transferred. |
+| Retain the same signed Lab RC package established in 0.4.1 | Issue another side-by-side package | Eligible upgrades retain Lab RC data. Other existing install tracks, including original whose signer is unavailable, remain separate; no cross-package data migration. |
 | User-entered ASCII names, 20 entries per list, 512 characters total | Background browsing history or remote classification | Local deterministic matching with explicit consent. Overlapping study lists combine. An explicit denial wins. Unrecognized pages, Unicode names and ambiguous controls can pass. |
 | Event-driven intervention and local timer reconciliation | Permanent foreground worker or exact alarms | Preserve battery and normal Android system UI. No promise of notification or enforcement while force-stopped. |
 

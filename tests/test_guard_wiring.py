@@ -76,6 +76,16 @@ class GuardWiring(unittest.TestCase):
         self.assertIn('reflectionUpdate?.let { main.removeCallbacks(it) }; reflectionUpdate = null',dismiss)
         self.assertIn('showingStrictWork=null',dismiss)
         self.assertNotIn('pause()',S[S.index('val ready = Runnable {'):S.index('reflectionUpdate = ready')])
+    def test_usage_evidence_revalidated_in_real_guard(self):
+        usage=S[S.index('private fun usage('):S.index('private fun dp(')]
+        self.assertIn('usageState.request(date, UsageReader.hasAccess(this))', usage)
+        self.assertIn('current === this && observed == pkg && usageState.accept(serial,at,v)', usage)
+        self.assertIn('return usageState.estimate(now)', usage)
+        self.assertLess(usage.index('UsageReader.usedTodayMs(this,pkg)'), usage.index('val at = SystemClock.elapsedRealtime()'))
+        paused=S[S.index('if (paused > 0) {'):S.index('val focusScoped = all.any')]
+        self.assertIn('invalidateUsage()', paused)
+        forgot=S[S.index('private fun forget()'):S.index('private data class WindowProof')]
+        self.assertIn('invalidateUsage()', forgot)
     def test_record_reset_generation_before_enqueue(self):
         g=S.index('val recordGeneration = store.interventionGeneration()')
         self.assertLess(g,S.index('worker.execute { runCatching { store.recordIntervention(pkg,rule.mode,recordGeneration) } }'))

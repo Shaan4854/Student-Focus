@@ -17,6 +17,6 @@ else
     "$S/Core.kt" "$S/GranularClassifier.kt" "$D"/granular-fixtures/*.kt
   CP="$OUT/fixture.jar:$LIB"
 fi
-for suite in Pilot Combined FieldReads; do
+for suite in Pilot Combined FieldReads BrowserFieldProofAudit; do
   java -cp "$CP" "com.shaanguard.studyfocus.${suite}Kt"
 done

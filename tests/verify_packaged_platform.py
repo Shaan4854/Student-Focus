@@ -20,7 +20,7 @@ def main():
     p.add_argument("apk",type=pathlib.Path)
     group=p.add_mutually_exclusive_group()
     group.add_argument("--lab", action="store_true",help="Existing offline Lab install track")
-    group.add_argument("--lab-candidate", action="store_true",help="0.4.2 offline Lab RC update")
+    group.add_argument("--lab-candidate", action="store_true",help="0.4.3 offline Lab RC update")
     a=p.parse_args()
     def tree(path): return run(a.aapt2,["dump","xmltree",a.apk,"--file",path])
     privs=run(a.aapt2,["dump","permissions",a.apk])
@@ -31,7 +31,7 @@ def main():
         pkg="com.shaanguard.studyfocus.hardened.lab" if a.lab_candidate else "com.shaanguard.studyfocus.lab"
         require(re.search(r"^package: name='"+re.escape(pkg)+r"'",badging,re.M),"Unexpected offline install identity")
         if a.lab_candidate:
-            require(re.search(r"^package: [^\n]*versionCode='8' [^\n]*versionName='0\.4\.2'",badging,re.M),"Wrong candidate version")
+            require(re.search(r"^package: [^\n]*versionCode='9' [^\n]*versionName='0\.4\.3'",badging,re.M),"Wrong candidate version")
             require(re.search(r"^(?:minSdkVersion|sdkVersion):'26'$",badging,re.M) and re.search(r"^targetSdkVersion:'35'$",badging,re.M),"Unexpected SDK compatibility range")
     require(set(re.findall(r"uses-permission(?:-sdk-\d+)?: name='([^']+)'",privs))==expected,"Unexpected manifest permission set")
     man=tree("AndroidManifest.xml")

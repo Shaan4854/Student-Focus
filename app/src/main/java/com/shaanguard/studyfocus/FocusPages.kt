@@ -40,19 +40,28 @@ object FocusPages {
             .setNeutralButton("Insights"){_,_->a.navigate("insights")}.show()
     }
 
-    private fun confirmStop(a:MainActivity,pausing:Boolean,commit:()->Unit){
+    private fun timerIntent(a:MainActivity,startWall:Long,sequence:Long):FocusSnapshot?{
+        val current=SessionStore.snapshot(a)
+        val seq=FocusStore.get(a).prefs.getLong("session_seq",0L)
+        if(current!=null && FocusTimerIntent.matches(startWall,sequence,current.startWall,seq))return current
+        a.refreshTop()
+        notice(a,"The timer changed. Review it before continuing.")
+        return null
+    }
+    private fun confirmStop(a:MainActivity,pausing:Boolean,startWall:Long,sequence:Long,commit:()->Unit){
         val prefs=FocusStore.get(a).prefs
+        val current=timerIntent(a,startWall,sequence)?:return
         // Strict mode adds a reflection during active study, not breaks or paused work.
         // The independent reflection preference continues to work on its own.
-        val strictWork=prefs.getBoolean(StrictFocus.PREF,false) &&
-            SessionStore.snapshot(a)?.let{!it.paused&&!it.phase.rest}==true
+        val strictWork=prefs.getBoolean(StrictFocus.PREF,false) && !current.paused && !current.phase.rest
         val reflect=prefs.getBoolean("reflect",false)||strictWork
-        if(pausing&&!reflect){commit();return}
+        fun safeCommit(){if(timerIntent(a,startWall,sequence)!=null)commit()}
+        if(pausing&&!reflect){safeCommit();return}
         val action=if(pausing)"Pause" else "End & save"
         val builder=AlertDialog.Builder(a).setTitle("$action?")
             .setMessage(if(pausing)"Focus-only rules switch off while paused." else "Only elapsed work time will be saved.")
-            .setNegativeButton("Keep going",null).setPositiveButton(action){_,_->commit()}
-        if(reflect)builder.setNeutralButton("Stop now"){_,_->commit()}
+            .setNegativeButton("Keep going",null).setPositiveButton(action){_,_->safeCommit()}
+        if(reflect)builder.setNeutralButton("Stop now"){_,_->safeCommit()}
         val d=builder.show()
         if(!reflect)return
         val proceed=d.getButton(AlertDialog.BUTTON_POSITIVE)
@@ -511,6 +520,7 @@ object FocusPages {
         val u=a.ui;val body=u.body()
         val prefs=FocusStore.get(a).prefs
         val snap=SessionStore.snapshot(a)
+        val snapSequence=prefs.getLong("session_seq",0L)
         var mode=prefs.getString("draft_mode","Countdown")?.takeIf{it in modes}?:modes[0]
         var work=prefs.getInt("draft_work",25).coerceIn(1,180)
         var rest=prefs.getInt("draft_rest",5).coerceIn(1,30)
@@ -593,10 +603,11 @@ object FocusPages {
             }
             u.gap(body,9)
             body.addView(buttonRow(u,u.action(if(snap.paused)"Resume session" else "Pause session"){
-                if(snap.paused)attempt(a){SessionStore.resume(a);a.refreshTop()}
-                else confirmStop(a,true){attempt(a){SessionStore.pause(a);a.refreshTop()}}
+                if(snap.paused){
+                    if(timerIntent(a,snap.startWall,snapSequence)!=null)attempt(a){SessionStore.resume(a);a.refreshTop()}
+                }else confirmStop(a,true,snap.startWall,snapSequence){attempt(a){SessionStore.pause(a);a.refreshTop()}}
             },u.action("End & save",false){
-                confirmStop(a,false){attempt(a){SessionStore.end(a);receipt(a,snap.startWall)}}
+                confirmStop(a,false,snap.startWall,snapSequence){attempt(a){SessionStore.end(a);receipt(a,snap.startWall)}}
             }))
             if(u.style!="orbit"){u.gap(body,8);body.addView(u.art(if(u.style=="paper"||u.style=="koi")126 else 103))}
             u.gap(body,8);body.addView(u.text("The timer keeps time when you leave. No background alarm; timer time doesn’t prove study.",13,u.muted))
@@ -688,6 +699,8 @@ object FocusPages {
         val assets=intArrayOf(R.raw.quiet_rain,R.raw.pink_noise,R.raw.brown_noise)
         var selected=prefs.getInt("focus_sound",0).coerceIn(0,titles.lastIndex)
         val level=prefs.getInt("focus_sound_volume",FocusAudioGate.DEFAULT_VOLUME).coerceIn(0,100)
+        val volumeDraft=FocusVolumeDraft(level)
+        fun saveVolume(changed:Int?){if(changed!=null)prefs.edit().putInt("focus_sound_volume",changed).apply()}
         val room=FocusAudioRoom(a).apply{orientation=LinearLayout.VERTICAL
             u.material(this,u.surface,u.skinRound,u.line,specular=.66f,grain=.44f);u.pad(this,15,14)}
         val play=u.action("Play soft rain",false){}
@@ -705,7 +718,7 @@ object FocusPages {
                 FocusAudioGate.Phase.PLAYING->descriptions[selected]+" · Playing"
             }
         }
-        val sound=FocusAudioPlayer(room,::update){notice(a,it)}
+        val sound=FocusAudioPlayer(room,::update,{saveVolume(volumeDraft.finishTouch())}){notice(a,it)}
         sound.volume(level);update(sound.phase)
         play.setOnClickListener{if(sound.phase==FocusAudioGate.Phase.IDLE)sound.play(assets[selected])else sound.stop()}
 
@@ -713,7 +726,10 @@ object FocusPages {
         val heading=u.horizontal();val txt=u.column()
         txt.addView(u.text("Focus sounds",17,u.ink,700));u.gap(txt,4)
         txt.addView(u.text("Offline ambience • no autoplay",13,u.muted));heading.addView(txt,LinearLayout.LayoutParams(0,H,1f))
-        val symbol=u.text("≋",23,u.deep,700).apply{gravity=Gravity.CENTER;background=u.box(u.peach,14)}
+        val symbol=u.text("≋",23,u.deep,700).apply{
+            gravity=Gravity.CENTER;background=u.box(u.peach,14)
+            importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
         heading.addView(symbol,LinearLayout.LayoutParams(u.dp(42),u.dp(42)))
         room.addView(heading);u.gap(room,8)
         room.addView(segmented(u,listOf("Rain","Pink noise","Brown noise"),selected){i->
@@ -730,19 +746,16 @@ object FocusPages {
             thumbTintList=android.content.res.ColorStateList.valueOf(u.accent)
         }
         volume.setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener{
-            private var dragging=false
             override fun onProgressChanged(bar:SeekBar,value:Int,fromUser:Boolean){
                 volumeLabel.text="Sound volume · $value%"
                 sound.volume(value)
-                if(fromUser&&!dragging)prefs.edit().putInt("focus_sound_volume",value).apply()
+                if(fromUser)saveVolume(volumeDraft.change(value))
             }
-            override fun onStartTrackingTouch(bar:SeekBar){dragging=true}
-            override fun onStopTrackingTouch(bar:SeekBar){
-                dragging=false;prefs.edit().putInt("focus_sound_volume",bar.progress).apply()
-            }
+            override fun onStartTrackingTouch(bar:SeekBar){volumeDraft.beginTouch()}
+            override fun onStopTrackingTouch(bar:SeekBar){saveVolume(volumeDraft.finishTouch(bar.progress))}
         })
         room.addView(volume);room.addView(play);u.gap(room,5)
-        room.addView(u.text("Play after starting your timer. Sound stops if this page is rebuilt, hidden, or the app loses audio focus.",13,u.muted))
+        room.addView(u.text("Play after starting your timer. Sound stops if this page is rebuilt, hidden, or the app loses focus.",13,u.muted))
         col.addView(room)
     }
     private fun addPlanner(a:MainActivity,u:UiKit,body:LinearLayout,idle:Boolean){

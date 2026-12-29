@@ -42,5 +42,32 @@ fun main() {
         gate.stop()
         expect(!gate.ready(ticket,true),"Prepared cancellation under repeated use")
     }
-    println("FOCUS AUDIO PLAYER POLICY PASS: $passes assertions")
+    // Reproduce the defect: system hides/detaches during a slider drag without
+    // delivering onStopTrackingTouch. The last actual level must still survive.
+    val volume=FocusVolumeDraft(60)
+    volume.beginTouch()
+    for(v in 59 downTo 17)expect(volume.change(v)==null,"Drag must not write per movement")
+    expect(volume.finishTouch()==17,"Interrupted drag flushes its latest value on hide")
+    expect(volume.finishTouch()==null,"Hidden then detached must not write twice")
+    expect(volume.finishTouch(17)==null,"Late end-of-gesture callback does not duplicate write")
+    expect(volume.finishTouch(89)==null,"Late stale bar value after hiding must not overwrite the committed level")
+    expect(volume.change(35)==35,"Keyboard/TalkBack changes commit without touch start")
+    expect(volume.change(35)==null,"Unchanged level does not write")
+    volume.beginTouch()
+    expect(volume.change(70)==null,"Next drag still coalesces")
+    expect(volume.finishTouch(72)==72,"Normal release saves final native bar value")
+    expect(volume.finishTouch()==null,"No idle disk write")
+    expect(volume.change(-20)==0,"Clamp low corrupted level")
+    expect(volume.change(200)==100,"Clamp high corrupted level")
+
+    // A pending pause/end dialog must never act on a timer which finished, was
+    // replaced, changed pause state, or was reset in the meantime.
+    expect(FocusTimerIntent.matches(100L,7L,100L,7L),"Same visible timer may commit")
+    expect(!FocusTimerIntent.matches(100L,7L,null,8L),"Natural completion invalidates dialog")
+    expect(!FocusTimerIntent.matches(100L,7L,101L,9L),"Replacement timer protected")
+    expect(!FocusTimerIntent.matches(100L,7L,100L,8L),"Pause/resume or same-wall sequence invalidates dialog")
+    expect(!FocusTimerIntent.matches(100L,7L,101L,7L),"Different identity protected even if sequence equals")
+    expect(!FocusTimerIntent.matches(100L,7L,null,7L),"Missing timer is never acted upon")
+    expect(!FocusTimerIntent.matches(100L,7L,100L,0L),"Reset sequence invalidates old control")
+    println("FOCUS AUDIO AND TIMER INTENT POLICY PASS: $passes assertions")
 }

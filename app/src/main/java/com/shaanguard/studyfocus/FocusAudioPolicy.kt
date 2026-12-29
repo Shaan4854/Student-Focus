@@ -28,3 +28,28 @@ internal class FocusAudioGate {
         fun volume(value:Int)=(value.coerceIn(0,100)/100f)
     }
 }
+
+/** SeekBar value is live during a drag, but its local preference is written once on
+ * normal release or interrupted by page/window hiding. Accessibility/key steps commit
+ * immediately; repeated hidden/detach callbacks do not duplicate writes. */
+internal class FocusVolumeDraft(initial:Int) {
+    private var saved=initial.coerceIn(0,100)
+    private var draft=saved
+    private var dragging=false
+    fun beginTouch(){dragging=true}
+    fun change(value:Int):Int?{
+        draft=value.coerceIn(0,100)
+        return if(dragging)null else persist()
+    }
+    fun finishTouch(value:Int?=null):Int?{
+        // Ignore a late touch-up after the hidden callback already ended the drag.
+        if(dragging&&value!=null)draft=value.coerceIn(0,100)
+        dragging=false
+        return persist()
+    }
+    private fun persist():Int?{
+        if(saved==draft)return null
+        saved=draft
+        return saved
+    }
+}

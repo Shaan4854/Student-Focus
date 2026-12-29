@@ -8,7 +8,7 @@ mkdir -p "$O/outputs/apk" "$W/gen" "$W/rclasses" "$W/classes" "$W/dex"
 # By default update the existing offline Lab RC. Other install tracks remain separate.
 # Every track requires its own verified signer; never recreate a missing signing key.
 VARIANT="${FOCUS_VARIANT:-lab-candidate}"
-VERSION='0.4.2'; VERSION_CODE=8; EXPECTED_CERT=
+VERSION='0.4.3'; VERSION_CODE=9; EXPECTED_CERT=
 case "$VARIANT" in
  lab-candidate) DEST=Student-Focus-Lab-RC-v${VERSION}.apk
                 EXPECTED_CERT=64afe994d86b79267516fd67d2081ea531a6ab9895459c65d66c0eba274e2df6 ;;

@@ -163,5 +163,13 @@ fun main(){
         test("reset cannot hide unreadable rule",!c.stopForReset()&&f.current!=null)
         f.readFails=false;test("reset verified own rule only",c.stopForReset()&&f.current==null&&f.own.isEmpty())
     }
+    run{
+        test("disabled rule can't be active",QuietControl.readActivation(false,false,1)==false)
+        test("legacy raw true may be snoozed",QuietControl.readActivation(true,false,1)==null)
+        test("legacy raw false uncertain too",QuietControl.readActivation(true,false,0)==null)
+        test("user-managed actual true",QuietControl.readActivation(true,true,1)==true)
+        test("user-managed actual false",QuietControl.readActivation(true,true,0)==false)
+        test("unknown and error never active",QuietControl.readActivation(true,true,2)==null&&QuietControl.readActivation(true,true,3)==null)
+    }
     println("PASS $count quiet-mode controller assertions")
 }

@@ -60,26 +60,43 @@ class FocusAudio(unittest.TestCase):
                       "onActivityStopped(a:Activity){if(a===activity)onHidden?.invoke()}",
                       "onActivityDestroyed(a:Activity){if(a===activity)onHidden?.invoke()}",
                       "onActivityResumed(a:Activity){}", "if(!isVisible)onHidden?.invoke()",
-                      "if(!hasWindowFocus)onHidden?.invoke()", "room.onHidden={stop()}",
+                      "if(!hasWindowFocus)onHidden?.invoke()", "room.onHidden={stop();afterHidden()}",
                       "unregisterActivityLifecycleCallbacks(lifecycle)"):
             self.assertIn(token, ROOM)
         d = ROOM.split("override fun onDetachedFromWindow()", 1)[1].split("internal class FocusAudioPlayer", 1)[0]
         self.assertIn("onHidden?.invoke()", d)
-        self.assertIn("if(fromUser&&!dragging)prefs.edit().putInt", CONTROLS)
-        self.assertIn("dragging=false;prefs.edit().putInt", CONTROLS)
+        self.assertIn("if(fromUser)saveVolume(volumeDraft.change(value))", CONTROLS)
+        self.assertIn("saveVolume(volumeDraft.finishTouch(bar.progress))", CONTROLS)
+        self.assertIn("FocusAudioPlayer(room,::update,{saveVolume(volumeDraft.finishTouch())})", CONTROLS)
+        self.assertIn('if(changed!=null)prefs.edit().putInt("focus_sound_volume",changed).apply()', CONTROLS)
+        self.assertEqual(CONTROLS.count('putInt("focus_sound_volume",'),1)
         self.assertIn('contentDescription="Focus sound volume"', CONTROLS)
 
 
     def test_strict_reflection_during_work_has_immediate_exit_and_no_auto_stop(self):
         dialog = FOCUS.split("private fun confirmStop(", 1)[1].split("private fun history(", 1)[0]
         self.assertIn("prefs.getBoolean(StrictFocus.PREF,false)", dialog)
-        self.assertIn("SessionStore.snapshot(a)?.let{!it.paused&&!it.phase.rest}==true", dialog)
+        self.assertIn("!current.paused && !current.phase.rest", dialog)
         self.assertIn('prefs.getBoolean("reflect",false)||strictWork', dialog)
         self.assertIn('setNegativeButton("Keep going",null)', dialog)
-        self.assertIn('if(reflect)builder.setNeutralButton("Stop now"){_,_->commit()}', dialog)
+        self.assertIn('if(reflect)builder.setNeutralButton("Stop now"){_,_->safeCommit()}', dialog)
         self.assertIn('if(pausing)"Pause now" else "Save now"', dialog)
         self.assertIn("proceed.text=action;proceed.isEnabled=true", dialog)
         self.assertIn("d.setOnDismissListener{timer.cancel()}", dialog)
+
+    def test_timer_actions_are_scoped_to_original_visible_session(self):
+        boundary = FOCUS.split("private fun timerIntent(", 1)[1].split("private fun history(", 1)[0]
+        self.assertIn("FocusTimerIntent.matches(startWall,sequence,current.startWall,seq)", boundary)
+        self.assertIn("timerIntent(a,startWall,sequence)?:return", boundary)
+        self.assertIn("fun safeCommit(){if(timerIntent(a,startWall,sequence)!=null)commit()}", boundary)
+        self.assertIn("setPositiveButton(action){_,_->safeCommit()}", boundary)
+        self.assertIn("if(pausing&&!reflect){safeCommit();return}", boundary)
+        self.assertIn('val snapSequence=prefs.getLong("session_seq",0L)', FOCUS)
+        for call in ("confirmStop(a,true,snap.startWall,snapSequence)",
+                     "confirmStop(a,false,snap.startWall,snapSequence)",
+                     "if(timerIntent(a,snap.startWall,snapSequence)!=null)attempt(a){SessionStore.resume(a)"):
+            self.assertIn(call, FOCUS)
+        self.assertIn("importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO", CONTROLS)
 
 if __name__ == "__main__":
     unittest.main()

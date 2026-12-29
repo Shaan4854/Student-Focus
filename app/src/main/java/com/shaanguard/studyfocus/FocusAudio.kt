@@ -49,6 +49,7 @@ internal class FocusAudioRoom(private val activity:Activity):LinearLayout(activi
 internal class FocusAudioPlayer(
     private val room:FocusAudioRoom,
     private val onPhase:(FocusAudioGate.Phase)->Unit,
+    private val afterHidden:()->Unit,
     private val onError:(String)->Unit
 ) {
     private val gate=FocusAudioGate()
@@ -61,7 +62,7 @@ internal class FocusAudioPlayer(
     private var gain=FocusAudioGate.volume(FocusAudioGate.DEFAULT_VOLUME)
     val phase get()=gate.phase
 
-    init { room.onHidden={stop()} }
+    init { room.onHidden={stop();afterHidden()} }
     fun volume(value:Int){
         gain=FocusAudioGate.volume(value)
         if(phase==FocusAudioGate.Phase.PLAYING)

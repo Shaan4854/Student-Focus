@@ -43,8 +43,10 @@ class StudyControls(unittest.TestCase):
         self.assertNotIn('contentDescription',g)
         self.assertNotIn('getText(',g)
         for boundary in ('it.mode in ContentRules.websites','it.mode in ContentRules.creators',
-                'fieldId != null && id == fieldId','trustedLabelParent && !control.isFocused && !control.isEditable',
+                'fieldId != null && id == fieldId','trustedLabelBounds?.contains(rect) == true && !control.isFocused && !control.isEditable',
                 'control.isPassword','!control.isVisibleToUser','count > 96 - allocated','seen == 1 && label != null'):
+            self.assertLess(g.index(boundary),g.index('label.text'))
+        for boundary in ("b.intersect(trustedLabelBounds)", "if (control.isFocused) return Match()", 'local in incompatible && overlaps'):
             self.assertLess(g.index(boundary),g.index('label.text'))
         self.assertIn('value.length in 4..maxLength',g)
         self.assertIn('if(active.any{it.mode=="BLOCK"})emptyList()',s)

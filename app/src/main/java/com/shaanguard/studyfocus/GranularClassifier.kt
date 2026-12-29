@@ -18,7 +18,7 @@ internal object GranularClassifier {
         "com.snapchat.android" to setOf("com.snapchat.android:id/spotlight_view_pager"))
     fun player(pkg: String, id: String?) = id != null && playerIds[pkg]?.contains(id) == true
     data class Match(val clip: Boolean = false, val home: Boolean = false, val rule: Long? = null)
-    private data class Visit(val node: Node, val depth: Int, val trustedLabelParent: Boolean)
+    private data class Visit(val node: Node, val depth: Int, val trustedLabelBounds: Rect?)
 
     // Conservative structural candidates, not a claim of compatibility with a live app
     // version. A handle in a search result/comment/recommendation is not the video's owner.
@@ -51,7 +51,7 @@ internal object GranularClassifier {
         val fieldId = if (fields.isEmpty()) null else if (bar != null) "$pkg:id/$bar" else "$YOUTUBE:id/channel_handle"
         val prefix = "$pkg:id/"
         val queue = ArrayDeque<Visit>()
-        queue.add(Visit(Node.obtain(root), 0, false))
+        queue.add(Visit(Node.obtain(root), 0, null))
         var allocated = 1
         val rect = Rect()
         var clip = false
@@ -64,7 +64,7 @@ internal object GranularClassifier {
         var label: Node? = null
         try {
             while (queue.isNotEmpty()) {
-                val (control, depth, trustedLabelParent) = queue.removeFirst()
+                val (control, depth, trustedLabelBounds) = queue.removeFirst()
                 try {
                     if (control.packageName?.toString() != pkg || !control.isVisibleToUser) continue
                     // Never inspect or act on sensitive/typing windows (including hardware keyboards).
@@ -72,14 +72,20 @@ internal object GranularClassifier {
                     val id = control.viewIdResourceName
                     val local = if (id != null && id.startsWith(prefix)) id.substring(prefix.length) else ""
                     // Web page descendants are untrusted content, not a native browser toolbar.
-                    if (control.className?.toString() == "android.webkit.WebView") continue
+                    if (control.className?.toString() == "android.webkit.WebView") {
+                        // The focused opaque page subtree may own a hardware-keyboard editor.
+                        // Do not inspect page text or travel into that subtree to guess.
+                        if (control.isFocused) return Match()
+                        continue
+                    }
                     control.getBoundsInScreen(rect)
                     val onScreen = usable(area, rect)
-                    if (local in incompatible && onScreen) return Match()
-                    if (local in watchSurfaces && onScreen) regularWatch = true
+                    val overlaps = Rect.intersects(rect, area)
+                    if (local in incompatible && overlaps) return Match()
+                    if (local in watchSurfaces && overlaps) regularWatch = true
                     if (fieldId != null && id == fieldId && Rect.intersects(rect, area)) {
                         seen++
-                        if (seen == 1 && trustedLabelParent && !control.isFocused && !control.isEditable && framed(area, rect))
+                        if (seen == 1 && trustedLabelBounds?.contains(rect) == true && !control.isFocused && !control.isEditable && framed(area, rect))
                             label = Node.obtain(control)
                     }
                     if (control.isEditable) continue
@@ -91,9 +97,12 @@ internal object GranularClassifier {
                     }
                     if (player(pkg, id) && dominant(area, rect)) clip = true
                     // Selected chrome alone is not evidence of a Home feed on a watch/detail page.
-                    if (homeRequested && control.isScrollable && dominant(area, rect)) feedViewport = true
-                    val isParent = trustedLabelParent || (onScreen &&
-                        ((bar != null && local in browserToolbars) || (pkg == YOUTUBE && local in ownerContainers)))
+                    if (homeRequested && local == "body_feed" && control.isScrollable && dominant(area, rect)) feedViewport = true
+                    val isLabelParent = onScreen &&
+                        ((bar != null && local in browserToolbars) || (pkg == YOUTUBE && local in ownerContainers))
+                    val scopedBounds = if (isLabelParent) Rect(rect).takeIf { b ->
+                        b.intersect(area) && (trustedLabelBounds == null || b.intersect(trustedLabelBounds))
+                    } else trustedLabelBounds
                     val count = control.childCount
                     // A partial/invalid tree cannot prove a unique label or absence of conflicting
                     // surfaces elsewhere. Do not inspect beyond these hard budgets, and do not block.
@@ -101,7 +110,7 @@ internal object GranularClassifier {
                     for (i in 0 until count) {
                         allocated++
                         val child = control.getChild(i) ?: return Match()
-                        queue.add(Visit(child, depth + 1, isParent))
+                        queue.add(Visit(child, depth + 1, scopedBounds))
                     }
                 } finally { control.recycle() }
             }

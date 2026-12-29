@@ -56,12 +56,8 @@ class GuardService : AccessibilityService(), SharedPreferences.OnSharedPreferenc
     private val wm by lazy { getSystemService(WindowManager::class.java) }
     private var byPkg = emptyMap<String,List<Rule>>()
     private var observed: String? = null
-    private var epoch = 0L
     private var loadId = 0L
-    private var usageDay: LocalDate? = null
-    private var usageAttempt = false
-    private var usageMs: Long? = null
-    private var sampledAt = 0L
+    private val usageState = GuardUsageState()
     private var nextScheduleAt: Long? = null
     private val delayStarts = mutableMapOf<Long,Long>()
     private var view: View? = null
@@ -225,9 +221,7 @@ class GuardService : AccessibilityService(), SharedPreferences.OnSharedPreferenc
         main.postDelayed(task, 240L)
     }
 
-    private fun invalidateUsage() {
-        epoch++; usageDay = null; usageAttempt = false; usageMs = null; sampledAt = 0L
-    }
+    private fun invalidateUsage() { usageState.invalidate() }
     private fun forget() {
         recovery?.let { main.removeCallbacks(it) }; recovery = null
         youtubeHomeGraceUntil = 0L
@@ -295,6 +289,9 @@ class GuardService : AccessibilityService(), SharedPreferences.OnSharedPreferenc
             val nowMono = SystemClock.elapsedRealtime()
             val paused = GuardEdges.pauseLeft(store.prefs.getLong("pause_until_wall",0L),wall)
             if (paused > 0) {
+                // While globally paused, window proof is intentionally skipped. Cached
+                // foreground extrapolation cannot bridge this unobserved interval.
+                invalidateUsage()
                 dismiss(); listenGranular(false); delayStarts.clear()
                 main.postDelayed(check,paused.coerceAtMost(86_400_000L)); return
             }
@@ -366,22 +363,22 @@ class GuardService : AccessibilityService(), SharedPreferences.OnSharedPreferenc
     }
 
     private fun usage(pkg: String, date: LocalDate, now: Long): Long? {
-        if (usageDay != date) { invalidateUsage(); usageDay = date }
-        if (!usageAttempt) {
-            usageAttempt = true
-            val serial = epoch
+        // Never enforce an old sample if Android denies Usage Access now. The
+        // AppOps change callback may be late or unavailable on a particular device.
+        val serial = usageState.request(date, UsageReader.hasAccess(this))
+        if (serial != null) {
             worker.execute {
-                val at = SystemClock.elapsedRealtime()
                 val v = runCatching { UsageReader.usedTodayMs(this,pkg) }.getOrNull()
+                // The query itself takes time; count from its completion, not
+                // before its historical sample was gathered.
+                val at = SystemClock.elapsedRealtime()
                 main.post {
-                    if (current === this && observed == pkg && epoch == serial) {
-                        sampledAt = at; usageMs = v; evaluate()
-                    }
+                    if (current === this && observed == pkg && usageState.accept(serial,at,v)) evaluate()
                 }
             }
         }
         // Only extrapolate while every observed window change still proves a single focused app.
-        return usageMs?.let { it + (now - sampledAt).coerceAtLeast(0L) }
+        return usageState.estimate(now)
     }
 
     private fun dp(n:Int): Int = (n * resources.displayMetrics.density + .5f).toInt()

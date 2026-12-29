@@ -1,5 +1,32 @@
-# Student Focus 0.4.2 Lab RC — focus controls
+# Student Focus 0.4.3 Lab RC — reliability hardening
 
+Starting input: the frozen exported Student-Focus-v0.4.2-Source-QA.zip, SHA-256 `61567d631ae1e9547f5d3eda299c81442f23f70891813452724b987c007a9edc`. All five reviewed isolated QA proposals were applied with zero patch fuzz to a fresh source checkout.
+
+## What changed
+
+- Usage budget evidence: check current optional Usage Access at active limit evaluation, invalidate caches for pauses and unproved intervals, guard against old async results, and timestamp samples at query completion. Android usage records remain estimates.
+- Selective blocking: require native label inside the recognized owner/toolbar rectangle, veto overlapping ordinary watch/message/search surfaces, reject focused opaque WebViews, and require a recognized Home-feed candidate before intervention. Unknown layouts pass. No new scraping, permissions, logs, or data storage.
+- Timer controls: modal confirmations and direct Resume must match the originally displayed timer start and session revision. An interrupted audio volume change commits its last actual value when the page hides, without duplicate writes from repeated hide or stale gesture-end callbacks.
+- Quiet status: only use effective activation data from Android's user-managed modes implementation; legacy condition-only results remain unverified. No changes to DND activation, stop, expiry, policy, recovery metadata, or permissions.
+- Schedule editor and dashboard: format wall-clock times directly so spring-forward gaps do not change civil-time labels.
+- Package: existing `com.shaanguard.studyfocus.hardened.lab`, version 0.4.3/code 9, same verified Lab RC signing certificate. No separate package needed. All resource assets and database schemas preserved.
+
+## Decisions and trade-offs
+
+| Decision | Alternative considered | Reason |
+|---|---|---|
+| Permission and interval evidence checked for active limit rules | Extend a stale grant or estimate through suspension | Fail open when OS evidence is uncertain; accept possible undercounting during query or pause. No polling. |
+| Stricter native rectangle/feed/overlap predicates | More permissive ID-only content matching | Reduce unwanted interventions and private label reads; unsupported real layouts may now fail open. |
+| Session identity + revision on modal actions | Apply generic Pause/End to whatever timer is active | A stale dialog must not stop another session; immediate recovery remains available for the current one. |
+| Coalesce volume during a gesture and flush once on hide or release | Commit continuously | Preserve the final intended value without periodic disk writes or autoplay. |
+| Unknown Quiet status on legacy condition API | Infer global or effective DND from stale raw condition | Respect user overrides and report uncertainty; leave explicit Stop available. |
+| Format LocalTime without attaching today's date | Resolve arbitrary civil time through today's zone | Correct labels on daylight-saving dates without changing schedule enforcement. |
+
+Coverage remains 7 implemented, 3 partial, 4 experimental, 1 open, and 3 deliberately excluded feature families. Prior runtime evidence belongs only to its exact APK. See tests/feature-acceptance-matrix.md and tests/RELIABILITY.md for verification and pending scope.
+
+---
+
+## Previous 0.4.2 release (historical)
 Starting input: the delivered 0.4.1 source archive, SHA-256 c8fd73c660ec1b9dcf6308911f041c07162f21d1ae78fc4b39c749e125968541. Prior selective-blocking fixes are retained. This is an independently designed Android app, not a claim of full Regain parity.
 
 ## What changed

@@ -62,6 +62,14 @@ internal class QuietControl(private val p: QuietPort) {
         const val DURATION = 25L * 60 * 1000
         // Session identity is only a random non-personal identifier, never notification data.
         fun tokenValid(token: String) = runCatching { UUID.fromString(token).toString() == token }.getOrDefault(false)
+        /** Some legacy Android Modes implementations report only condition state,
+         * ignoring a user override; don't assert activation on those builds. */
+        fun readActivation(enabled: Boolean, userManaged: Boolean, state: Int): Boolean? =
+            if (!enabled) false else if (!userManaged) null else when (state) {
+                Condition.STATE_TRUE -> true
+                Condition.STATE_FALSE -> false
+                else -> null
+            }
         fun expired(r: QuietRecord, boot: Int, elapsed: Long, wall: Long): Boolean =
             boot < 0 || boot != r.boot || elapsed < r.started || elapsed >= r.targetElapsed || wall >= r.targetWall
     }
@@ -196,11 +204,8 @@ internal class AndroidQuietPort(private val c: Context) : QuietPort {
             // The system returns only this app's own rules. Inspect activation for our
             // specific temporary rule only; treat unknown or inaccessible state as unknown.
             val state = if (t == null) null else if (!rule.isEnabled) false else runCatching {
-                when (n.getAutomaticZenRuleState(id)) {
-                    Condition.STATE_TRUE -> true
-                    Condition.STATE_FALSE -> false
-                    else -> null
-                }
+                QuietControl.readActivation(rule.isEnabled, n.areAutomaticZenRulesUserManaged(),
+                    n.getAutomaticZenRuleState(id))
             }.getOrNull()
             QuietRule(id,t,state)
         }

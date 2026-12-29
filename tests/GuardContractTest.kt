@@ -74,5 +74,36 @@ fun main() {
     test("large elapsed does not overflow or imply auto-confirm",reflection.timeLeft(Long.MAX_VALUE)==0L)
     reflection.cancel()
     test("cleanup makes timed callback unusable",reflection.timeLeft(Long.MAX_VALUE)==null)
+    // Sequences exercise the production cache across revoke/grant, pause,
+    // stale async results and midnight; the OS permission query is still an Android test.
+    val usage=GuardUsageState()
+    val day=java.time.LocalDate.of(2026,12,29)
+    val first=usage.request(day,true)!!
+    test("only one on-demand query per proven interval",usage.request(day,true)==null)
+    test("unresolved usage does not block",usage.estimate(10_000)==null)
+    test("first sample accepted",usage.accept(first,1_000,49_000))
+    test("active sample grows to threshold",e.limitLeft(1,usage.estimate(12_000))==0L)
+    test("late AppOps revoke invalidates cached usage",usage.request(day,false)==null && usage.estimate(12_000)==null)
+    test("old query cannot resurrect quota after revoke",!usage.accept(first,12_100,60_000))
+    val afterGrant=usage.request(day,true)!!
+    test("grant after revoke requires fresh sample",afterGrant!=first && usage.estimate(13_000)==null)
+    test("new permission sample accepted",usage.accept(afterGrant,13_000,60_000))
+    usage.invalidate()
+    test("global pause/window loss resets quota extrapolation",usage.estimate(312_000)==null)
+    test("queued prior proof fails after pause",!usage.accept(afterGrant,14_000,62_000))
+    val afterPause=usage.request(day,true)!!
+    test("resuming pause asks OS rather than counting unproved foreground",afterPause!=afterGrant && usage.estimate(312_000)==null)
+    test("unknown usage stays unknown",usage.accept(afterPause,312_000,null) && usage.estimate(313_000)==null)
+    val tomorrow=usage.request(day.plusDays(1),true)!!
+    test("midnight resets evidence and generation",tomorrow!=afterPause && !usage.accept(afterPause,314_000,120_000))
+    test("new day zero sample exact",usage.accept(tomorrow,320_000,0) && usage.estimate(320_000)==0L)
+    test("new day below quota",e.limitLeft(1,usage.estimate(321_000))==59_000L)
+    test("backwards elapsed clock cannot increase usage",usage.estimate(319_999)==null)
+    usage.invalidate()
+    val extreme=usage.request(day.plusDays(1),true)!!
+    test("negative usage invalid",usage.accept(extreme,1_000,-1) && usage.estimate(1_100)==null)
+    usage.invalidate()
+    val large=usage.request(day.plusDays(1),true)!!
+    test("duration arithmetic cannot overflow",usage.accept(large,1_000,Long.MAX_VALUE-1) && usage.estimate(5_000)==Long.MAX_VALUE)
     println("PASS $n guard decision contracts")
 }

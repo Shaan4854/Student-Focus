@@ -201,7 +201,7 @@ class MainActivity : Activity() {
         }
         c.addView(row);if(summary.isNotBlank()){ui.gap(c,3);c.addView(ui.text(summary,15,ui.muted))};ui.gap(c,11)
     }
-    private fun stamp(t:LocalTime)=java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date.from(t.atDate(LocalDate.now()).atZone(ZoneId.systemDefault()).toInstant()))
+    private fun stamp(t:LocalTime)=t.format(DateTimeFormatter.ofLocalizedTime(java.time.format.FormatStyle.SHORT))
     private fun stamp(minute:Int)=stamp(LocalTime.of(minute/60,minute%60))
     private fun humanDays(mask:Int):String=when(mask){127->"Every day";31->"Mon–Fri";96->"Sat–Sun";else->listOf("Mon","Tue","Wed","Thu","Fri","Sat","Sun").filterIndexed{i,_->mask and (1 shl i)!=0}.joinToString(", ")}
     private fun label(r:Rule)=r.label.ifBlank{r.packageName}
