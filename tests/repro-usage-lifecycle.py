@@ -49,8 +49,10 @@ object UsageReader {
     var granted=true
     var sample:Long?=49_000L
     var readDelay=0L
+    var reads=0
     fun hasAccess(c:Any)=granted
     fun usedTodayMs(c:Any,pkg:String):Long? {
+        reads++
         SystemClock.tick+=readDelay
         return if (granted) sample else null
     }
@@ -73,8 +75,9 @@ class Harness {
     fun listenGranular(enable:Boolean){}
     fun evaluate(){}
 """
+    use_args = ",dayStart,retryUnknown" if "retryUnknown" in use else ""
     tests = """
-    fun use(day:LocalDate,now:Long)=usage(observed,day,now)
+    fun use(day:LocalDate,now:Long,dayStart:Long=0L,retryUnknown:Boolean=false)=usage(observed,day,now""" + use_args + """)
     fun globalPause(probeEntry:Boolean=false) {
         val paused=10_000L
 """ + pause + """
@@ -91,6 +94,7 @@ fun main(){
    UsageReader.granted=true
    UsageReader.sample=49_000L
    UsageReader.readDelay=0L
+   UsageReader.reads=0
    SystemClock.tick=1_000L
    return Harness()
  }
@@ -114,6 +118,42 @@ fun main(){
  val e=fresh()
  e.use(day,1_000);e.worker.drain();e.main.drain()
  t("Midnight requires new sample",e.use(day.plusDays(1),12_000)==null)
+ val f=fresh()
+ UsageReader.sample=null
+ f.use(day,1_000);f.worker.drain();f.main.drain()
+ t("Unknown result remains unavailable",f.use(day,1_100)==null)
+ UsageReader.sample=60_000L;SystemClock.tick=1_200
+ f.use(day,1_200,retryUnknown=true)
+ t("Window burst before retry age does not trigger query",f.worker.work.isEmpty())
+ f.use(day,2_000)
+ t("Ordinary reevaluation/callback does not trigger retry",f.worker.work.isEmpty())
+ SystemClock.tick=2_100
+ f.use(day,2_100,retryUnknown=true)
+ f.use(day,2_101,retryUnknown=true)
+ t("Later relevant target event triggers exactly one pending retry",f.worker.work.size==1)
+ f.worker.drain();f.main.drain()
+ t("Permission-valid recovered sample reaches quota",f.use(day,2_100)==60_000L)
+ t("Recovered baseline not repeatedly reread",f.use(day,10_000,retryUnknown=true)==67_900L && UsageReader.reads==2 && f.worker.work.isEmpty())
+ val g=fresh();UsageReader.sample=null
+ g.use(day,1_000);g.worker.drain();g.main.drain()
+ SystemClock.tick=3_000
+ g.use(day,3_000,retryUnknown=true);g.worker.drain();g.main.drain()
+ repeat(30){g.use(day,4_000L+it*1000L,retryUnknown=true)}
+ t("Repeatedly unavailable never polls or creates third request",UsageReader.reads==2 && g.worker.work.isEmpty() && g.use(day,60_000)==null)
+ val h=fresh();UsageReader.sample=null
+ h.use(day,1_000);h.worker.drain();h.main.drain();SystemClock.tick=3_000
+ h.use(day,3_000,retryUnknown=true)
+ UsageReader.sample=60_000;h.worker.drain()
+ UsageReader.granted=false;h.use(day,3_001);h.main.drain()
+ t("Revocation while retry reply queued cannot resurrect evidence",h.use(day,10_000)==null)
+ UsageReader.granted=true;SystemClock.tick=12_000
+ h.use(day,12_000);h.worker.drain();h.main.drain()
+ t("Regaining grant starts fresh sample",h.use(day,12_000)==60_000L)
+ val i=fresh();i.use(day,1_000,100L);i.worker.drain();i.main.drain()
+ t("Same local date but changed midnight timezone invalidates sampled day",i.use(day,1_200,200L)==null && i.worker.work.size==1)
+ val j=fresh();j.use(day,1_000,100L);j.worker.drain()
+ j.use(day.plusDays(1),1_200,200L);j.main.drain()
+ t("Previous day queued reply rejected while new day query pending",j.use(day.plusDays(1),1_300,200L)==null && j.worker.work.size==1)
  println("Summary: ${n-fail}/$n, failures=$fail")
  check(fail==0){"$fail fixture failures"}
 }

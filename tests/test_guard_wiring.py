@@ -78,9 +78,13 @@ class GuardWiring(unittest.TestCase):
         self.assertNotIn('pause()',S[S.index('val ready = Runnable {'):S.index('reflectionUpdate = ready')])
     def test_usage_evidence_revalidated_in_real_guard(self):
         usage=S[S.index('private fun usage('):S.index('private fun dp(')]
-        self.assertIn('usageState.request(date, UsageReader.hasAccess(this))', usage)
+        self.assertIn('usageState.request(date, UsageReader.hasAccess(this), midnight, retryUnknown, now)', usage)
         self.assertIn('current === this && observed == pkg && usageState.accept(serial,at,v)', usage)
         self.assertIn('return usageState.estimate(now)', usage)
+        self.assertIn('retryUnknown = probeEntry || targetSignal || usageSignal',S)
+        self.assertIn('usageState.accept(serial,at,v)) evaluate()',usage) # worker cannot request another read
+        self.assertIn('usageSignal: Boolean = false',S)
+        self.assertIn('now.toLocalDate().atStartOfDay(now.zone).toInstant().toEpochMilli()',S)
         self.assertLess(usage.index('UsageReader.usedTodayMs(this,pkg)'), usage.index('val at = SystemClock.elapsedRealtime()'))
         paused=S[S.index('if (paused > 0) {'):S.index('val focusScoped = all.any')]
         self.assertIn('invalidateUsage()', paused)

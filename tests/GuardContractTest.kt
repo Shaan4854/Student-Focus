@@ -105,5 +105,19 @@ fun main() {
     usage.invalidate()
     val large=usage.request(day.plusDays(1),true)!!
     test("duration arithmetic cannot overflow",usage.accept(large,1_000,Long.MAX_VALUE-1) && usage.estimate(5_000)==Long.MAX_VALUE)
+    usage.invalidate()
+    val nullFirst=usage.request(day,true,100L)!!
+    test("Explicit unknown completes first request",usage.accept(nullFirst,1_000,null))
+    test("Duplicate reply cannot turn absence into a sample",!usage.accept(nullFirst,1_001,60_000))
+    test("Reevaluation without independent signal cannot retry",usage.request(day,true,100L,false,12_000)==null)
+    test("Rapid target event cannot spend retry early",usage.request(day,true,100L,true,1_499)==null)
+    val nullSecond=usage.request(day,true,100L,true,1_500)!!
+    test("Retry generation is distinct",nullSecond!=nullFirst)
+    test("First reply cannot overwrite pending retry",!usage.accept(nullFirst,1_501,Long.MAX_VALUE))
+    test("Duplicate pending signals do not queue again",usage.request(day,true,100L,true,8_000)==null)
+    test("Retry can establish a legitimate zero",usage.accept(nullSecond,8_000,0L) && usage.estimate(8_100)==100L)
+    test("Late duplicate cannot overwrite good zero",!usage.accept(nullSecond,8_101,Long.MAX_VALUE))
+    test("Known zero not retried by later target signal",usage.request(day,true,100L,true,10_000)==null)
+    test("Current-day midnight epoch changes despite same day",usage.request(day,true,200L,false,12_000)!=null && usage.estimate(12_000)==null)
     println("PASS $n guard decision contracts")
 }

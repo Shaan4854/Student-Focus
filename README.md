@@ -1,5 +1,8 @@
 # Student Focus — simplified Today (unreleased source candidate)
 
+> **Round 02 — source-only candidate.** This branch includes a proposed ledger v3 migration and is not the signed Calm Preview `.2` delivered earlier. APK version metadata is intentionally unchanged for internal unsigned compile comparisons. Do not use this branch to publish or install an update until a new approved release version and physical upgrade/retention validation. Continue using the signed `.2` branch/binary, or retain older Lab separately. No destructive downgrade or uninstall workaround.
+
+
 **Not an installable update.** This working copy changes Today, Focus setup, Plan, and Insights relative to the verified 0.4.5 Lab RC. The version, signing policy, and original release files are unchanged. The release instructions and runtime evidence below describe the earlier signed release, not testing on a physical phone of these new screens. See the [candidate decisions, feature map, and verification boundaries](tests/calm-dashboard/CANDIDATE.md).
 
 ## Baseline: Android test release 0.4.5 · Study Experience Lab RC

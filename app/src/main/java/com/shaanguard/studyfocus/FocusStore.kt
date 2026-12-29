@@ -193,8 +193,14 @@ object UsageReader {
             while (events.hasNextEvent() && events.getNextEvent(event)) {
                 val kind = event.eventType
                 if (kind == 1 || kind == 2 || kind == 23) {
-                    if (event.timeStamp >= start && !event.packageName.isNullOrEmpty()) usable = true
+                    // Unrelated activity records prove the OS answer is reachable, not that
+                    // this package had zero use. A delayed/missing target record remains unknown.
                     if (target != null && event.packageName != target) continue
+                    // For enforcement, a lone PAUSED/STOPPED record with no observed
+                    // start cannot establish zero duration. Positive reconstructed
+                    // intervals are accepted below as estimates.
+                    if ((target == null || kind == 1) && event.timeStamp >= start &&
+                        event.timeStamp < end && !event.packageName.isNullOrEmpty()) usable = true
                 }
                 evidence.step(event.timeStamp, kind, event.packageName, event.className)
             }

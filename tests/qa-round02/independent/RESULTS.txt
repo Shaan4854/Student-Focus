@@ -1,0 +1,340 @@
+=== api-30-flows.log ===
+QA-FLOW PASS restored current draft visible
+QA-FLOW PASS secondary features absent on Today
+QA-FLOW PASS Repeat last exposes different saved plan
+QA-FLOW PASS Repeat last action
+QA-FLOW PASS exact alternate plan starts
+QA-FLOW PASS pause commits
+QA-FLOW PASS paused Today has no competing start
+QA-FLOW PASS resume after Activity recreation preserves same ID
+QA-FLOW PASS running Today offers Open only
+QA-FLOW PASS Open does not start another session
+QA-FLOW PASS saved exactly one history row
+QA-FLOW PASS Plan owns seeded exam and block
+QA-FLOW PASS Hide preference persists; Plan suggestion disappears
+QA-FLOW PASS Settings reflects Hide
+QA-FLOW PASS Settings can re-enable
+QA-FLOW PASS Use suggestion edits draft only and returns Today
+QA-FLOW PASS voluntary ungranted protection never prevents starting
+QA-FLOW PASS no unsupported claim when ungranted: Protection · Not set up
+QA-FLOW PASS diagnostic probe still reachable
+QA-FLOW PASS one-tap starts precise 40 minute promoted draft
+QA-FLOW PASS Insights retains totals/history/badges
+QA-FLOW PASS archive visible in actual History dialog
+CHECKS 1 FAILURES 0
+
+=== api-30-futureSchemaIsNotIdle.log ===
+QA-NEGATIVE future schema: disabled Start; no false idle; recoverable timer screen; unknown schema and record preserved.
+CHECKS 1 FAILURES 0
+
+=== api-30-savedRuleAndNoGrant.log ===
+QA-NEGATIVE voluntary opt-in without Android service: Protection · Permission unverified; Start unaffected; Settings diagnostics reachable.
+CHECKS 1 FAILURES 0
+
+=== api-30-compact-corrected.log ===
+INSIGHTS PASS union of today's slots plus midnight spill = 80 min; logged 25 min only today's finish date
+INSIGHTS PASS understandable date, actual intent count, overlap and no attendance inference
+INSIGHTS PASS absent upcoming exam yields no invented suggestion
+INSIGHTS PASS history and subject totals present
+INSIGHTS PASS row activates actual Plan page
+INSIGHTS PASS weekly plan editing remains reachable
+INSIGHTS PASS navigation does not edit or acknowledge any plan, start timer, or mutate history
+CHECKS 1 FAILURES 0
+
+=== api-30-empty.log ===
+INSIGHTS PASS empty plan vs empty journal truthful zeros
+INSIGHTS PASS no upcoming exam invented for empty ledger
+INSIGHTS PASS empty session count explicitly zero
+INSIGHTS PASS viewing Insights does not start studying
+CHECKS 1 FAILURES 0
+
+=== api-35-flows.log ===
+QA-FLOW PASS restored current draft visible
+QA-FLOW PASS secondary features absent on Today
+QA-FLOW PASS Repeat last exposes different saved plan
+QA-FLOW PASS Repeat last action
+QA-FLOW PASS exact alternate plan starts
+QA-FLOW PASS pause commits
+QA-FLOW PASS paused Today has no competing start
+QA-FLOW PASS resume after Activity recreation preserves same ID
+QA-FLOW PASS running Today offers Open only
+QA-FLOW PASS Open does not start another session
+QA-FLOW PASS saved exactly one history row
+QA-FLOW PASS Plan owns seeded exam and block
+QA-FLOW PASS Hide preference persists; Plan suggestion disappears
+QA-FLOW PASS Settings reflects Hide
+QA-FLOW PASS Settings can re-enable
+QA-FLOW PASS Use suggestion edits draft only and returns Today
+QA-FLOW PASS voluntary ungranted protection never prevents starting
+QA-FLOW PASS no unsupported claim when ungranted: Protection · Not set up
+QA-FLOW PASS diagnostic probe still reachable
+QA-FLOW PASS one-tap starts precise 40 minute promoted draft
+QA-FLOW PASS Insights retains totals/history/badges
+QA-FLOW PASS archive visible in actual History dialog
+CHECKS 1 FAILURES 0
+
+=== api-35-futureSchemaIsNotIdle.log ===
+QA-NEGATIVE future schema: disabled Start; no false idle; recoverable timer screen; unknown schema and record preserved.
+CHECKS 1 FAILURES 0
+
+=== api-35-savedRuleAndNoGrant.log ===
+QA-NEGATIVE voluntary opt-in without Android service: Protection · Permission unverified; Start unaffected; Settings diagnostics reachable.
+CHECKS 1 FAILURES 0
+
+=== api-35-compact-corrected.log ===
+INSIGHTS PASS union of today's slots plus midnight spill = 80 min; logged 25 min only today's finish date
+INSIGHTS PASS understandable date, actual intent count, overlap and no attendance inference
+INSIGHTS PASS absent upcoming exam yields no invented suggestion
+INSIGHTS PASS history and subject totals present
+INSIGHTS PASS row activates actual Plan page
+INSIGHTS PASS weekly plan editing remains reachable
+INSIGHTS PASS navigation does not edit or acknowledge any plan, start timer, or mutate history
+CHECKS 1 FAILURES 0
+
+=== api-35-empty.log ===
+INSIGHTS PASS empty plan vs empty journal truthful zeros
+INSIGHTS PASS no upcoming exam invented for empty ledger
+INSIGHTS PASS empty session count explicitly zero
+INSIGHTS PASS viewing Insights does not start studying
+CHECKS 1 FAILURES 0
+
+=== ledger-native.log ===
+.LEDGER PASS api=30 future version refusing unsupported downgrade
+LEDGER PASS api=30 legacy user_version retained
+LEDGER PASS api=30 old plan schema unchanged
+LEDGER PASS api=30 legacy rows and live still intact
+LEDGER PASS api=30 legacy weekly rows intact
+LEDGER RESULT 5/5 api=30
+.LEDGER PASS api=30 upgrade with old retained records
+LEDGER PASS api=30 old history without trustworthy retention anchor must not be pruned by upgrade
+LEDGER PASS api=30 stable current uptime alone cannot erase legacy old history
+LEDGER RESULT 3/3 api=30
+.LEDGER PASS api=30 injected schema collision rejects upgrade
+LEDGER PASS api=30 legacy user_version retained
+LEDGER PASS api=30 old plan schema unchanged
+LEDGER PASS api=30 legacy rows and live still intact
+LEDGER PASS api=30 legacy weekly rows intact
+LEDGER PASS api=30 injected collision remains; transaction did not delete arbitrary table
+LEDGER PASS api=30 failed second-table migration rolled back the first rename/copy/drop
+LEDGER PASS api=30 all exam IDs/row count preserved
+LEDGER PASS api=30 all 50 exam subjects/dates/goals preserved
+LEDGER PASS api=30 all 50 weekly IDs, Unicode, local times and durations preserved
+LEDGER PASS api=30 user_version migrates atomically to 3
+LEDGER PASS api=30 both planner identity columns upgraded
+LEDGER PASS api=30 journal indices preserved
+LEDGER PASS api=30 no leftover backup tables
+LEDGER PASS api=30 SQLite integrity check
+LEDGER PASS api=30 weekly boundary constraints remain enforced
+LEDGER PASS api=30 live stored time anchors byte-equivalent logically
+LEDGER PASS api=30 same-boot active timer preserves known elapsed
+LEDGER PASS api=30 archived journal rows preserved exactly
+LEDGER PASS api=30 complete existing export; live deliberately excluded
+LEDGER PASS api=30 migration seeds plan allocator above existing max and rejects stale row
+LEDGER PASS api=30 migration seeds weekly allocator above existing max
+LEDGER PASS api=30 reopen after upgrade preserves live and history
+LEDGER RESULT 23/23 api=30
+.LEDGER PASS api=30 all exam IDs/row count preserved
+LEDGER PASS api=30 all 50 exam subjects/dates/goals preserved
+LEDGER PASS api=30 v1 upgrade gains empty weekly table, no fabricated plans
+LEDGER PASS api=30 user_version migrates atomically to 3
+LEDGER PASS api=30 both planner identity columns upgraded
+LEDGER PASS api=30 journal indices preserved
+LEDGER PASS api=30 no leftover backup tables
+LEDGER PASS api=30 SQLite integrity check
+LEDGER PASS api=30 weekly boundary constraints remain enforced
+LEDGER PASS api=30 live stored time anchors byte-equivalent logically
+LEDGER PASS api=30 same-boot active timer preserves known elapsed
+LEDGER PASS api=30 archived journal rows preserved exactly
+LEDGER PASS api=30 complete existing export; live deliberately excluded
+LEDGER PASS api=30 migration seeds plan allocator above existing max and rejects stale row
+LEDGER PASS api=30 reopen after upgrade preserves live and history
+LEDGER RESULT 15/15 api=30
+.LEDGER PASS api=30 all exam IDs/row count preserved
+LEDGER PASS api=30 all 50 exam subjects/dates/goals preserved
+LEDGER PASS api=30 all 50 weekly IDs, Unicode, local times and durations preserved
+LEDGER PASS api=30 user_version migrates atomically to 3
+LEDGER PASS api=30 both planner identity columns upgraded
+LEDGER PASS api=30 journal indices preserved
+LEDGER PASS api=30 no leftover backup tables
+LEDGER PASS api=30 SQLite integrity check
+LEDGER PASS api=30 weekly boundary constraints remain enforced
+LEDGER PASS api=30 live stored time anchors byte-equivalent logically
+LEDGER PASS api=30 same-boot active timer preserves known elapsed
+LEDGER PASS api=30 archived journal rows preserved exactly
+LEDGER PASS api=30 complete existing export; live deliberately excluded
+LEDGER PASS api=30 migration seeds plan allocator above existing max and rejects stale row
+LEDGER PASS api=30 migration seeds weekly allocator above existing max
+LEDGER PASS api=30 reopen after upgrade preserves live and history
+LEDGER RESULT 16/16 api=30
+.LEDGER PASS api=30 edit must reject changed current row
+LEDGER PASS api=30 highest deleted exam row identity cannot be recycled
+LEDGER PASS api=30 delete/readd same values rejects stale edit
+LEDGER PASS api=30 another exam retained
+LEDGER PASS api=30 changed weekly row rejected
+LEDGER PASS api=30 highest deleted weekly row identity cannot be recycled
+LEDGER PASS api=30 delete/readd same slot rejects stale edit
+LEDGER PASS api=30 overnight weekly slot retained
+LEDGER PASS api=30 timer start with Unicode/literal SQL text
+LEDGER PASS api=30 pause durable
+LEDGER PASS api=30 resume durable
+LEDGER PASS api=30 end after resuming into second work round
+LEDGER PASS api=30 receipt precise work (subtract entire one-minute break)
+LEDGER PASS api=30 UTF-8/literal predicate roundtrip
+LEDGER PASS api=30 running session for export exclusion
+LEDGER PASS api=30 documented partial export schema
+LEDGER PASS api=30 finished-only, lossless Unicode/ms export
+LEDGER PASS api=30 export includes saved plans and timetable
+LEDGER PASS api=30 export excludes current session, rules, diagnostic, private preferences and internal timer ID
+LEDGER PASS api=30 history deletion preserves current timer and plans
+LEDGER PASS api=30 history deletion does not clear separate protection data
+LEDGER PASS api=30 stale prior session receipt can't end replacement live
+LEDGER PASS api=30 explicit all-ledger erase removes live, history, exams, weekly
+LEDGER PASS api=30 after explicit data erase only two planner allocator counters remain
+LEDGER PASS api=30 no study record or subject in allocator rows
+LEDGER PASS api=30 new post-reset plan cannot reuse identity
+LEDGER PASS api=30 new post-reset slot cannot reuse identity
+LEDGER RESULT 27/27 api=30
+.LEDGER PASS api=35 future version refusing unsupported downgrade
+LEDGER PASS api=35 legacy user_version retained
+LEDGER PASS api=35 old plan schema unchanged
+LEDGER PASS api=35 legacy rows and live still intact
+LEDGER PASS api=35 legacy weekly rows intact
+LEDGER RESULT 5/5 api=35
+.LEDGER PASS api=35 upgrade with old retained records
+LEDGER PASS api=35 old history without trustworthy retention anchor must not be pruned by upgrade
+LEDGER PASS api=35 stable current uptime alone cannot erase legacy old history
+LEDGER RESULT 3/3 api=35
+.LEDGER PASS api=35 injected schema collision rejects upgrade
+LEDGER PASS api=35 legacy user_version retained
+LEDGER PASS api=35 old plan schema unchanged
+LEDGER PASS api=35 legacy rows and live still intact
+LEDGER PASS api=35 legacy weekly rows intact
+LEDGER PASS api=35 injected collision remains; transaction did not delete arbitrary table
+LEDGER PASS api=35 failed second-table migration rolled back the first rename/copy/drop
+LEDGER PASS api=35 all exam IDs/row count preserved
+LEDGER PASS api=35 all 50 exam subjects/dates/goals preserved
+LEDGER PASS api=35 all 50 weekly IDs, Unicode, local times and durations preserved
+LEDGER PASS api=35 user_version migrates atomically to 3
+LEDGER PASS api=35 both planner identity columns upgraded
+LEDGER PASS api=35 journal indices preserved
+LEDGER PASS api=35 no leftover backup tables
+LEDGER PASS api=35 SQLite integrity check
+LEDGER PASS api=35 weekly boundary constraints remain enforced
+LEDGER PASS api=35 live stored time anchors byte-equivalent logically
+LEDGER PASS api=35 same-boot active timer preserves known elapsed
+LEDGER PASS api=35 archived journal rows preserved exactly
+LEDGER PASS api=35 complete existing export; live deliberately excluded
+LEDGER PASS api=35 migration seeds plan allocator above existing max and rejects stale row
+LEDGER PASS api=35 migration seeds weekly allocator above existing max
+LEDGER PASS api=35 reopen after upgrade preserves live and history
+LEDGER RESULT 23/23 api=35
+.LEDGER PASS api=35 all exam IDs/row count preserved
+LEDGER PASS api=35 all 50 exam subjects/dates/goals preserved
+LEDGER PASS api=35 v1 upgrade gains empty weekly table, no fabricated plans
+LEDGER PASS api=35 user_version migrates atomically to 3
+LEDGER PASS api=35 both planner identity columns upgraded
+LEDGER PASS api=35 journal indices preserved
+LEDGER PASS api=35 no leftover backup tables
+LEDGER PASS api=35 SQLite integrity check
+LEDGER PASS api=35 weekly boundary constraints remain enforced
+LEDGER PASS api=35 live stored time anchors byte-equivalent logically
+LEDGER PASS api=35 same-boot active timer preserves known elapsed
+LEDGER PASS api=35 archived journal rows preserved exactly
+LEDGER PASS api=35 complete existing export; live deliberately excluded
+LEDGER PASS api=35 migration seeds plan allocator above existing max and rejects stale row
+LEDGER PASS api=35 reopen after upgrade preserves live and history
+LEDGER RESULT 15/15 api=35
+.LEDGER PASS api=35 all exam IDs/row count preserved
+LEDGER PASS api=35 all 50 exam subjects/dates/goals preserved
+LEDGER PASS api=35 all 50 weekly IDs, Unicode, local times and durations preserved
+LEDGER PASS api=35 user_version migrates atomically to 3
+LEDGER PASS api=35 both planner identity columns upgraded
+LEDGER PASS api=35 journal indices preserved
+LEDGER PASS api=35 no leftover backup tables
+LEDGER PASS api=35 SQLite integrity check
+LEDGER PASS api=35 weekly boundary constraints remain enforced
+LEDGER PASS api=35 live stored time anchors byte-equivalent logically
+LEDGER PASS api=35 same-boot active timer preserves known elapsed
+LEDGER PASS api=35 archived journal rows preserved exactly
+LEDGER PASS api=35 complete existing export; live deliberately excluded
+LEDGER PASS api=35 migration seeds plan allocator above existing max and rejects stale row
+LEDGER PASS api=35 migration seeds weekly allocator above existing max
+LEDGER PASS api=35 reopen after upgrade preserves live and history
+LEDGER RESULT 16/16 api=35
+.LEDGER PASS api=35 edit must reject changed current row
+LEDGER PASS api=35 highest deleted exam row identity cannot be recycled
+LEDGER PASS api=35 delete/readd same values rejects stale edit
+LEDGER PASS api=35 another exam retained
+LEDGER PASS api=35 changed weekly row rejected
+LEDGER PASS api=35 highest deleted weekly row identity cannot be recycled
+LEDGER PASS api=35 delete/readd same slot rejects stale edit
+LEDGER PASS api=35 overnight weekly slot retained
+LEDGER PASS api=35 timer start with Unicode/literal SQL text
+LEDGER PASS api=35 pause durable
+LEDGER PASS api=35 resume durable
+LEDGER PASS api=35 end after resuming into second work round
+LEDGER PASS api=35 receipt precise work (subtract entire one-minute break)
+LEDGER PASS api=35 UTF-8/literal predicate roundtrip
+LEDGER PASS api=35 running session for export exclusion
+LEDGER PASS api=35 documented partial export schema
+LEDGER PASS api=35 finished-only, lossless Unicode/ms export
+LEDGER PASS api=35 export includes saved plans and timetable
+LEDGER PASS api=35 export excludes current session, rules, diagnostic, private preferences and internal timer ID
+LEDGER PASS api=35 history deletion preserves current timer and plans
+LEDGER PASS api=35 history deletion does not clear separate protection data
+LEDGER PASS api=35 stale prior session receipt can't end replacement live
+LEDGER PASS api=35 explicit all-ledger erase removes live, history, exams, weekly
+LEDGER PASS api=35 after explicit data erase only two planner allocator counters remain
+LEDGER PASS api=35 no study record or subject in allocator rows
+LEDGER PASS api=35 new post-reset plan cannot reuse identity
+LEDGER PASS api=35 new post-reset slot cannot reuse identity
+LEDGER RESULT 27/27 api=35
+OK (12 tests)
+
+=== framework-usage.log ===
+.FRAMEWORK-USAGE API30 PASS fixture is at least one minute after local midnight
+FRAMEWORK-USAGE API30 PASS no simulated permission yields unknown
+FRAMEWORK-USAGE API30 PASS locked user yields unknown
+FRAMEWORK-USAGE API30 PASS occupied other app does not imply selected usage zero
+FRAMEWORK-USAGE API30 PASS unpaired selected PAUSE cannot prove zero
+FRAMEWORK-USAGE API30 PASS known selected interval 15000ms excludes unrelated use
+FRAMEWORK-USAGE API30 PASS revoking simulated access does not reuse history
+.FRAMEWORK-USAGE API30 PASS new eligible interval requests one sample
+FRAMEWORK-USAGE API30 PASS an in-flight sample does not create concurrent retries
+FRAMEWORK-USAGE API30 PASS first unknown accepted as unknown
+FRAMEWORK-USAGE API30 PASS unknown never fabricates elapsed usage
+FRAMEWORK-USAGE API30 PASS timer/callback cannot consume retry
+FRAMEWORK-USAGE API30 PASS rapid eligible transition cannot consume retry
+FRAMEWORK-USAGE API30 PASS new generation on qualified later event once
+FRAMEWORK-USAGE API30 PASS stale reply cannot replace current sample
+FRAMEWORK-USAGE API30 PASS known sample projects only foreground tick
+FRAMEWORK-USAGE API30 PASS known result produces no repeated query
+FRAMEWORK-USAGE API30 PASS same civil day with changed midnight invalidates estimate
+FRAMEWORK-USAGE API30 PASS revocation rejects in-flight callback
+FRAMEWORK-USAGE API30 PASS new day fresh sample
+FRAMEWORK-USAGE API30 PASS estimate saturates without overflow
+.FRAMEWORK-USAGE API35 PASS fixture is at least one minute after local midnight
+FRAMEWORK-USAGE API35 PASS no simulated permission yields unknown
+FRAMEWORK-USAGE API35 PASS locked user yields unknown
+FRAMEWORK-USAGE API35 PASS occupied other app does not imply selected usage zero
+FRAMEWORK-USAGE API35 PASS unpaired selected PAUSE cannot prove zero
+FRAMEWORK-USAGE API35 PASS known selected interval 15000ms excludes unrelated use
+FRAMEWORK-USAGE API35 PASS revoking simulated access does not reuse history
+.FRAMEWORK-USAGE API35 PASS new eligible interval requests one sample
+FRAMEWORK-USAGE API35 PASS an in-flight sample does not create concurrent retries
+FRAMEWORK-USAGE API35 PASS first unknown accepted as unknown
+FRAMEWORK-USAGE API35 PASS unknown never fabricates elapsed usage
+FRAMEWORK-USAGE API35 PASS timer/callback cannot consume retry
+FRAMEWORK-USAGE API35 PASS rapid eligible transition cannot consume retry
+FRAMEWORK-USAGE API35 PASS new generation on qualified later event once
+FRAMEWORK-USAGE API35 PASS stale reply cannot replace current sample
+FRAMEWORK-USAGE API35 PASS known sample projects only foreground tick
+FRAMEWORK-USAGE API35 PASS known result produces no repeated query
+FRAMEWORK-USAGE API35 PASS same civil day with changed midnight invalidates estimate
+FRAMEWORK-USAGE API35 PASS revocation rejects in-flight callback
+FRAMEWORK-USAGE API35 PASS new day fresh sample
+FRAMEWORK-USAGE API35 PASS estimate saturates without overflow
+OK (4 tests)
+
+=== framework-browser-regression.log ===
+OK (4 tests)

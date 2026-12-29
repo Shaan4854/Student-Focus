@@ -57,7 +57,7 @@ class DashboardContract(unittest.TestCase):
     def test_real_metrics_no_pseudo_recommendations(self):
         for method in ("SessionStore.lastWeek","SessionStore.resultCounts","SessionStore.timetable","SessionStore.plans","SessionStore.retentionDeferred"):
             self.assertIn(method,INSIGHTS)
-        self.assertIn("Saved sessions are not linked to individual slots",INSIGHTS)
+        self.assertIn("Logged by finish date, not by slot.",INSIGHTS)
         self.assertIn("not a measure of study success",INSIGHTS)
         self.assertIn('Select a day',INSIGHTS)
         self.assertIn("SessionStore.filteredEntries",FOCUS)

@@ -1306,8 +1306,18 @@ object FocusPages {
             else->"$completed / $sessionCount timers completed naturally · ${(100L*completed/sessionCount).toInt()}%"
         }
         u.lineItem(body,completionLabel,"Last 7 days, saved timer records only. Manual stops, interruptions and stopwatch caps are different outcomes; not a measure of study success.")
-        val templates=runCatching{SessionStore.timetable(a).size}.getOrNull()
-        if(templates!=null)u.lineItem(body,"$templates planned weekly slots","Your repeating weekly plan, not a completed-slot count. Saved sessions are not linked to individual slots.",{a.navigate("plan")})
+        val planToday=runCatching{
+            PlannedStudyMinutes.forDay(SessionStore.timetable(a).map{PlannedStudyMinutes.Slot(it.weekday,it.atMinute,it.length)},now.dayOfWeek.value)
+        }.getOrNull()
+        if(planToday!=null){
+            // Only current template intentions, not attendance. A date-anchored
+            // summary does not present yesterday as today if the screen stays open.
+            val planned=planToday.minutes * 60_000L
+            val detail="${dateLabel(now)} · ${planToday.weeklySlots} slots/week\n"+
+                (if(planToday.overlapMinutes>0)"Plan: clock min, overlaps once. " else "Plan: clock min. ")+
+                "Logged by finish date, not by slot."
+            u.lineItem(body,"Plan ${amount(planned)} · Logged ${amount(daily.getValue(now))}",detail,{a.navigate("plan")})
+        } else u.lineItem(body,"Plan comparison unavailable","Review your weekly plan. No planned minutes were inferred.",{a.navigate("plan")})
         val exam=runCatching{explicitUpcomingExam(now,SessionStore.plans(a).map{ExplicitExamBlock(it.subject,it.day,it.goalMinutes)})}.getOrNull()
         if(exam!=null)u.lineItem(body,"Next exam · ${exam.subject}","${dateLabel(exam.day)} · Your planned block: ${exam.minutes} min. No readiness estimate.",{a.navigate("plan")})
         u.section(body,"Study by subject")

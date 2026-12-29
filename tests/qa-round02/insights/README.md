@@ -1,0 +1,5 @@
+# Compact planned/logged Insights row
+
+The isolated compact source was compiled and tested with Robolectric 4.15.1 Android native graphics. The 48 layout/action checks combined both simulated SDK 30 and 35, six themes, two modes and 1×/2× font at 320×533 dp. Synthetic timetable union = 85 minutes; saved timer = 1 minute. Text and 48dp target checks and Plan navigation passed. This is not a physical device or an installed release. The exact integrated source is separately reviewed by the Round 02 release verifier.
+
+Use the pinned Robolectric/SDK resources and compiled classes environment described in `../../qa-calm-loop/independent/README.md`. Compile both `CalmQA.java` and `PlanInsightNativeQA.java` with JUnit4, Android SDK jar, Kotlin stdlib and compiled app jar; prepare matching `com/android/tools/test_config.properties`. Run JUnitCore `PlanInsightNativeQA` in a disposable working directory with an `evidence/` directory for synthetic native-view bitmap outputs. The inherited base test is overridden in the subclass; the 48 scenarios assert the new row only. No device permissions or signing key required.

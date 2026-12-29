@@ -174,20 +174,39 @@ data class WeeklyBlock(val id:Long,val subject:String,val weekday:Int,val atMinu
 object SessionStore {
     private data class Live(val id:String,val mode:String,val subject:String,val work:Long,val brk:Long,
         val rounds:Int,val start:Long,val saved:Long,val anchor:Long,val boot:String,val paused:Boolean)
-    private class Ledger(c:Context):SQLiteOpenHelper(c,"study_ledger_v1.db",null,2) {
+    private class Ledger(c:Context):SQLiteOpenHelper(c,"study_ledger_v1.db",null,3) {
         override fun onCreate(db:SQLiteDatabase) {
             db.execSQL("CREATE TABLE live(slot INTEGER PRIMARY KEY CHECK(slot=1),id TEXT,mode TEXT,subject TEXT,work INTEGER,brk INTEGER,rounds INTEGER,start INTEGER,saved INTEGER,anchor INTEGER,boot TEXT,paused INTEGER)")
             db.execSQL("CREATE TABLE journal(id TEXT PRIMARY KEY,start INTEGER,ended INTEGER,day TEXT,subject TEXT,mode TEXT,study INTEGER,result TEXT)")
             db.execSQL("CREATE INDEX journal_days ON journal(day)")
             db.execSQL("CREATE INDEX journal_ends ON journal(ended)")
-            db.execSQL("CREATE TABLE plans(id INTEGER PRIMARY KEY,subject TEXT NOT NULL,day TEXT NOT NULL,goal INTEGER NOT NULL)")
+            addPlans(db)
             addTimetable(db)
         }
-        private fun addTimetable(db:SQLiteDatabase) {
-            db.execSQL("CREATE TABLE weekly(id INTEGER PRIMARY KEY,subject TEXT NOT NULL,weekday INTEGER NOT NULL CHECK(weekday BETWEEN 1 AND 7),at_min INTEGER NOT NULL CHECK(at_min BETWEEN 0 AND 1439),length INTEGER NOT NULL CHECK(length BETWEEN 1 AND 180))")
+        // Never recycle deleted planner row IDs: a stale edit/action checks the identity
+        // and its old contents. AUTOINCREMENT makes delete/recreate a new record even
+        // when the user retypes the same values. No study record is stored in the sequence.
+        private fun addPlans(db:SQLiteDatabase) {
+            db.execSQL("CREATE TABLE plans(id INTEGER PRIMARY KEY AUTOINCREMENT,subject TEXT NOT NULL,day TEXT NOT NULL,goal INTEGER NOT NULL)")
         }
-        override fun onUpgrade(db:SQLiteDatabase,oldVersion:Int,newVersion:Int) {
-            if(oldVersion==1 && newVersion==2) addTimetable(db) else error("Unknown focus ledger migration: $oldVersion to $newVersion")
+        private fun addTimetable(db:SQLiteDatabase) {
+            db.execSQL("CREATE TABLE weekly(id INTEGER PRIMARY KEY AUTOINCREMENT,subject TEXT NOT NULL,weekday INTEGER NOT NULL CHECK(weekday BETWEEN 1 AND 7),at_min INTEGER NOT NULL CHECK(at_min BETWEEN 0 AND 1439),length INTEGER NOT NULL CHECK(length BETWEEN 1 AND 180))")
+        }
+        override fun onUpgrade(db: SQLiteDatabase,oldVersion:Int,newVersion:Int) {
+            if(newVersion!=3 || oldVersion !in 1..2)error("Unknown focus ledger migration: $oldVersion to $newVersion")
+            // SQLiteOpenHelper wraps onUpgrade and user_version in one transaction.
+            // Keep existing explicit IDs, move every planner row, leave live/journal
+            // tables untouched. If any step fails, SQLite rolls back the upgrade.
+            db.execSQL("ALTER TABLE plans RENAME TO plans_identity_legacy")
+            addPlans(db)
+            db.execSQL("INSERT INTO plans(id,subject,day,goal) SELECT id,subject,day,goal FROM plans_identity_legacy")
+            db.execSQL("DROP TABLE plans_identity_legacy")
+            if(oldVersion==2) {
+                db.execSQL("ALTER TABLE weekly RENAME TO weekly_identity_legacy")
+                addTimetable(db)
+                db.execSQL("INSERT INTO weekly(id,subject,weekday,at_min,length) SELECT id,subject,weekday,at_min,length FROM weekly_identity_legacy")
+                db.execSQL("DROP TABLE weekly_identity_legacy")
+            } else addTimetable(db)
         }
     }
     private var ledger:Ledger?=null

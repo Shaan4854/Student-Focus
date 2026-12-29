@@ -32,6 +32,7 @@ class Event(val eventType:Int,val packageName:CharSequence?,val windowChanges:In
       const val WINDOWS_CHANGE_REMOVED=2
       const val WINDOWS_CHANGE_ACTIVE=32
       const val WINDOWS_CHANGE_FOCUSED=64
+      const val WINDOWS_CHANGE_TITLE=4
       const val WINDOWS_CHANGE_BOUNDS=8
       const val WINDOWS_CHANGE_PIP=1024
     }
@@ -68,6 +69,7 @@ class Harness:Base() {
     var interactiveNow=true
     var excluded=emptySet<String>()
     var evaluates=0
+    var validUsageSignal=false
     var rootReads=0
     var clears=0
     var granularListening=false
@@ -82,13 +84,14 @@ class Harness:Base() {
     fun forget(){ observed=null;shown=null;clears++ }
     // Production evaluate() is NOT executed here. Model only whether its existing
     // proof/eligibility gates succeed, and never trust the event's package.
-    fun evaluate(allowRecovery:Boolean=true, probeEntry:Boolean=false){
+    fun evaluate(allowRecovery:Boolean=true, probeEntry:Boolean=false, usageSignal:Boolean=false){
        evaluates++
        val target=observed
+       validUsageSignal=false
        if(!allowed()||!interactive()||target==null||!eligible(target)||
           focused!=target||appCount!=1||pip||keyboard||systemSurface||foreignOverlay||
           !boundsValid||!rootProofAvailable) forget()
-       else shown=target
+       else {shown=target;validUsageSignal=probeEntry||usageSignal}
     }
     fun state(pkg:String?)=onAccessibilityEvent(Event(Event.TYPE_WINDOW_STATE_CHANGED,pkg))
     fun window(pkg:String?)=onAccessibilityEvent(Event(Event.TYPE_WINDOWS_CHANGED,pkg,0))
@@ -178,6 +181,18 @@ fun main(){
     t("Selection and content signals share one bounded queue slot",h.main.delayed==1)
     h=live();h.onAccessibilityEvent(Event(Event.TYPE_VIEW_SELECTED,TARGET))
     t("Whole-app rule does not subscribe to selection changes",h.main.delayed==0)
+    h=live();h.state(TARGET)
+    t("Target window entry has the relevant quota signal",h.validUsageSignal)
+    h=live();h.state(SETTINGS)
+    t("Foreign state event does not request quota retry despite retained proof",!h.validUsageSignal && h.shown==TARGET)
+    h=live();h.state(h.packageName)
+    t("Own overlay state event does not cause quota retry",!h.validUsageSignal)
+    h=live();h.onAccessibilityEvent(Event(Event.TYPE_WINDOWS_CHANGED,null,Event.WINDOWS_CHANGE_FOCUSED))
+    t("Focused-window change permits the event-driven quota retry",h.validUsageSignal&&h.shown==TARGET)
+    h=live();h.onAccessibilityEvent(Event(Event.TYPE_WINDOWS_CHANGED,null,Event.WINDOWS_CHANGE_TITLE))
+    t("Title-only window churn does not spend quota retry",!h.validUsageSignal&&h.shown==TARGET)
+    h=live();h.current(SETTINGS);h.onAccessibilityEvent(Event(Event.TYPE_WINDOWS_CHANGED,TARGET,Event.WINDOWS_CHANGE_FOCUSED))
+    t("No valid proof means no quota retry from a misleading target event",!h.validUsageSignal&&h.shown==null)
     println("SUMMARY: ${n-fail}/$n host routing/proof-gate fixtures; failures=$fail")
     check(fail==0){"$fail fixture failures"}
 }

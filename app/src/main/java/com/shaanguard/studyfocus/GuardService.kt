@@ -217,7 +217,10 @@ class GuardService : AccessibilityService(), SharedPreferences.OnSharedPreferenc
             }
             Event.TYPE_WINDOWS_CHANGED -> {
                 val prior = observed
-                if (prior != null) evaluate()
+                if (prior != null) evaluate(usageSignal = Build.VERSION.SDK_INT < 28 ||
+                    e.windowChanges == 0 || e.windowChanges and
+                    (Event.WINDOWS_CHANGE_ADDED or Event.WINDOWS_CHANGE_REMOVED or Event.WINDOWS_CHANGE_ACTIVE or
+                     Event.WINDOWS_CHANGE_FOCUSED or Event.WINDOWS_CHANGE_BOUNDS or Event.WINDOWS_CHANGE_PIP) != 0)
                 if (observed == null && (Build.VERSION.SDK_INT < 28 || e.windowChanges == 0 || e.windowChanges and
                     (Event.WINDOWS_CHANGE_ADDED or Event.WINDOWS_CHANGE_REMOVED or Event.WINDOWS_CHANGE_ACTIVE or
                      Event.WINDOWS_CHANGE_FOCUSED or Event.WINDOWS_CHANGE_BOUNDS or Event.WINDOWS_CHANGE_PIP) != 0)) {
@@ -317,7 +320,8 @@ class GuardService : AccessibilityService(), SharedPreferences.OnSharedPreferenc
         } finally { @Suppress("DEPRECATION") ws.forEach { it.recycle() } }
     }
 
-    private fun evaluate(allowRecovery: Boolean = true, probeEntry: Boolean = false, targetSignal: Boolean = false) {
+    private fun evaluate(allowRecovery: Boolean = true, probeEntry: Boolean = false, targetSignal: Boolean = false,
+                         usageSignal: Boolean = false) {
         main.removeCallbacks(check)
         val pkg = observed ?: return
         if (!allowed() || !interactive()) { forget(); return }
@@ -370,7 +374,8 @@ class GuardService : AccessibilityService(), SharedPreferences.OnSharedPreferenc
             delayStarts.keys.retainAll(delayIds)
             val used = if (active.any { it.mode == "LIMIT" }) {
                 boundary(now.toLocalDate().plusDays(1).atStartOfDay(now.zone).toInstant().toEpochMilli() - wall)
-                usage(pkg,now.toLocalDate(), nowMono)
+                usage(pkg,now.toLocalDate(), nowMono, now.toLocalDate().atStartOfDay(now.zone).toInstant().toEpochMilli(),
+                    retryUnknown = probeEntry || targetSignal || usageSignal)
             } else null
             var selected: Rule? = null
             for (rule in active.sortedBy { when (it.mode) { "BLOCK" -> 0; "LIMIT" -> 1; "DELAY" -> 3; else -> 2 } }) {
@@ -419,10 +424,10 @@ class GuardService : AccessibilityService(), SharedPreferences.OnSharedPreferenc
         }
     }
 
-    private fun usage(pkg: String, date: LocalDate, now: Long): Long? {
+    private fun usage(pkg: String, date: LocalDate, now: Long, midnight: Long, retryUnknown: Boolean): Long? {
         // Never enforce an old sample if Android denies Usage Access now. The
         // AppOps change callback may be late or unavailable on a particular device.
-        val serial = usageState.request(date, UsageReader.hasAccess(this))
+        val serial = usageState.request(date, UsageReader.hasAccess(this), midnight, retryUnknown, now)
         if (serial != null) {
             worker.execute {
                 val v = runCatching { UsageReader.usedTodayMs(this,pkg) }.getOrNull()
