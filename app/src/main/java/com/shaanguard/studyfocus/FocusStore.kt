@@ -76,6 +76,24 @@ class FocusStore private constructor(context: Context) {
         return id
     }
 
+    /**
+     * Release only an exact previously saved enabled field rule. Old rule formats may now
+     * be invalid, but removing an existing opt-in must not require revalidating or editing it.
+     * The single SQLite UPDATE compares every persisted field and cannot enable/replace a rule.
+     */
+    @Synchronized fun turnOffSavedRule(expected: Rule): Boolean {
+        if(expected.id <= 0L || !expected.enabled || expected.mode !in ContentRules.fields) return false
+        val count=helper.writableDatabase.update("rules",ContentValues(1).apply{put("enabled",0)},
+            "id=? AND enabled=1 AND pkg=? AND label=? AND mode=? AND minutes=? AND delay_secs=? AND "+
+                "start_min=? AND end_min=? AND days=? AND during_focus=? AND target=?",
+            arrayOf(expected.id.toString(),expected.packageName,expected.label,expected.mode,
+                expected.minutes.toString(),expected.delaySeconds.toString(),expected.startMinute.toString(),
+                expected.endMinute.toString(),expected.daysMask.toString(),if(expected.duringFocus) "1" else "0",expected.target))
+        if(count!=1)return false
+        changed()
+        return true
+    }
+
     @Synchronized fun deleteRule(id: Long) {
         if (id > 0 && helper.writableDatabase.delete("rules","id=?", arrayOf(id.toString())) > 0) changed()
     }

@@ -1,9 +1,9 @@
 {
   "format": "theme-only-regression-baseline",
-  "from": "Round 02 source candidate after exact Calm Preview 0.4.5-calm.2. Reviewed bounded usage evidence and quota event changes; planner identity alone migrates ledger v2 to v3. Remaining data, guard safety methods and manifest/resource hashes remain pinned. No device migration claim.",
+  "from": "Round03 source-only: FocusStore exact enabled-field rule release CAS added to Round02 reviewed quota and planner changes. Remaining fingerprints pinned. No new grants or policy bypass; no physical upgrade claim.",
   "sha256": {
     "app/src/main/java/com/shaanguard/studyfocus/Core.kt": "0418b59e5fbbede2813e4aecfbb9a5d942b3f1c6e6db18e0b87ddc5263956ab2",
-    "app/src/main/java/com/shaanguard/studyfocus/FocusStore.kt": "c203fb78d0af8a7f1e8bcf6759556c71ed914c351a04b6c9623af40e38ef1e50",
+    "app/src/main/java/com/shaanguard/studyfocus/FocusStore.kt": "b425e0acf4ac2973a9c47ed260b0c6a81b70381ccb72f1386c8e8cd404cb8497",
     "app/src/main/java/com/shaanguard/studyfocus/SessionStore.kt": "80de7e781c52a0418d5185ca483b16447b061c122d2e4fdedc4fc650497d2909",
     "app/src/main/java/com/shaanguard/studyfocus/GranularClassifier.kt": "9c9c2c5cc3f4cd1928de279d5186deb459ded702f6f3f82dc1b53cafaed5b62b",
     "app/src/main/res/xml/guard_service.xml": "163cb95dc8ba575e79fbfed792bab49df01cdcd4120066099bc0005cf90e99ac",

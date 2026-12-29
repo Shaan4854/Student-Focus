@@ -14,7 +14,7 @@ import android.widget.LinearLayout
 
 /** Exactly one page-bound player; Android decodes local assets. No service, wake lock,
  * audio capture, network, sync, timer or automatic restart. */
-internal class FocusAudioRoom(private val activity:Activity):LinearLayout(activity) {
+internal class FocusAudioRoom(private val activity:MainActivity):LinearLayout(activity) {
     var onHidden:(()->Unit)?=null
     private var listening=false
     private val lifecycle=object:Application.ActivityLifecycleCallbacks {
@@ -26,7 +26,7 @@ internal class FocusAudioRoom(private val activity:Activity):LinearLayout(activi
         override fun onActivityStarted(a:Activity){}
         override fun onActivitySaveInstanceState(a:Activity,state:Bundle){}
     }
-    fun available()=isAttachedToWindow&&isShown&&windowVisibility==View.VISIBLE&&hasWindowFocus()&&!activity.isFinishing&&!activity.isDestroyed
+    fun available()=activity.focusAudioResumed()&&isAttachedToWindow&&isShown&&windowVisibility==View.VISIBLE&&hasWindowFocus()&&!activity.isFinishing&&!activity.isDestroyed
     override fun onAttachedToWindow(){
         super.onAttachedToWindow()
         if(!listening){activity.application.registerActivityLifecycleCallbacks(lifecycle);listening=true}

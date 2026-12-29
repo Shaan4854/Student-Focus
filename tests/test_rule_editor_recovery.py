@@ -15,12 +15,28 @@ class RuleRecovery(unittest.TestCase):
         self.assertIn("r!=null && r.enabled && r.mode in ContentRules.fields && !ruleEnabled.isChecked", EDITOR)
         revocation, standard = SAVE.split("val mode=modes[spin.selectedItemPosition].first", 1)
         self.assertIn("if(r!=null && disablingSavedField())", revocation)
-        self.assertIn("store.saveRule(r.copy(enabled=false))", revocation)
+        self.assertIn("store.turnOffSavedRule(r)", revocation)
         for edited in ("targets.text", "focus.isChecked", "consent.isChecked", "Rule(id=", "clearRules", "deleteRule"):
             self.assertNotIn(edited, revocation)
         self.assertIn("return@setOnClickListener", revocation)
         self.assertLess(standard.index("mode in ContentRules.fields && !consent.isChecked"), standard.index("store.saveRule(updated)"))
         self.assertLess(standard.index("!ContentRules.valid(updated)"), standard.index("store.saveRule(updated)"))
+
+    def test_saved_rule_release_is_exact_and_one_way(self):
+        store = (ROOT / "app/src/main/java/com/shaanguard/studyfocus/FocusStore.kt").read_text()
+        release=store.split("fun turnOffSavedRule(",1)[1].split("fun deleteRule(",1)[0]
+        self.assertIn("!expected.enabled",release)
+        self.assertIn("expected.mode !in ContentRules.fields",release)
+        self.assertIn('ContentValues(1).apply{put("enabled",0)}',release)
+        for field in ("id","pkg","label","mode","minutes","delay_secs","start_min","end_min","days","during_focus","target"):
+            self.assertIn(field+"=?",release)
+        self.assertIn("AND enabled=1 AND",release)
+        self.assertIn("if(count!=1)return false",release)
+        self.assertLess(release.index("if(count!=1)return false"),release.index("changed()"))
+        self.assertNotIn("saveRule(",release)
+        self.assertNotIn("delete(",release)
+        save=store.split("fun saveRule(",1)[1].split("fun turnOffSavedRule(",1)[0]
+        self.assertIn("Rules.validate(rule, app.packageName)",save)
 
     def test_user_can_cancel_and_reenable_requires_fresh_consent(self):
         self.assertIn('setNegativeButton("Cancel",null)', EDITOR)

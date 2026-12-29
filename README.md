@@ -1,5 +1,7 @@
 # Student Focus — simplified Today (unreleased source candidate)
 
+> **Round 03 source-only reliability candidate.** Includes the Round 02 proposed ledger v3 and additional tested Quiet recovery, audio lifecycle and legacy-rule release changes. This is not the signed `.2` APK. No new release keys or version were generated; no physical migration or handset permission/enforcement test. Keep the existing install and data. See `tests/qa-round03/ROUND-03.md`.
+
 > **Round 02 — source-only candidate.** This branch includes a proposed ledger v3 migration and is not the signed Calm Preview `.2` delivered earlier. APK version metadata is intentionally unchanged for internal unsigned compile comparisons. Do not use this branch to publish or install an update until a new approved release version and physical upgrade/retention validation. Continue using the signed `.2` branch/binary, or retain older Lab separately. No destructive downgrade or uninstall workaround.
 
 

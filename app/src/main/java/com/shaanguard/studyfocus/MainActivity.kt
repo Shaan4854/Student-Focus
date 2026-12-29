@@ -50,6 +50,9 @@ class MainActivity : Activity() {
     private var displayed:View?=null
     private val main=Handler(Looper.getMainLooper())
     private var resumed=false
+    // Activity pause/stop can precede the separate window focus/visibility callback.
+    // A queued click must not acquire audio focus in that intermediate state.
+    internal fun focusAudioResumed():Boolean=resumed
     private var tabChanged=false
     private var ruleFilter="All"
     private var rulePage=0
@@ -919,9 +922,9 @@ class MainActivity : Activity() {
             if(r!=null && disablingSavedField()){
                 // Revoking this one rule never requires permission to inspect its target.
                 // Copy the last saved version; do not silently apply unconfirmed field edits.
-                runCatching{store.saveRule(r.copy(enabled=false))}
+                runCatching{check(store.turnOffSavedRule(r))}
                     .onSuccess{d.dismiss();ruleChanged();toast("Rule turned off")}
-                    .onFailure{issue.text="Couldn't turn off this rule."}
+                    .onFailure{issue.text="Rule changed or unavailable. Close and reopen it before saving. You can pause protection in Settings.";scroll.post{scroll.fullScroll(View.FOCUS_DOWN)}}
                 return@setOnClickListener
             }
             val mode=modes[spin.selectedItemPosition].first

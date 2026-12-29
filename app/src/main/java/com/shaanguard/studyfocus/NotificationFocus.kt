@@ -111,25 +111,50 @@ internal class QuietControl(private val p: QuietPort) {
         return !s.hasRule || stop()
     }
 
+    /** Automatic recovery must identify exactly one temporary token. Never turn a
+     * stale alarm, lost record, edited marker or duplicate into broad rule deletion. */
+    private fun recoverToken(s: QuietStatus, token: String): Boolean {
+        if (!s.supported || !s.access || !s.readable || !tokenValid(token)) return false
+        val record = s.record
+        if (record != null && record.token != token) return false
+        val matches = s.marked.filter { it.token == token }
+        if (matches.size > 1) return false
+        val match = matches.singleOrNull()
+        val expectedId = record?.id
+        if (expectedId != null && ((match != null && match.id != expectedId) ||
+                s.rules.any { it.id == expectedId && it.token != token })) return false
+        if (record == null && match == null) return false
+        if (match != null && !p.remove(match.id,token)) return false
+        val remaining = runCatching { p.rules() }.getOrNull() ?: return false
+        if (remaining.any { it.token == token || it.id == expectedId || it.id == match?.id }) return false
+        p.cancel(token)
+        return record == null || p.save(null)
+    }
+
     fun reconcile() {
         val s = status()
         if (!s.supported || !s.access || !s.readable) return
         val record = s.record
         if (record == null) {
-            // A crash or local reset can leave our unique temporary rule behind. Never turn
-            // a lost record into a new activation. Remove only rules with our exact marker.
-            if (s.marked.isNotEmpty()) stop()
+            // One identifiable orphan may be recovered; several are ambiguous and
+            // require the user's explicit Stop action or Android Modes.
+            s.marked.singleOrNull()?.token?.let { recoverToken(s,it) }
             return
         }
         if (record.id == null || expired(record, p.boot(), p.elapsed(), p.wall()) ||
-            s.rules.none { it.id == record.id && it.token == record.token }) stop()
+            s.rules.none { it.id == record.id && it.token == record.token })
+            recoverToken(s,record.token)
         // A valid current rule is untouched, including when the user deactivates it.
     }
 
     fun expiry(token: String) {
-        val r = p.record() ?: return
-        // Old pending intents cannot end a newer session; no rescheduling or activation here.
-        if (token == r.token && expired(r, p.boot(), p.elapsed(), p.wall())) stop()
+        val s = status()
+        val r = s.record
+        // An older alarm cannot end a newer session. If the record was lost, the
+        // immutable unexported alarm's exact token can still recover its one orphan.
+        // Inexact alarms may be late; never attempt another activation or schedule.
+        if (r == null || (token == r.token && expired(r,p.boot(),p.elapsed(),p.wall())))
+            recoverToken(s,token)
     }
 
     fun start(token: String): Boolean {
@@ -145,13 +170,13 @@ internal class QuietControl(private val p: QuietPort) {
         if (!p.save(r)) return false
         val id = runCatching { p.create(token) }.getOrNull()
         if (id.isNullOrBlank()) {
-            stop()
+            recoverToken(status(),token)
             return false
         }
         r = r.copy(id=id)
         if (!p.save(r) || !p.schedule(r) || !p.activate(id,token)) {
             // If access was revoked mid-operation, preserve the record for native recovery.
-            stop()
+            recoverToken(status(),token)
             return false
         }
         return true
@@ -211,21 +236,21 @@ internal class AndroidQuietPort(private val c: Context) : QuietPort {
         }
     }
 
+    // The exact disclosed policy, not the device's potentially more restrictive DND
+    // settings. Compare the returned rule before requesting activation.
+    private fun quietPolicy(): ZenPolicy = ZenPolicy.Builder()
+        .allowAlarms(true).allowCalls(ZenPolicy.PEOPLE_TYPE_ANYONE).allowRepeatCallers(true)
+        .allowMessages(ZenPolicy.PEOPLE_TYPE_STARRED)
+        .allowConversations(ZenPolicy.CONVERSATION_SENDERS_IMPORTANT)
+        .allowMedia(true).allowSystem(true).allowPriorityChannels(true)
+        .allowReminders(true).allowEvents(true).showAllVisualEffects().build()
+
     override fun create(token: String): String? = runCatching {
         check(supported() && access() && QuietControl.tokenValid(token))
-        // Do not suppress alarms, calls, repeat callers, important channels, system or media
-        // sounds. Keep reminders, events and priority conversations. No visual hiding.
-        // Other active Android modes may independently be more restrictive.
-        val policy = ZenPolicy.Builder()
-            .allowAlarms(true).allowCalls(ZenPolicy.PEOPLE_TYPE_ANYONE).allowRepeatCallers(true)
-            .allowMessages(ZenPolicy.PEOPLE_TYPE_STARRED)
-            .allowConversations(ZenPolicy.CONVERSATION_SENDERS_IMPORTANT)
-            .allowMedia(true).allowSystem(true).allowPriorityChannels(true)
-            .allowReminders(true).allowEvents(true).showAllVisualEffects().build()
         val rule = AutomaticZenRule.Builder("Student Focus · Quiet time",uri(token))
             .setConfigurationActivity(config).setEnabled(true).setManualInvocationAllowed(false)
             .setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_PRIORITY)
-            .setZenPolicy(policy).build()
+            .setZenPolicy(quietPolicy()).build()
         nm?.addAutomaticZenRule(rule)
     }.getOrNull()
 
@@ -233,7 +258,11 @@ internal class AndroidQuietPort(private val c: Context) : QuietPort {
         check(supported() && access())
         val n = checkNotNull(nm)
         val rule = n.getAutomaticZenRule(id) ?: return false
-        check(token(rule) == token && rule.isEnabled)
+        // A system/user edit or an unrecognized policy between create and activate
+        // must never be activated as if it were the disclosed calls/alarms policy.
+        check(token(rule) == token && rule.isEnabled &&
+            rule.interruptionFilter == NotificationManager.INTERRUPTION_FILTER_PRIORITY &&
+            rule.zenPolicy == quietPolicy())
         n.setAutomaticZenRuleState(id,Condition(uri(token),"Student Focus quiet time",
             Condition.STATE_TRUE,Condition.SOURCE_USER_ACTION))
         true // Request accepted does not establish global DND state or notification delivery.
@@ -305,9 +334,9 @@ object NotificationFocus {
 
     private fun summary(c: Context,s: QuietStatus): String {
         if (!s.supported) return "Open Android Do Not Disturb and choose its timer."
-        if (!s.access) return if (s.hasRule) "Access revoked · check Android Modes to end quiet time." else "Optional Android access required. No notification contents read."
+        if (!s.access) return if (s.hasRule) "Access revoked · check Android Modes to end quiet time." else "Optional Android access required. Quiet status is unverified; check Android Modes. No notification contents read."
         if (!s.readable) return "Rule status unverified · use Android Modes."
-        if (!s.hasRule) return "Quiet now · 25-minute target. Calls and alarms allowed."
+        if (!s.hasRule) return "Quiet now · 25-minute target. Requested rule allows calls and alarms; user edits and other Android modes may apply."
         val target = s.record?.targetWall?.takeIf { it > 0 }?.let { DateFormat.getTimeFormat(c).format(Date(it)) }
         val state = when (s.actual) { true -> "Quiet rule active"; false -> "Quiet rule inactive"; null -> "Rule state unverified" }
         return if (target != null) "$state · target $target. Stop anytime." else "$state · check Android Modes."
@@ -348,7 +377,7 @@ object NotificationFocus {
                     if (!launch(a,Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))) nativeSettings(a,s)
                 }.setNeutralButton("Android settings") { _,_ -> nativeSettings(a,s) }
             s.canStart -> dialog.setMessage(
-                "Start a temporary Android priority rule for quieter app notifications. This rule allows calls, alarms, starred contacts, important conversations, reminders and priority channels. Other Android modes can still apply.\n\n" +
+                "Start a temporary Android priority rule for quieter app notifications. The requested rule allows calls, alarms, starred contacts, important conversations, reminders and priority channels. User edits and other Android modes can still apply.\n\n" +
                 "Target: 25 minutes. Android may postpone or cancel the automatic stop, including after force stop or restart. Return here to stop, or remove Student Focus quiet time in Android Modes anytime.")
                 .setPositiveButton("Quiet now") { _,_ ->
                     val ok = synchronized(this) { control(a).start(UUID.randomUUID().toString()) }

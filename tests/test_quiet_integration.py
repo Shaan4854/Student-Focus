@@ -20,4 +20,17 @@ class QuietIntegration(unittest.TestCase):
         self.assertEqual(len(receivers),1); self.assertEqual(receivers[0].get(a+'exported'),'false')
         self.assertFalse(receivers[0].findall('intent-filter'))
         self.assertNotIn('android.permission.BIND_NOTIFICATION_LISTENER_SERVICE',(ROOT/'app/src/main/AndroidManifest.xml').read_text())
+    def test_quiet_is_explicit_and_separate_from_study_session(self):
+        q=(SRC/'NotificationFocus.kt').read_text()
+        for forbidden in ('setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_ALL)', 'setNotificationPolicy(', 'setZenMode(', 'SessionStore.', 'setExact(', 'setRepeating('):
+            self.assertNotIn(forbidden,q)
+        self.assertNotRegex(q,r'\b(?:n|nm)\??\.setInterruptionFilter\(')
+        for page in ('SessionStore.kt','FocusPages.kt','FocusAudio.kt'):
+            self.assertNotIn('NotificationFocus.',(SRC/page).read_text())
+        self.assertIn('Build.VERSION.SDK_INT >= 35',q)
+        self.assertIn("Use Android's own Do Not Disturb controls",q)
+        self.assertIn('record.targetElapsed,pi',q)
+        self.assertIn('PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE',q)
+        self.assertIn('if (matches.size > 1) return false',q)
+        self.assertIn('rule.zenPolicy == quietPolicy()',q)
 if __name__=='__main__':unittest.main()

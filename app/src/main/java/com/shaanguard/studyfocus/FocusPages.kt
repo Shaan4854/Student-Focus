@@ -982,6 +982,7 @@ object FocusPages {
         val showOptions=u.action("Sound options",false){}
         showOptions.setOnClickListener{
             val opening=details.visibility!=View.VISIBLE
+            if(!opening)saveVolume(volumeDraft.finishTouch())
             details.visibility=if(opening)View.VISIBLE else View.GONE
             showOptions.text=if(opening)"Hide sound options" else "Sound options"
         }
@@ -1006,14 +1007,20 @@ object FocusPages {
             progressTintList=android.content.res.ColorStateList.valueOf(u.accent)
             thumbTintList=android.content.res.ColorStateList.valueOf(u.accent)
         }
+        fun acceptsVolume(bar:SeekBar)=room.available()&&bar.isAttachedToWindow&&bar.isShown
         volume.setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener{
             override fun onProgressChanged(bar:SeekBar,value:Int,fromUser:Boolean){
+                if(fromUser&&!acceptsVolume(bar))return
                 volumeLabel.text="Sound volume · $value%"
                 sound.volume(value)
                 if(fromUser)saveVolume(volumeDraft.change(value))
             }
-            override fun onStartTrackingTouch(bar:SeekBar){volumeDraft.beginTouch()}
-            override fun onStopTrackingTouch(bar:SeekBar){saveVolume(volumeDraft.finishTouch(bar.progress))}
+            override fun onStartTrackingTouch(bar:SeekBar){if(acceptsVolume(bar))volumeDraft.beginTouch()}
+            override fun onStopTrackingTouch(bar:SeekBar){
+                // A late callback from an old hidden/detached SeekBar may not overwrite
+                // a newer room's preference. On hide, the last eligible draft was flushed.
+                saveVolume(volumeDraft.finishTouch(bar.progress.takeIf{acceptsVolume(bar)}))
+            }
         })
         details.addView(volume);u.gap(details,5)
         details.addView(u.text("Sound stops if this page is rebuilt, hidden, or the app loses focus.",13,u.muted))
