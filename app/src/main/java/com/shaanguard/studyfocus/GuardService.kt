@@ -47,6 +47,14 @@ class GuardService : AccessibilityService(), SharedPreferences.OnSharedPreferenc
             private set
         @Volatile private var current: GuardService? = null
         @JvmStatic fun refresh() { current?.let { s -> s.main.post { if (current === s) s.reload() } } }
+        /** Never turn a cached or background snapshot into a live-enforcement claim. */
+        internal fun attachedInterventionRuleId(): Long? {
+            if (Looper.myLooper() != Looper.getMainLooper() || !connected) return null
+            val service = current ?: return null
+            val overlay = service.view ?: return null
+            return service.interventionRuleId?.takeIf { overlay.isAttachedToWindow &&
+                overlay.visibility == View.VISIBLE && service.allowed() && service.interactive() && service.observed != null }
+        }
         private const val BASE = Event.TYPE_WINDOW_STATE_CHANGED or Event.TYPE_WINDOWS_CHANGED
         private const val CONTENT = Event.TYPE_WINDOW_CONTENT_CHANGED
     }
@@ -57,6 +65,8 @@ class GuardService : AccessibilityService(), SharedPreferences.OnSharedPreferenc
     private var byPkg = emptyMap<String,List<Rule>>()
     private var observed: String? = null
     private var loadId = 0L
+    private var protectionToken = 0L
+    private var interventionRuleId: Long? = null
     private val usageState = GuardUsageState()
     private var nextScheduleAt: Long? = null
     private val delayStarts = mutableMapOf<Long,Long>()
@@ -77,18 +87,20 @@ class GuardService : AccessibilityService(), SharedPreferences.OnSharedPreferenc
     private val check = Runnable { evaluate() }
     private val inspect = Runnable { examinerPending = false; evaluate() }
     private val opsListener = AppOpsManager.OnOpChangedListener { _, pkg ->
-        if (pkg == packageName) main.post { if (current === this) { invalidateUsage(); evaluate() } }
+        if (pkg == packageName) main.post { if (current === this) { invalidateUsage(); evaluate(); ProtectionRuntime.signal() } }
     }
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent?.action == Intent.ACTION_SCREEN_OFF) forget()
             else { invalidateUsage(); nextScheduleAt = null; if (observed == null) discover() else evaluate() }
+            ProtectionRuntime.signal()
         }
     }
 
     override fun onServiceConnected() {
         super.onServiceConnected()
         current = this; connected = true
+        protectionToken = ProtectionRuntime.connect()
         healthChanged()
         store.prefs.registerOnSharedPreferenceChangeListener(this)
         if (!receiverRegistered) {
@@ -113,6 +125,7 @@ class GuardService : AccessibilityService(), SharedPreferences.OnSharedPreferenc
             null, "rules_revision" -> reload()
             "consented","protection_enabled","pause_until_wall","session_seq",StrictFocus.PREF -> {
                 if (!allowed()) forget() else if (observed != null) evaluate() else discover()
+                ProtectionRuntime.signal()
             }
         }
     }
@@ -124,12 +137,21 @@ class GuardService : AccessibilityService(), SharedPreferences.OnSharedPreferenc
 
     private fun reload() {
         val serial = ++loadId
+        val revision = store.prefs.getLong(FocusStore.RULES_REVISION,0L)
         forget(); byPkg = emptyMap()
-        if (worker.isShutdown) return
+        ProtectionRuntime.loading(protectionToken,revision)
+        if (worker.isShutdown) {
+            ProtectionRuntime.loaded(protectionToken,revision,false)
+            return
+        }
         worker.execute {
             val next = runCatching { store.rules().filter { it.enabled && (it.mode in setOf("BLOCK","LIMIT","DELAY","SHORTS") || (it.mode in ContentRules.types && ContentRules.valid(it))) }
-                .groupBy { it.packageName } }.getOrDefault(emptyMap())
-            main.post { if (current === this && loadId == serial) { byPkg = next; discover() } }
+                .groupBy { it.packageName } }
+            main.post { if (current === this && loadId == serial) {
+                byPkg = next.getOrDefault(emptyMap())
+                ProtectionRuntime.loaded(protectionToken,revision,next.isSuccess)
+                discover()
+            } }
         }
     }
 
@@ -177,7 +199,16 @@ class GuardService : AccessibilityService(), SharedPreferences.OnSharedPreferenc
         when (e.eventType) {
             Event.TYPE_WINDOW_STATE_CHANGED -> {
                 if (pkg == packageName && observed != null) evaluate()
-                else enter(pkg)
+                else if (pkg != null && pkg in byPkg) enter(pkg)
+                else {
+                    // The event's package is not necessarily the focused application. A
+                    // system/launcher/other window event must not erase a still-proven target.
+                    // Reuse the exact existing focused-window proof and only discover once
+                    // from the current active root if the old observation is no longer valid.
+                    val prior = observed
+                    if (prior != null) evaluate()
+                    if (observed == null) discover(skipPkg = prior)
+                }
             }
             Event.TYPE_WINDOWS_CHANGED -> {
                 val prior = observed
@@ -507,7 +538,21 @@ class GuardService : AccessibilityService(), SharedPreferences.OnSharedPreferenc
             gravity=Gravity.TOP or Gravity.LEFT; x=rect.left; y=rect.top
             title="Study focus · voluntary pause"
         }
+        // Verify actual attachment, not merely the attempted addView call. A changed/detached
+        // panel cannot publish proof for another rule. No extra accessibility query or scan.
+        scroller.addOnAttachStateChangeListener(object: View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) {
+                if (current === this@GuardService && view === v)
+                    ProtectionRuntime.attached(protectionToken,rule.id,System.currentTimeMillis())
+            }
+            override fun onViewDetachedFromWindow(v: View) {
+                if (view === v) ProtectionRuntime.detached(protectionToken,rule.id)
+            }
+        })
         wm.addView(scroller,p); view=scroller; showing=id; showingStrictWork=strictWork; viewRect=Rect(rect)
+        interventionRuleId = rule.id
+        if (scroller.isAttachedToWindow)
+            ProtectionRuntime.attached(protectionToken,rule.id,System.currentTimeMillis())
         if (!sameIntervention) {
             val recordGeneration = store.interventionGeneration()
             worker.execute { runCatching { store.recordIntervention(pkg,rule.mode,recordGeneration) } }
@@ -520,6 +565,7 @@ class GuardService : AccessibilityService(), SharedPreferences.OnSharedPreferenc
     private fun dismiss() {
         reflectionUpdate?.let { main.removeCallbacks(it) }; reflectionUpdate = null
         val old = view; view=null; showing=null; showingStrictWork=null; viewRect.setEmpty()
+        interventionRuleId = null
         if (old != null) {
             // Even if WM is traversing and synchronous detachment fails, immediately release touch.
             old.visibility = View.GONE
@@ -533,15 +579,19 @@ class GuardService : AccessibilityService(), SharedPreferences.OnSharedPreferenc
                 main.post { runCatching { if (old.isAttachedToWindow) wm.removeView(old) } }
             }
         }
+        // Notify diagnostics only after the prior overlay has released touch.
+        ProtectionRuntime.detached(protectionToken)
     }
     override fun onInterrupt() { forget() }
     override fun onUnbind(intent: Intent?):Boolean { stopInternal(); return super.onUnbind(intent) }
     private fun stopInternal() {
-        if (current === this) { current=null; connected=false; healthChanged() }
+        val wasCurrent = current === this
+        if (wasCurrent) { current=null; connected=false; healthChanged() }
         store.prefs.unregisterOnSharedPreferenceChangeListener(this)
         if(receiverRegistered) { runCatching { unregisterReceiver(receiver) }; receiverRegistered=false }
         if(watchingOps) { runCatching { getSystemService(AppOpsManager::class.java).stopWatchingMode(opsListener) }; watchingOps=false }
         forget(); main.removeCallbacksAndMessages(null)
+        if (wasCurrent) ProtectionRuntime.disconnect(protectionToken)
     }
     private fun healthChanged() {
         store.prefs.edit().putLong("guard_health_changed",SystemClock.elapsedRealtimeNanos()).apply()

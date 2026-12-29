@@ -6,4 +6,6 @@ internal object FocusTimerIntent {
     fun matches(expectedStartWall:Long,expectedSequence:Long,
         currentStartWall:Long?,currentSequence:Long):Boolean =
         currentStartWall==expectedStartWall && currentSequence==expectedSequence
+    fun matchesId(expectedId:String,expectedSequence:Long,currentId:String?,currentSequence:Long):Boolean =
+        expectedId.isNotBlank() && expectedId==currentId && currentSequence==expectedSequence
 }

@@ -120,7 +120,7 @@ class Regression(unittest.TestCase):
         ui=(SRC/"MainActivity.kt").read_text()
         focus=(SRC/"FocusPages.kt").read_text()
         new_sources="\n".join(f.read_text() for f in SRC.glob("*.kt") if f.name!="UpdateChecker.kt")
-        for actual in ("store.rules()", "SessionStore.snapshot", "SessionStore.lastWeek", "store.interventionCountToday()"):
+        for actual in ("store.rules()", "SessionStore.snapshot", "SessionStore.lastWeek"):
             self.assertIn(actual,ui)
         for actual in ("SessionStore.lastWeek", "SessionStore.entries", "SessionStore.plans", "SessionStore.timetable","UsageReader.today", "interventionCountToday()"):
             self.assertIn(actual,focus)

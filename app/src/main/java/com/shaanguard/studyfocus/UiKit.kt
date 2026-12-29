@@ -1,8 +1,5 @@
 package com.shaanguard.studyfocus
 
-import android.animation.ObjectAnimator
-import android.animation.StateListAnimator
-import android.animation.ValueAnimator
 import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.*
@@ -13,7 +10,6 @@ import android.os.Build
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
-import android.view.animation.OvershootInterpolator
 import android.widget.*
 import kotlin.math.*
 
@@ -50,9 +46,9 @@ class UiKit(val ctx: Context,val dark:Boolean,styleId:String?=null) {
         fun validateStyle(id:String?):String=if(id in STYLES)id!! else "orbit"
     }
     val style=validateStyle(styleId?:FocusStore.get(ctx).prefs.getString(THEME_KEY,null))
-    val economy=FocusStore.get(ctx).prefs.getBoolean("economy",false) ||
-        ctx.getSystemService(android.app.ActivityManager::class.java).isLowRamDevice ||
-        ctx.getSystemService(android.os.PowerManager::class.java).isPowerSaveMode
+    // Policy is evaluated per interaction, not captured once at construction.
+    val economy get()=motion.profile().lightRendering
+    val reducedMotion get()=motion.profile().reduced
     private val spec=skins.getValue(style)
     private val p=if(dark)spec.night else spec.day
     fun c(value:String)=Color.parseColor(value)
@@ -62,6 +58,7 @@ class UiKit(val ctx: Context,val dark:Boolean,styleId:String?=null) {
     val forest=c(spec.day.action);val warm=c(if(dark)"#FFD49B" else "#784315")
     val skinAction=c(p.action);val skinActionInk=c(p.actionInk);val skinHero=c(p.hero);val skinHeroInk=c(p.heroInk);val skinHeroMuted=c(p.heroMuted);val skinHeroAccent=c(p.heroAccent)
     val isGraphic=style=="signal"||style=="after"||style=="pop"
+    val motion=NativeMotion(ctx,style,accent)
     private fun rounded(r:Int)=if(r>0 && (style=="signal"||style=="after"))minOf(r,skinRound) else r
     private fun actionRound()=when(style){"paper","koi","pop"->32;else->skinRound}
     fun displayFace(weight:Int=700)=when(style){
@@ -70,7 +67,7 @@ class UiKit(val ctx: Context,val dark:Boolean,styleId:String?=null) {
         "pop"->Typeface.create("sans-serif-condensed",Typeface.BOLD)
         else->Typeface.create("sans-serif",if(weight>=700)Typeface.BOLD else Typeface.NORMAL)
     }
-    fun art(height:Int=176):View=(if(style=="orbit") OrbitalSky(ctx,dark) else SkinScene(ctx,this,height)).apply{
+    fun art(height:Int=176,animateEntrance:Boolean=false):View=(if(style=="orbit") OrbitalSky(ctx,dark) else SkinScene(ctx,this,height,animateEntrance)).apply{
         layoutParams=LinearLayout.LayoutParams(-1,dp(height));importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO
     }
     fun dp(n:Int):Int=(n*ctx.resources.displayMetrics.density+.5f).toInt()
@@ -89,13 +86,11 @@ class UiKit(val ctx: Context,val dark:Boolean,styleId:String?=null) {
         val base=if(economy||Color.alpha(fill)==0||style!="orbit")box(fill,rounded(radius),stroke?:(if((style=="pop"||style=="after")&&Color.alpha(fill)>0)line else null)) else MaterialSurface(fill,dp(radius).toFloat(),stroke,ctx.resources.displayMetrics.density,.63f,.45f)
         v.background=RippleDrawable(ColorStateList.valueOf(if(dark)0x398F7FAC else 0x27604FB1),base,box(Color.WHITE,radius))
     }
-    /** Operates on press/release, never runs while idle. Stock settings' animation scale is honored. */
-    fun tactile(v:View){
-        if(economy||!ValueAnimator.areAnimatorsEnabled())return
-        val states=StateListAnimator()
-        val down=android.animation.AnimatorSet().apply{playTogether(ObjectAnimator.ofFloat(v,View.SCALE_X,.971f),ObjectAnimator.ofFloat(v,View.SCALE_Y,.971f));duration=90}
-        val up=android.animation.AnimatorSet().apply{playTogether(ObjectAnimator.ofFloat(v,View.SCALE_X,1f),ObjectAnimator.ofFloat(v,View.SCALE_Y,1f));duration=190;interpolator=OvershootInterpolator(.7f)}
-        states.addState(intArrayOf(android.R.attr.state_pressed,android.R.attr.state_enabled),down);states.addState(intArrayOf(),up);v.stateListAnimator=states
+    /** No state-change animation at attach. Motion observes actual user touch only. */
+    fun tactile(v:View){motion.tactile(v)}
+    fun haptic(v:View,kind:Int){
+        if(FocusStore.get(ctx).prefs.getBoolean(MotionPolicy.PREF_HAPTICS,true))
+            v.performHapticFeedback(kind)
     }
     fun column()=LinearLayout(ctx).apply{orientation=LinearLayout.VERTICAL}
     fun horizontal()=LinearLayout(ctx).apply{orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL}
@@ -193,11 +188,13 @@ internal class MaterialSurface(private val base:Int,private val radius:Float,pri
     override fun getOutline(outline:Outline){outline.setRoundRect(bounds,radius);outline.alpha=opacity/255f}
 }
 /** Original planet nursery. The limelight and seeds are drawn from geometry, never downloaded. */
-internal class OrbitSeed(context:Context):View(context){
+internal class OrbitSeed(context:Context,private val ownerMotion:NativeMotion?=null):View(context){
+    private var fallbackMotion:NativeMotion?=null
+    private fun activeMotion()=ownerMotion?:fallbackMotion
     var progress:Float=0f
-        set(v){field=v.coerceIn(0f,1f);invalidate()}
+        set(v){val next=v.coerceIn(0f,1f);if(field!=next){field=next;invalidate()}}
     var pose:Int=1
-        set(i){field=i;invalidate()}
+        set(i){if(field!=i){field=i;invalidate()}}
     private val p=Paint(Paint.ANTI_ALIAS_FLAG);private val path=Path();private val rect=RectF()
     private val mint=Color.rgb(200,242,187);private val leaf=Color.rgb(119,193,153);private val blue=Color.rgb(65,51,128);private val dark=Color.rgb(43,39,74)
     // Cached analytic ceramic and optic material gradients, anchored to the original seed.
@@ -250,10 +247,14 @@ internal class OrbitSeed(context:Context):View(context){
         c.save();c.translate(sx,sy);fill(0x50433557);c.drawCircle(.6f,.9f,5.5f,p);fill(Color.WHITE);p.shader=moonLight;c.drawCircle(0f,0f,5f,p);p.shader=null;c.restore();c.restore();c.restore()
     }
     fun greet(){
-        if(!ValueAnimator.areAnimatorsEnabled())return
-        animate().cancel();rotation=-6f;scaleX=.91f;scaleY=.91f
-        animate().rotation(0f).scaleX(1f).scaleY(1f).setDuration(310).setInterpolator(OvershootInterpolator(1.2f)).start()
+        val motion=activeMotion()?:NativeMotion(context,"orbit",0xFFC9F4C7.toInt()).also{fallbackMotion=it}
+        motion.accent(this,MotionReason.PRESET)
     }
+    override fun onWindowFocusChanged(hasFocus:Boolean){
+        super.onWindowFocusChanged(hasFocus)
+        if(!hasFocus)activeMotion()?.cancel(this)
+    }
+    override fun onDetachedFromWindow(){activeMotion()?.cancel(this);super.onDetachedFromWindow()}
 }
 /** Purpose-built one-shot landing pad graphic, without animators or frame callbacks. */
 internal class OrbitalSky(c:Context,private val midnight:Boolean=false):View(c){
@@ -277,7 +278,9 @@ internal class OrbitalSky(c:Context,private val midnight:Boolean=false):View(c){
         for(i in 0..2)c.drawOval(w*.44f-i*w*.17f-2f,-h*.56f-i*h*.08f,w*1.38f+i*w*.03f-2f,h*.87f+i*h*.16f,p)
     }
 }
-internal class FieldIcon(context:Context,val name:String,val tint:Int):View(context){
+internal class FieldIcon(context:Context,val name:String,tint:Int):View(context){
+    var tint:Int=tint
+        set(value){if(field!=value){field=value;invalidate()}}
     private val p=Paint(Paint.ANTI_ALIAS_FLAG);private val path=Path()
     override fun onDraw(c:Canvas){
         val s=min(width,height)/24f;c.save();c.translate((width-s*24)/2,(height-s*24)/2);c.scale(s,s)
@@ -313,64 +316,116 @@ internal class WeekSparks(context:Context,private val values:List<Long>,private 
 
 /** Original scenes exported from the five Student Focus concepts. Cache holds no Views. */
 internal object SceneCache {
+    // Ten packaged scene names × three subsampling levels. Keep the proven texture
+    // cache bound; deduplicate misses and run one drain job, never one task per view.
     private val cache=object:android.util.LruCache<String,Bitmap>(2304*1024){
         override fun sizeOf(key:String,value:Bitmap)=value.allocationByteCount
     }
+    private data class Target(val view:java.lang.ref.WeakReference<SkinScene>,val generation:Long)
+    private val queue=SceneDecodeQueue<Target>(30,32)
+    private val lock=Any()
     private val loader=java.util.concurrent.ThreadPoolExecutor(
-        0,1,5L,java.util.concurrent.TimeUnit.SECONDS,java.util.concurrent.LinkedBlockingQueue<Runnable>())
-    fun trim(){cache.evictAll()}
-    fun load(ctx:Context,file:String,sample:Int,view:SkinScene){
+        0,1,5L,java.util.concurrent.TimeUnit.SECONDS,java.util.concurrent.ArrayBlockingQueue<Runnable>(1))
+    private var draining=false
+    private var trimGeneration=0L
+    fun trim(){synchronized(lock){trimGeneration++;cache.evictAll()}}
+    fun cancel(view:SkinScene){synchronized(lock){queue.remove{it.view.get()==null||it.view.get()===view}}}
+    fun load(ctx:Context,file:String,sample:Int,view:SkinScene,generation:Long):Boolean{
+        if(sample !in setOf(1,2,4)||file !in scenes)return false
         val key="$file/$sample"
-        cache.get(key)?.let{view.present(it);return}
+        val cached=cache.get(key)
+        if(cached!=null){view.present(cached,generation);return true}
         val app=ctx.applicationContext
-        val target=java.lang.ref.WeakReference(view)
-        loader.execute{
-            if(target.get()==null)return@execute
+        synchronized(lock){
+            queue.remove{it.view.get()==null}
+            val found=cache.get(key)
+            if(found!=null){view.present(found,generation);return true}
+            val target=Target(java.lang.ref.WeakReference(view),generation)
+            if(!queue.offer(key,target){old,next->old.generation==next.generation&&old.view.get()===next.view.get()})return false
+            if(!draining){
+                draining=true
+                // Only one drain Runnable can be outstanding; no per-request executor backlog.
+                loader.execute{drain(app)}
+            }
+        }
+        return true
+    }
+    private val scenes=setOf("paper","koi","signal","after","pop").flatMap{listOf(it+"_day",it+"_night")}.toSet()
+    private fun drain(app:Context){
+        while(true){
+            val (key,epoch)=synchronized(lock){
+                queue.remove{it.view.get()==null}
+                val next=queue.next()
+                if(next==null){draining=false;return}
+                next to trimGeneration
+            }
+            val file=key.substringBefore('/')
+            val sample=key.substringAfter('/').toInt()
             val result=cache.get(key)?:try{
                 app.assets.open("scenes/$file.webp").use{
                     BitmapFactory.decodeStream(it,null,BitmapFactory.Options().apply{inSampleSize=sample})
-                }?.also{cache.put(key,it)}
-            }catch(_:java.io.IOException){null}
-            if(result!=null) android.os.Handler(app.mainLooper).post{target.get()?.present(result)}
+                }
+            }catch(_:java.io.IOException){null}catch(_:OutOfMemoryError){trim();null}
+            val targets=synchronized(lock){
+                if(result!=null&&epoch==trimGeneration)cache.put(key,result)
+                queue.finish(key)
+            }
+            android.os.Handler(app.mainLooper).post{
+                targets.forEach{target->target.view.get()?.let{view->
+                    if(result!=null)view.present(result,target.generation)
+                    else view.decodeFailed(target.generation)
+                }}
+            }
         }
     }
 }
 
-internal class SkinScene(ctx:Context,private val ui:UiKit,private val dpHeight:Int):View(ctx){
+internal class SkinScene(ctx:Context,private val ui:UiKit,private val dpHeight:Int,
+                         private var animateEntrance:Boolean=false):View(ctx){
     private val brush=Paint(if(ui.style=="after")0 else Paint.FILTER_BITMAP_FLAG)
     private val dst=RectF()
     private var picture:Bitmap?=null
-    override fun onAttachedToWindow(){
-        super.onAttachedToWindow()
+    private var generation=0L
+    private var pending=false
+    private fun requestScene(){
+        if(!isAttachedToWindow||windowVisibility!=View.VISIBLE||!isShown||picture!=null||pending)return
         val file=ui.style+if(ui.dark)"_night" else "_day"
-        SceneCache.load(context,file,when{dpHeight<=56->4;ui.economy||dpHeight<=126->2;else->1},this)
+        val ticket=++generation
+        pending=true
+        if(!SceneCache.load(context,file,MotionPolicy.sample(dpHeight,ui.motion.profile()),this,ticket))pending=false
     }
-    fun present(bitmap:Bitmap){
-        if(!isAttachedToWindow||picture!=null)return
-        picture=bitmap
-        invalidate()
-        if(dpHeight>130&&!ui.economy&&ValueAnimator.areAnimatorsEnabled()){
-            alpha=.54f
-            when(ui.style){
-                "paper"->translationX=-ui.dp(14).toFloat()
-                "koi"->translationY=ui.dp(7).toFloat()
-                "pop"->{scaleX=.91f;scaleY=.91f}
-                "signal"->scaleY=.65f
-            }
-            animate().alpha(1f).translationX(0f).translationY(0f).scaleX(1f).scaleY(1f)
-                .setDuration(if(ui.style=="koi")480 else 270).start()
+    override fun onAttachedToWindow(){super.onAttachedToWindow();requestScene()}
+    override fun onVisibilityAggregated(isVisible:Boolean){
+        super.onVisibilityAggregated(isVisible)
+        if(isVisible)requestScene() else{
+            generation++;pending=false;SceneCache.cancel(this);ui.motion.cancel(this)
         }
     }
+    fun decodeFailed(ticket:Long){if(ticket==generation)pending=false}
+    fun present(bitmap:Bitmap,ticket:Long){
+        if(ticket!=generation)return
+        pending=false
+        if(!isAttachedToWindow||windowVisibility!=View.VISIBLE||!isShown||picture!=null)return
+        picture=bitmap;updateGeometry();invalidate()
+        // Never animate a routine data refresh; callers opt in for a meaningful event.
+        if(animateEntrance){animateEntrance=false;ui.motion.enter(this)}
+    }
     override fun onDetachedFromWindow(){
-        animate().cancel();picture=null
+        generation++;pending=false;SceneCache.cancel(this);ui.motion.cancel(this);picture=null
         super.onDetachedFromWindow()
     }
-    override fun onDraw(canvas:Canvas){
+    override fun onSizeChanged(w:Int,h:Int,oldw:Int,oldh:Int){super.onSizeChanged(w,h,oldw,oldh);updateGeometry()}
+    private fun updateGeometry(){
         val b=picture?:return
-        // Preserve aspect ratio with at most a small crop, even on tablets.
+        if(width<=0||height<=0)return
+        // Preserve the same baseline art composition, computed only when size/image changes.
         val scale=min(width*1.04f/b.width,height*1.08f/b.height)
         val x=(width-b.width*scale)/2f;val y=(height-b.height*scale)/2f
         dst.set(x,y,width-x,height-y)
+    }
+    override fun onDraw(canvas:Canvas){
+        val b=picture?:return
+        if(dst.isEmpty)updateGeometry()
         canvas.drawBitmap(b,null,dst,brush)
     }
 }

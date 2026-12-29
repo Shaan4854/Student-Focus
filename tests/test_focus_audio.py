@@ -86,16 +86,23 @@ class FocusAudio(unittest.TestCase):
 
     def test_timer_actions_are_scoped_to_original_visible_session(self):
         boundary = FOCUS.split("private fun timerIntent(", 1)[1].split("private fun history(", 1)[0]
-        self.assertIn("FocusTimerIntent.matches(startWall,sequence,current.startWall,seq)", boundary)
-        self.assertIn("timerIntent(a,startWall,sequence)?:return", boundary)
-        self.assertIn("fun safeCommit(){if(timerIntent(a,startWall,sequence)!=null)commit()}", boundary)
+        self.assertIn("FocusTimerIntent.matchesId(id,sequence,current.id,current.sequence)", boundary)
+        self.assertIn("timerIntent(a,id,sequence)?:return", boundary)
+        self.assertIn("fun safeCommit(){if(timerIntent(a,id,sequence)!=null)commit()}", boundary)
         self.assertIn("setPositiveButton(action){_,_->safeCommit()}", boundary)
         self.assertIn("if(pausing&&!reflect){safeCommit();return}", boundary)
-        self.assertIn('val snapSequence=prefs.getLong("session_seq",0L)', FOCUS)
-        for call in ("confirmStop(a,true,snap.startWall,snapSequence)",
-                     "confirmStop(a,false,snap.startWall,snapSequence)",
-                     "if(timerIntent(a,snap.startWall,snapSequence)!=null)attempt(a){SessionStore.resume(a)"):
+        for call in ("confirmStop(a,true,snap.id,snap.sequence)",
+                     "confirmStop(a,false,snap.id,snap.sequence)",
+                     "SessionStore.pauseIfCurrent(a,snap.id,snap.sequence)",
+                     "SessionStore.resumeIfCurrent(a,snap.id,snap.sequence)",
+                     "SessionStore.endIfCurrent(a,snap.id,snap.sequence)",
+                     "receipt(a,snap.id)"):
             self.assertIn(call, FOCUS)
+        ledger = (SRC / "SessionStore.kt").read_text()
+        for operation in ("pauseIfCurrent", "resumeIfCurrent", "endIfCurrent"):
+            method = ledger.split("@Synchronized fun " + operation + "(",1)[1].split("\n    }",1)[0]
+            self.assertIn("current(c,id,sequence)?:return false",method)
+        self.assertIn("it.id==id&&it.sequence==sequence",ledger)
         self.assertIn("importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO", CONTROLS)
 
 if __name__ == "__main__":

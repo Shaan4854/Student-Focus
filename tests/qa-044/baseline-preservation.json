@@ -1,0 +1,43 @@
+{
+  "baseline_zip_sha256": "2d90c521b3e49c21c54f9fe493acb0fb901cb97b28dc24692a10b1355ffa0cff",
+  "source_only": true,
+  "passed_checks": [
+    "source_manifest_source_package",
+    "source_manifest_top_security_declarations",
+    "source_manifest_app_security_attrs",
+    "source_manifest_components_and_metadata",
+    "app/src/main/res/xml/device_admin.xml",
+    "app/src/main/res/xml/guard_service.xml",
+    "app/src/main/res/xml/backup_rules.xml",
+    "app/src/main/res/xml/data_extraction_rules.xml",
+    "15 original artwork/audio/license assets unchanged",
+    "FocusStore.kt DB identity/version/DDL unchanged",
+    "SessionStore.kt DB identity/version/DDL unchanged",
+    "Core.kt byte-identical",
+    "GranularClassifier.kt byte-identical",
+    "GuardUsageState.kt byte-identical",
+    "GuardService.kt byte-identical",
+    "StrictFocus.kt byte-identical",
+    "FocusTimerIntent.kt byte-identical",
+    "NotificationFocus.kt byte-identical",
+    "FocusAudioPolicy.kt byte-identical",
+    "FocusAudio.kt byte-identical",
+    "FocusStore.kt byte-identical",
+    "SessionStore.kt byte-identical",
+    "Platform.kt byte-identical",
+    "UpdateChecker.kt byte-identical",
+    "No archived baseline test file removed"
+  ],
+  "hard_blockers": [],
+  "needs_independent_review": [],
+  "changed_app_or_tools": [],
+  "added_app_or_test_or_tools": [],
+  "literal_preference_keys_added": [],
+  "disposition": "UNCHANGED_CONTRACTS",
+  "limitations": [
+    "Source-only comparison; staged Lab manifest/APK/signer must be separately verified.",
+    "Raw Kotlin fingerprints flag changes, not prove safe behavior. Approved narrow behavior edits require tests.",
+    "Literal SQL/key extraction is not a Kotlin AST parse; compare schema and migration tests independently.",
+    "No completeness, runtime, battery, 200% font or retail compatibility claim."
+  ]
+}

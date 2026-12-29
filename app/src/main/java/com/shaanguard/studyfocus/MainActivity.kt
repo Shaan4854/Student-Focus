@@ -10,8 +10,9 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.animation.ValueAnimator
-import android.view.animation.OvershootInterpolator
+import android.os.PowerManager
+import android.database.ContentObserver
+import android.provider.Settings
 import android.text.*
 import android.text.InputType
 import android.view.*
@@ -31,24 +32,54 @@ class MainActivity : Activity() {
     lateinit var ui:UiKit
         private set
     private lateinit var surface:FrameLayout
+    private var shellRoot:LinearLayout?=null
+    private lateinit var settingsShortcut:FrameLayout
+    private lateinit var navigation:LinearLayout
+    private lateinit var navPill:View
+    private data class NavItem(val root:LinearLayout,val icon:FieldIcon,val label:TextView)
+    private val navItems=linkedMapOf<String,NavItem>()
+    private var navigationPage:String?=null
+    private var livePageRefresh:(()->Long?)?=null
+    private var liveBoundary:Long?=null
+    private var protectionSubscription:AutoCloseable?=null
+    private var scaleListening=false
+    private var explicitThemeRequest=false
+    private var animateThemeOnce=false
     private var tabScroll=mutableMapOf<String,Int>()
     private var started=false
     private var displayed:View?=null
     private val main=Handler(Looper.getMainLooper())
     private var resumed=false
-    private var previousNav=-1
     private var tabChanged=false
     private var ruleFilter="All"
     private var rulePage=0
     private var todayBoundary=Long.MAX_VALUE
     private var clockListening=false
-    private val clockChange=object:BroadcastReceiver(){
-        override fun onReceive(c:Context,i:Intent){if(resumed){main.removeCallbacks(repaint);main.post(repaint)}}
+    private val scaleObserver=object:ContentObserver(main){
+        override fun onChange(selfChange:Boolean){
+            if(resumed&&::ui.isInitialized&&!ui.motion.profile().animate)ui.motion.stopAll()
+        }
     }
-    private val repaint=Runnable{if(resumed && (tab=="today"||tab=="settings"))refresh()}
+    private val clockChange=object:BroadcastReceiver(){
+        override fun onReceive(c:Context,i:Intent){
+            if(!resumed)return
+            if(i.action==PowerManager.ACTION_POWER_SAVE_MODE_CHANGED){
+                ui.motion.stopAll()
+                if(ui.economy)SceneCache.trim()
+                shellRoot?.let{ui.backdrop(it)}
+                (displayed as? ScrollView)?.let{ui.backdrop(it)}
+            }
+            requestLiveRefresh()
+        }
+    }
+    private val repaint=Runnable{if(resumed)refreshLivePage()}
+    private val boundaryRepaint=Runnable{if(resumed)refreshLivePage()}
+    private fun requestLiveRefresh(){main.removeCallbacks(repaint);main.post(repaint)}
     private val listener=SharedPreferences.OnSharedPreferenceChangeListener{_,key->
-        if(resumed && key in setOf("guard_health_changed","session_seq","pause_until_wall","consented","protection_enabled")){
-            main.removeCallbacks(repaint);main.post(repaint)
+        if(resumed&&key in setOf("guard_health_changed","session_seq","pause_until_wall","consented","protection_enabled",FocusStore.RULES_REVISION))requestLiveRefresh()
+        if(resumed&&key in setOf(MotionPolicy.PREF_QUALITY,MotionPolicy.PREF_REDUCE,"economy")){
+            ui.motion.stopAll()
+            if(ui.economy)SceneCache.trim()
         }
     }
     private var registeredBack:Any?=null
@@ -75,6 +106,7 @@ class MainActivity : Activity() {
             store.prefs.edit().putString(UiKit.THEME_KEY,"paper").apply()
         tab=(state?.getString("page")?:if(intent?.action==NotificationManager.ACTION_AUTOMATIC_ZEN_RULE)"settings" else intent?.getStringExtra("tab")?:"today").lowercase(Locale.ROOT).takeIf{it in pages}?:"today"
         state?.getIntArray("offsets")?.forEachIndexed{i,n->if(i<pages.size)tabScroll[pages[i]]=n}
+        animateThemeOnce=state?.getBoolean("explicit_theme_transition",false)==true
         applyDisplayTheme()
         refresh()
     }
@@ -90,25 +122,52 @@ class MainActivity : Activity() {
     override fun onResume(){
         super.onResume();resumed=true;store.prefs.registerOnSharedPreferenceChangeListener(listener)
         NotificationFocus.reconcile(this)
+        // Runtime protection snapshots are event-driven; no permanent listener or polling.
+        protectionSubscription=ProtectionRuntime.subscribe{requestLiveRefresh()}
+        scaleListening=runCatching{
+            contentResolver.registerContentObserver(Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE),false,scaleObserver)
+            true
+        }.getOrDefault(false)
         val filter=IntentFilter().apply{
             addAction(Intent.ACTION_TIME_CHANGED);addAction(Intent.ACTION_TIMEZONE_CHANGED);addAction(Intent.ACTION_DATE_CHANGED)
+            addAction(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED)
             if(Build.VERSION.SDK_INT>=35){
                 addAction(NotificationManager.ACTION_AUTOMATIC_ZEN_RULE_STATUS_CHANGED)
                 addAction(NotificationManager.ACTION_NOTIFICATION_POLICY_ACCESS_GRANTED_CHANGED)
             }
         }
         clockListening=runCatching{if(Build.VERSION.SDK_INT>=33)registerReceiver(clockChange,filter,Context.RECEIVER_NOT_EXPORTED) else registerReceiver(clockChange,filter);true}.getOrDefault(false)
-        if(started)refresh();started=true
+        if(started||livePageRefresh!=null)refreshLivePage(forceUnbound=started)else scheduleLiveBoundary()
+        started=true
         if(!packageName.endsWith(".lab")&&store.prefs.getBoolean(UpdateChecker.OPT_IN,false))checkUpdates(false)
     }
-    override fun onPause(){resumed=false;store.prefs.unregisterOnSharedPreferenceChangeListener(listener);if(clockListening)unregisterReceiver(clockChange);clockListening=false;main.removeCallbacks(repaint);super.onPause()}
-    override fun onSaveInstanceState(out:Bundle){rememberScroll();out.putString("page",tab);out.putIntArray("offsets",pages.map{tabScroll[it]?:0}.toIntArray());super.onSaveInstanceState(out)}
+    override fun onPause(){
+        resumed=false;store.prefs.unregisterOnSharedPreferenceChangeListener(listener)
+        protectionSubscription?.close();protectionSubscription=null
+        if(clockListening)unregisterReceiver(clockChange);clockListening=false
+        if(scaleListening)contentResolver.unregisterContentObserver(scaleObserver);scaleListening=false
+        main.removeCallbacks(repaint);main.removeCallbacks(boundaryRepaint);ui.motion.stopAll()
+        runCatching{SessionStore.checkpoint(this)}
+        super.onPause()
+    }
+    override fun onWindowFocusChanged(hasFocus:Boolean){
+        super.onWindowFocusChanged(hasFocus)
+        if(!hasFocus&&::ui.isInitialized)ui.motion.stopAll()
+        if(hasFocus&&resumed&&animateThemeOnce){
+            animateThemeOnce=false;displayed?.let{ui.motion.enter(it)}
+        }
+    }
+    override fun onSaveInstanceState(out:Bundle){
+        rememberScroll();out.putString("page",tab);out.putIntArray("offsets",pages.map{tabScroll[it]?:0}.toIntArray())
+        if(explicitThemeRequest){out.putBoolean("explicit_theme_transition",true);explicitThemeRequest=false}
+        super.onSaveInstanceState(out)
+    }
     override fun onNewIntent(i:Intent){super.onNewIntent(i);setIntent(i);if(i.action==NotificationManager.ACTION_AUTOMATIC_ZEN_RULE)navigate("settings")else i.getStringExtra("tab")?.let{navigate(it)}}
     override fun onTrimMemory(level:Int){
         super.onTrimMemory(level)
         if(level>=android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW)SceneCache.trim()
     }
-    override fun onDestroy(){workers.shutdownNow();super.onDestroy()}
+    override fun onDestroy(){protectionSubscription?.close();protectionSubscription=null;main.removeCallbacks(repaint);main.removeCallbacks(boundaryRepaint);if(::ui.isInitialized)ui.motion.stopAll();workers.shutdownNow();super.onDestroy()}
     override fun onBackPressed(){if(tab!="today")navigate("today") else super.onBackPressed()}
     @Deprecated("Framework delegate")
     override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?){
@@ -119,14 +178,39 @@ class MainActivity : Activity() {
     fun navigate(tab:String){
         val next=tab.lowercase(Locale.ROOT);if(next !in pages)return
         if(next==this.tab && displayed!=null)return
-        previousNav=tabs.indexOf(this.tab);tabChanged=true;rememberScroll();this.tab=next;displayed=null;refresh()
+        tabChanged=true;rememberScroll();this.tab=next;displayed=null;refresh()
     }
-    fun refreshTop(){ tabScroll[tab]=0;displayed=null;refresh() }
-    fun refresh(){
-        if(isFinishing || isDestroyed)return
-        rememberScroll()
+    fun refreshTop(){tabScroll[tab]=0;displayed=null;refresh()}
+
+    /** A page may bind its own native labels during construction. The callback updates
+     * only the visible page and returns the next absolute wall-clock data boundary. */
+    fun bindLivePageRefresh(update:()->Long?){livePageRefresh=update}
+    private fun refreshLivePage(forceUnbound:Boolean=false){
+        if(!resumed||isFinishing||isDestroyed)return
+        val update=livePageRefresh
+        if(update!=null&&displayed?.isAttachedToWindow==true){
+            liveBoundary=update()
+            scheduleLiveBoundary()
+        }else if(forceUnbound||tab=="today"||tab=="settings")refresh()
+    }
+    private fun scheduleLiveBoundary(){
+        // Do not remove a fresh runtime event posted during an in-place update.
+        main.removeCallbacks(boundaryRepaint)
+        if(!resumed)return
+        val now=System.currentTimeMillis()
+        val until=pauseUntil().takeIf{it>now}?:Long.MAX_VALUE
+        val pageBoundary=liveBoundary?.takeIf{it>now}?:Long.MAX_VALUE
+        val next=minOf(until,pageBoundary,if(tab=="today"&&todayBoundary>now)todayBoundary else Long.MAX_VALUE)
+        if(next!=Long.MAX_VALUE)main.postDelayed(boundaryRepaint,(next-now)+80L)
+    }
+
+    /** Header, content host and navigation are created once for this Activity appearance.
+     * Page edits may still replace page content, but never destroy the stable nav controls. */
+    private fun ensureShell(){
+        if(shellRoot!=null)return
         val outer=ui.column().apply{ui.backdrop(this)}
-        // On edge-to-edge targets keep the app content outside the system bars/cutout.
+        shellRoot=outer
+        // Keep the stock system insets and system navigation available at all times.
         if(Build.VERSION.SDK_INT>=30){
             window.setDecorFitsSystemWindows(false)
             outer.setOnApplyWindowInsetsListener{v,ins->
@@ -134,22 +218,90 @@ class MainActivity : Activity() {
                 v.setPadding(bars.left,bars.top,bars.right,bars.bottom);ins
             }
         }
-        setContentView(outer)
         val header=ui.horizontal();ui.pad(header,18,1,8,1)
         val brand=ui.horizontal();brand.gravity=Gravity.CENTER_VERTICAL
         brand.addView(ui.symbol(ui.skinGlyph,ui.lime,ui.deep,29),LinearLayout.LayoutParams(ui.dp(29),ui.dp(29)))
-        val label=ui.text(if(ui.style=="orbit")"student focus" else if(ui.style=="pop")"STUDENT FOCUS" else "Student Focus",18,ui.ink,760);if(ui.style!="orbit")label.typeface=ui.displayFace(if(ui.style=="koi")400 else 700);label.letterSpacing=-.035f;ui.pad(label,7,0,0,0);brand.addView(label)
+        val label=ui.text(if(ui.style=="orbit")"student focus" else if(ui.style=="pop")"STUDENT FOCUS" else "Student Focus",18,ui.ink,760)
+        if(ui.style!="orbit")label.typeface=ui.displayFace(if(ui.style=="koi")400 else 700)
+        label.letterSpacing=-.035f;ui.pad(label,7,0,0,0);brand.addView(label)
         header.addView(brand,LinearLayout.LayoutParams(0,-2,1f))
-        val settings=FrameLayout(this).apply{
-            ui.ripple(this,if(tab=="settings")ui.soft else Color.TRANSPARENT,22);ui.tactile(this)
-            contentDescription=if(tab=="settings")"Settings, selected" else "Open settings"
-            isFocusable=true;setOnClickListener{navigate("settings")}
-            addView(FieldIcon(context,"settings",ui.ink),FrameLayout.LayoutParams(ui.dp(23),ui.dp(23),Gravity.CENTER))
+        settingsShortcut=FrameLayout(this).apply{
+            ui.ripple(this,Color.TRANSPARENT,22);ui.tactile(this);minimumWidth=ui.dp(48);minimumHeight=ui.dp(48)
+            contentDescription="Open settings";isFocusable=true;setOnClickListener{navigate("settings")}
+            addView(FieldIcon(context,"settings",ui.ink).apply{importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO},FrameLayout.LayoutParams(ui.dp(23),ui.dp(23),Gravity.CENTER))
         }
-        val appearance=FrameLayout(this).apply{ui.ripple(this,Color.TRANSPARENT,22);contentDescription="Choose a visual theme";isFocusable=true;setOnClickListener{themePicker()};addView(FieldIcon(context,"spark",ui.accent),FrameLayout.LayoutParams(ui.dp(21),ui.dp(21),Gravity.CENTER))}
+        val appearance=FrameLayout(this).apply{
+            ui.ripple(this,Color.TRANSPARENT,22);contentDescription="Choose a visual theme"
+            minimumWidth=ui.dp(48);minimumHeight=ui.dp(48);isFocusable=true;ui.tactile(this);setOnClickListener{themePicker()}
+            addView(FieldIcon(context,"spark",ui.accent).apply{importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO},FrameLayout.LayoutParams(ui.dp(21),ui.dp(21),Gravity.CENTER))
+        }
         header.addView(appearance,LinearLayout.LayoutParams(ui.dp(48),ui.dp(48)))
-        header.addView(settings,LinearLayout.LayoutParams(ui.dp(48),ui.dp(48)));outer.addView(header)
+        header.addView(settingsShortcut,LinearLayout.LayoutParams(ui.dp(48),ui.dp(48)));outer.addView(header)
         surface=FrameLayout(this);outer.addView(surface,LinearLayout.LayoutParams(-1,0,1f))
+        ui.divider(outer)
+        val bar=FrameLayout(this);bar.setBackgroundColor(ui.surface)
+        navigation=ui.horizontal();navigation.gravity=Gravity.CENTER;ui.pad(navigation,4,2,4,2)
+        navPill=View(this).apply{
+            background=ui.box(if(ui.style=="orbit")ui.soft else ui.skinAction,18)
+            importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO;visibility=View.INVISIBLE
+        }
+        bar.addView(navPill,FrameLayout.LayoutParams(ui.dp(52),ui.dp(28),Gravity.TOP or Gravity.LEFT).apply{topMargin=ui.dp(4)})
+        for(key in tabs){
+            val item=ui.column();item.gravity=Gravity.CENTER;item.minimumHeight=ui.dp(53);item.isFocusable=true;ui.ripple(item,Color.TRANSPARENT,15)
+            val icon=FieldIcon(this,if(key=="today")ui.skinGlyph else if(key=="plan")"calendar" else key,ui.muted)
+            icon.importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            item.addView(icon,LinearLayout.LayoutParams(ui.dp(21),ui.dp(21)));ui.gap(item,3)
+            val name=key.replaceFirstChar{it.uppercaseChar()}
+            val labelView=ui.text(name,12,ui.muted,500)
+            labelView.gravity=Gravity.CENTER;labelView.textAlignment=View.TEXT_ALIGNMENT_CENTER
+            labelView.importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            item.addView(labelView,LinearLayout.LayoutParams(-1,-2));item.contentDescription=name
+            item.setOnClickListener{navigate(key)}
+            navItems[key]=NavItem(item,icon,labelView)
+            navigation.addView(item,LinearLayout.LayoutParams(0,-2,1f))
+        }
+        bar.addView(navigation,FrameLayout.LayoutParams(-1,-2));outer.addView(bar)
+        navigation.addOnLayoutChangeListener{_,l,t,r,b,ol,ot,orr,ob->
+            if(r-l!=orr-ol||b-t!=ob-ot||navPill.visibility!=View.VISIBLE)positionPill(false)
+        }
+        setContentView(outer)
+    }
+    private fun positionPill(animate:Boolean){
+        val target=navItems[tab]?.root
+        if(target==null||navigation.width==0||target.width==0){
+            ui.motion.cancel(navPill);navPill.visibility=View.INVISIBLE;return
+        }
+        val dest=target.left+(target.width-ui.dp(52))/2f
+        val wasVisible=navPill.visibility==View.VISIBLE
+        navPill.visibility=View.VISIBLE
+        if(animate&&wasVisible)ui.motion.animate(navPill,MotionKind.NAVIGATION,translationX=dest)
+        else {ui.motion.cancel(navPill);navPill.translationX=dest}
+    }
+    private fun updateNavigation(animate:Boolean){
+        if(navigationPage==tab)return
+        navigationPage=tab
+        val settings=tab=="settings";settingsShortcut.isSelected=settings
+        settingsShortcut.contentDescription=if(settings)"Settings, selected" else "Open settings"
+        ui.ripple(settingsShortcut,if(settings)ui.soft else Color.TRANSPARENT,22)
+        for((key,item)in navItems){
+            val chosen=key==tab
+            val name=key.replaceFirstChar{it.uppercaseChar()}
+            item.root.isSelected=chosen;item.root.contentDescription=if(chosen)"$name, current tab" else name
+            item.icon.tint=if(chosen)if(ui.style=="orbit")ui.accent else ui.skinActionInk else ui.muted
+            item.label.setTextColor(if(chosen)ui.accent else ui.muted)
+            item.label.typeface=if(Build.VERSION.SDK_INT>=28)android.graphics.Typeface.create(android.graphics.Typeface.create("sans-serif",0),if(chosen)730 else 500,false)
+                else android.graphics.Typeface.create("sans-serif-medium",if(chosen)android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
+        }
+        positionPill(animate)
+    }
+    fun refresh(){
+        if(isFinishing||isDestroyed)return
+        rememberScroll();ensureShell()
+        val entering=tabChanged
+        tabChanged=false;livePageRefresh=null;liveBoundary=null
+        // Detach previous page before reading new prefs (e.g. final volume on hide).
+        // Nav focus and shell identity are unaffected by this data rebind.
+        surface.removeAllViews()
         val v=when(tab){
             "focus"->FocusPages.focus(this)
             "plan"->FocusPages.planner(this)
@@ -158,40 +310,14 @@ class MainActivity : Activity() {
             "settings"->settingsPage()
             else->if(ui.style=="orbit")todayPage()else themedTodayPage()
         }
-        displayed=v;if(Build.VERSION.SDK_INT>=28)v.accessibilityPaneTitle=tab.replaceFirstChar{it.uppercaseChar()};surface.addView(v);if(v is ScrollView){val y=tabScroll[tab]?:0;if(y>0)v.post{v.scrollTo(0,y)}}
-        val animateTransition=tabChanged && !ui.economy && ValueAnimator.areAnimatorsEnabled()
-        if(animateTransition){v.alpha=.76f;v.translationY=ui.dp(6).toFloat();v.animate().alpha(1f).translationY(0f).setDuration(190).start()}
-        val previous=previousNav;tabChanged=false;previousNav=-1
-        ui.divider(outer);val bar=FrameLayout(this);bar.setBackgroundColor(ui.surface)
-        val nav=ui.horizontal();nav.gravity=Gravity.CENTER;ui.pad(nav,4,2,4,2)
-        val which=tabs.indexOf(tab);val pill=View(this).apply{background=ui.box(if(ui.style=="orbit")ui.soft else ui.skinAction,18);importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO}
-        if(which>=0)bar.addView(pill,FrameLayout.LayoutParams(ui.dp(52),ui.dp(28)).apply{topMargin=ui.dp(4)})
-        for(key in tabs){
-            val chosen=key==tab
-            val item=ui.column();item.gravity=Gravity.CENTER;item.minimumHeight=ui.dp(53);item.isFocusable=true;ui.ripple(item,Color.TRANSPARENT,15)
-            val icon=FieldIcon(this,if(key=="today")ui.skinGlyph else if(key=="plan")"calendar" else key,if(chosen)if(ui.style=="orbit")ui.accent else ui.skinActionInk else ui.muted);icon.importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            item.addView(icon,LinearLayout.LayoutParams(ui.dp(21),ui.dp(21)));ui.gap(item,3)
-            val title=key.replaceFirstChar{it.uppercaseChar()};val labelView=ui.text(title,12,if(chosen)ui.accent else ui.muted,if(chosen)730 else 500)
-            labelView.gravity=Gravity.CENTER;labelView.textAlignment=View.TEXT_ALIGNMENT_CENTER;labelView.importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO;item.addView(labelView,LinearLayout.LayoutParams(-1,-2))
-            item.contentDescription=if(chosen)"$title, current tab" else title;item.isSelected=chosen;item.setOnClickListener{navigate(key)}
-            nav.addView(item,LinearLayout.LayoutParams(0,-2,1f))
-        };bar.addView(nav,FrameLayout.LayoutParams(-1,-2));outer.addView(bar)
-        if(which>=0)bar.addOnLayoutChangeListener(object:View.OnLayoutChangeListener{
-            override fun onLayoutChange(v:View,l:Int,t:Int,r:Int,b:Int,ol:Int,ot:Int,orr:Int,ob:Int){
-                bar.removeOnLayoutChangeListener(this)
-                fun at(i:Int):Float{val child=nav.getChildAt(i);return child.left+(child.width-ui.dp(52))/2f}
-                val dest=at(which);pill.translationX=if(animateTransition&&previous in tabs.indices)at(previous) else dest
-                if(pill.translationX!=dest)pill.animate().translationX(dest).setDuration(245).setInterpolator(OvershootInterpolator(.6f)).start()
-            }
-        })
-        updateBack()
-        if(tab=="today"||tab=="settings"){
-            main.removeCallbacks(repaint)
-            val now=System.currentTimeMillis()
-            val until=pauseUntil().takeIf{it>now}?:Long.MAX_VALUE
-            val next=minOf(until,if(tab=="today")todayBoundary else Long.MAX_VALUE)
-            if(next!=Long.MAX_VALUE)main.postDelayed(repaint,(next-now).coerceAtLeast(0L)+80L)
-        }
+        displayed=v
+        if(Build.VERSION.SDK_INT>=28)v.accessibilityPaneTitle=tab.replaceFirstChar{it.uppercaseChar()}
+        surface.addView(v,FrameLayout.LayoutParams(-1,-1))
+        if(v is ScrollView){val y=tabScroll[tab]?:0;if(y>0)v.post{if(displayed===v)v.scrollTo(0,y)}}
+        if(entering)ui.motion.enter(v)
+        updateNavigation(entering);updateBack()
+        liveBoundary=livePageRefresh?.invoke()
+        scheduleLiveBoundary()
     }
     private fun title(c:LinearLayout,index:String,title:String,summary:String=""){
         val row=ui.horizontal()
@@ -208,16 +334,119 @@ class MainActivity : Activity() {
     private fun pauseUntil()=store.prefs.getLong("pause_until_wall",0L)
     private fun enabled()=store.prefs.getBoolean("protection_enabled",false)
     private fun consented()=store.prefs.getBoolean("consented",false)
-    private fun health():Pair<String,String>{
-        val ms=pauseUntil()-System.currentTimeMillis()
-        return when{
-            !consented()->"Not set up" to "Your timer works without permissions. App rules need your consent."
-            !enabled()->"Off" to "Your rules are saved, but protection is switched off."
-            !Platform.isAccessibilityEnabled(this)->"Permission is off" to "Accessibility access is off in Android settings. App rules aren't running."
-            !GuardService.connected->"Not connected" to "Android has not connected the protection service. App rules aren't running."
-            ms>0->"Paused" to "App rules are paused until "+java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(pauseUntil()))+"."
-            else->"Connected" to "Protection is connected. Only the rules you enabled can intervene."
+    /** Read one authoritative snapshot; unavailable inputs remain unknown, never protected. */
+    internal fun protectionSnapshot():ProtectionSnapshot {
+        val revision=store.prefs.getLong(FocusStore.RULES_REVISION,0L)
+        val rules=runCatching{store.rules()}.getOrNull()
+        return protectionSnapshot(rules,revision)
+    }
+    private fun protectionSnapshot(knownRules:List<Rule>?,rulesReadRevision:Long):ProtectionSnapshot{
+        val focus=runCatching{SessionStore.snapshot(this)}
+        return ProtectionStatus.read(this,knownRules,focus.getOrNull(),focusKnown=focus.isSuccess,rulesReadRevision=rulesReadRevision)
+    }
+    private fun health():Pair<String,String> = protectionSnapshot().let{it.headline to it.detail}
+    private data class TrustRow(val heading:TextView,val detail:TextView)
+    private fun trustRow(parent:LinearLayout,title:String,detail:String,click:(()->Unit)?=null):TrustRow{
+        // Reusable calm utility row; no textured hero effects for every status item.
+        val row=ui.column().apply{ui.ripple(this,ui.surface,ui.skinRound,ui.line);ui.pad(this,12,11);minimumHeight=ui.dp(58)}
+        val head=ui.text(title,16,ui.ink,700)
+        val desc=ui.text(detail,14,ui.muted)
+        if(click!=null){
+            val top=ui.horizontal();top.addView(head,LinearLayout.LayoutParams(0,-2,1f))
+            top.addView(ui.text("›",22,ui.accent,600).apply{importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO})
+            row.addView(top);row.isFocusable=true;ui.tactile(row);row.setOnClickListener{click()}
+        }else row.addView(head)
+        ui.gap(row,4);row.addView(desc)
+        parent.addView(row);ui.gap(parent,6)
+        return TrustRow(head,desc)
+    }
+    private fun applyText(view:TextView,value:String){if(view.text.toString()!=value)view.text=value}
+    private fun applyStatus(row:TrustRow,snapshot:ProtectionSnapshot){
+        applyText(row.heading,"Protection · "+snapshot.headline)
+        applyText(row.detail,snapshot.detail)
+    }
+    private fun timestamp(ms:Long)=java.text.DateFormat.getDateTimeInstance(
+        java.text.DateFormat.MEDIUM,java.text.DateFormat.SHORT).format(java.util.Date(ms))
+
+    /** An on-demand snapshot, no content logs, permission mutation, system overlay, or polling. */
+    fun showProtectionDiagnostics(){
+        val box=ui.column();ui.pad(box,19,8,19,14)
+        val scroll=ui.scroll(box)
+        val dialog=AlertDialog.Builder(this).setTitle("Protection diagnostics").setView(scroll)
+            .setNegativeButton("Close",null).setPositiveButton("Refresh",null).create()
+        fun draw(){
+            val revision=store.prefs.getLong(FocusStore.RULES_REVISION,0L)
+            val rs=runCatching{store.rules()}.getOrNull()
+            val s=protectionSnapshot(rs,revision)
+            box.removeAllViews()
+            applyStatus(trustRow(box,"",""),s)
+            box.addView(ui.text("Checked locally: "+timestamp(System.currentTimeMillis())+". A saved or scheduled rule does not prove a distraction is currently blocked.",14,ui.muted))
+            ui.section(box,"Android access")
+            val permission=when(s.permission){
+                ProtectionPermission.GRANTED->"On in Android"
+                ProtectionPermission.DENIED->"Off in Android"
+                else->"Unverified"
+            }
+            trustRow(box,"Accessibility · $permission",when(s.permission){
+                ProtectionPermission.GRANTED->"Allows recognition of the selected app and supported visible controls. Service connection is separate."
+                ProtectionPermission.DENIED->"App boundaries cannot run without this permission. Your timer still works."
+                else->"Android access could not be verified. Do not rely on app boundaries."
+            }){
+                dialog.dismiss()
+                if(!consented())disclosure()
+                else if(!Platform.openAccessibilitySettings(this))accessSettingsHelp()
+            }
+            trustRow(box,"Service · "+when(s.connection){
+                ProtectionLink.LOADING->"Loading rules"
+                ProtectionLink.LOADED->"Connected"
+                ProtectionLink.FAILED->"Could not load rules"
+                ProtectionLink.DISCONNECTED->"Disconnected"
+                else->"Not seen"
+            },"Android's service listing: "+when(s.boundListed){true->"Listed";false->"Not listed";null->"Unverified"}+". Authorization, service connection and proven blocking are separate. Review Android settings if connection is missing.")
+            trustRow(box,"Android App info","On vivo/Funtouch OS, per-app background options may vary. Permission on is not proof the service is connected. Review Android's own settings if protection keeps disconnecting."){
+                dialog.dismiss()
+                if(!runCatching{
+                    startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,android.net.Uri.fromParts("package",packageName,null)));true
+                }.getOrDefault(false))notice("App info unavailable","Open Android Settings → Apps → Student Focus Lab RC → App info. Options vary by phone. Keep Android recovery controls available.")
+            }
+            val usage=when(s.usageAccess){true->"Available";false->"Unavailable";null->"Not verified by current rules"}
+            trustRow(box,"Usage Access · $usage","Optional for daily limits. Android's usage totals are estimates."){dialog.dismiss();usageDisclosure()}
+            trustRow(box,"Quiet notifications",NotificationFocus.settingsSummary(this)){dialog.dismiss();NotificationFocus.showControls(this) { refresh() }}
+            trustRow(box,"Uninstall reminder · "+if(Platform.isAdmin(this))"On" else "Not active or unverified",
+                "Voluntary Device Admin adds uninstall friction only. Android can deactivate it at any time."){dialog.dismiss();navigate("settings") }
+            ui.section(box,"Rule evidence")
+            box.addView(ui.text(if(s.rulesKnown)"${s.enabledCount} enabled · ${s.dueCount} due by schedule · ${s.readyCount} ready · ${s.experimentalCount} experimental" else "Saved rule count is unverified",14,ui.ink,650))
+            ui.gap(box,5)
+            box.addView(ui.text(if(s.interventionCount>0)"A current in-app interruption is verified." else "No current interruption is verified. Rules may act only when reliable window evidence is available.",14,ui.muted))
+            val verified=s.verifiedAtMillis?.let(::timestamp)
+            box.addView(ui.text(if(verified==null)"Latest live intervention: not verified" else "Last confirmed intervention: $verified",14,ui.muted))
+            s.nextBoundaryMillis?.let{box.addView(ui.text("Next schedule or timer check: "+timestamp(it),14,ui.muted))}
+            val count=s.rules.size
+            s.rules.take(12).forEach{status->
+                // Do not display observed app content. These statuses describe saved rule IDs.
+                val name=rs?.firstOrNull{it.id==status.ruleId}?.let(::label)?:"Saved rule"
+                trustRow(box,"$name · ${status.headline}",status.detail)
+            }
+            if(count>12)box.addView(ui.text("Showing 12 of $count rule statuses. Open Rules for the rest.",13,ui.muted))
+            ui.section(box,"Recovery")
+            box.addView(ui.text("Home, Android Settings and immediate pause remain available. Experimental filters allow use when a layout is uncertain. Device-specific background behavior can affect connection; do not turn off Android safety protections.",14,ui.muted))
+            ui.gap(box,7)
+            box.addView(ui.action("Open app protection settings",false){dialog.dismiss();navigate("settings")})
+            ui.gap(box,6)
+            box.addView(ui.action("Keep studying without changing permissions",false){dialog.dismiss();navigate("focus")})
         }
+        dialog.show();draw()
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener{draw()}
+    }
+    private fun accessSettingsHelp(){
+        notice("Android Accessibility","Open Android Settings → Accessibility and review Student Focus if you choose. Android may restrict sensitive settings. You do not need this permission to use the timer.")
+    }
+    private fun usageDisclosure(){
+        AlertDialog.Builder(this).setTitle("Allow daily usage estimates?")
+            .setMessage("Student Focus uses Android's app usage history to calculate optional daily limits and show local usage totals. Android's estimates may differ from actual screen time. Usage access is not needed for the timer. You can decline or revoke it in Android.")
+            .setNegativeButton("Not now",null).setPositiveButton("Open Android settings"){_,_->
+                if(!Platform.openUsageSettings(this))notice("Android usage access","Open Android Settings → Special app access → Usage access. The timer and other available rules still work.")
+            }.show()
     }
     private fun studyTime(ms:Long)=when{ms<=0L->"0 min";ms<60_000L->"<1 min";ms<3_600_000L->"${ms/60_000} min";else->"${ms/3_600_000}h ${ms/60_000%60}m"}
     private fun segment(text:String,selected:Boolean,night:Boolean=false,onClick:()->Unit):Button {
@@ -243,151 +472,230 @@ class MainActivity : Activity() {
         badge("shield","Boundary keeper","Enable an app rule ($enabled enabled).",enabled>0)
         AlertDialog.Builder(this).setTitle("Weekly badges").setView(ui.scroll(body)).setPositiveButton("Got it",null).show()
     }
-    private fun todayPage():View{
-        val c=ui.body();val now=ZonedDateTime.now();todayBoundary=now.toLocalDate().plusDays(1).atStartOfDay(now.zone).toInstant().toEpochMilli()
-        title(c,now.format(DateTimeFormatter.ofPattern("EEE d MMM",Locale.getDefault())),"Your orbit.")
-        val active=SessionStore.snapshot(this);val week=SessionStore.lastWeek(this);val all=store.rules();val enabledRules=all.filter{it.enabled};val stops=store.interventionCountToday()
-        var preset=store.prefs.getInt("quick_minutes",25).takeIf{it in setOf(15,25,45)}?:25
-        val hero=FrameLayout(this);hero.background=android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TL_BR,intArrayOf(ui.c("#282344"),ui.c("#574B91"))).apply{cornerRadius=ui.dp(24).toFloat()};hero.clipToOutline=true
-        hero.addView(OrbitalSky(this,ui.dark).apply{importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO},FrameLayout.LayoutParams(-1,-1))
-        val panel=ui.column();ui.pad(panel,13,10,13,12);hero.addView(panel,FrameLayout.LayoutParams(-1,-2))
-        val row=ui.horizontal();val type=ui.column();ui.pad(type,3,0,0,0)
-        val currentTitle=when{active==null->"LAUNCH PAD";active.paused->"SESSION PAUSED";active.phase.rest->"ON A BREAK";else->"FOCUS IN ORBIT"}
-        type.addView(ui.tag(currentTitle,ui.lime));ui.gap(type,4)
-        val timer=ui.text("",40,Color.WHITE,750);timer.letterSpacing=-.05f;type.addView(timer)
-        val tip=ui.text("",13,ui.c("#EEE9FF"),450);ui.gap(type,3);type.addView(tip)
-        row.addView(type,LinearLayout.LayoutParams(0,-2,1f))
-        val seed=OrbitSeed(this)
-        val size=if(resources.configuration.fontScale>1.4f)76 else if(resources.configuration.screenWidthDp<355)94 else 117
-        row.addView(seed,LinearLayout.LayoutParams(ui.dp(size),ui.dp(if(size<100)90 else 102)))
-        seed.isFocusable=true;seed.contentDescription="Orbit seed. Tap for a short study cue."
-        var cue=-1;val cues=listOf("Pick one page to finish.","Keep a rough-work page handy.","Write the first tiny step.")
-        seed.setOnClickListener{cue=(cue+1)%cues.size;tip.text=cues[cue];if(!ui.economy)seed.greet();seed.announceForAccessibility(cues[cue])}
-        panel.addView(row)
-        val choices=ui.horizontal();val options=listOf(15,25,45)
-        val action=ui.action(if(active!=null)"Open session" else "Start $preset min"){
-            if(active==null)runCatching{SessionStore.start(this,"Countdown","Study",preset)}.onFailure{toast("Couldn’t start this session. Check your timer on Focus.")}
-            navigate("focus")
-        };ui.ripple(action,ui.lime,15);action.setTextColor(ui.deep)
-        fun drawPresets(){
-            choices.removeAllViews();timer.text="$preset min";tip.text="One clear stretch of study.";action.text="Start $preset min";seed.pose=options.indexOf(preset)
-            options.forEachIndexed{i,n->
-                val chip=segment("$n min",preset==n,true){
-                    preset=n;store.prefs.edit().putInt("quick_minutes",n).apply();drawPresets();if(!ui.economy)seed.greet()
-                }
-                choices.addView(chip,LinearLayout.LayoutParams(0,-2,1f).apply{if(i>0)marginStart=ui.dp(6)})
-            }
-        }
-        if(active==null){drawPresets();panel.addView(choices);ui.gap(panel,7)}else{
-            val ms=if(active.mode=="Stopwatch")active.elapsed else active.phase.remaining
-            val minutes=if(active.mode=="Stopwatch")ms/60_000 else (ms+59_999)/60_000
-            timer.text="$minutes min";tip.text=active.subject+" · "+if(active.paused)"paused" else if(active.mode=="Stopwatch")"elapsed" else "remaining"
-            seed.pose=if(active.paused)0 else if(active.phase.rest)2 else 1;seed.progress=(1f-active.phase.remaining/active.phase.length.toFloat().coerceAtLeast(1f)).coerceIn(0f,1f)
-            if(!active.paused){
-                val phaseBoundary=active.phase.remaining
-                val minuteBoundary=if(active.mode=="Stopwatch")60_000-active.elapsed%60_000 else (active.phase.remaining%60_000).let{if(it==0L)60_000 else it}
-                todayBoundary=minOf(todayBoundary,System.currentTimeMillis()+minOf(phaseBoundary,minuteBoundary))
-            }
-            val progress=ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal).apply{max=1000;this.progress=(1000*seed.progress).toInt();progressTintList=android.content.res.ColorStateList.valueOf(ui.lime);contentDescription="Current phase: ${(seed.progress*100).toInt()} percent complete"}
-            panel.addView(progress,LinearLayout.LayoutParams(-1,ui.dp(8)));ui.gap(panel,9)
-        }
-        panel.addView(action);c.addView(hero)
-        ui.gap(c,11);val duo=ui.horizontal()
-        fun stat(label:String,value:String,glyph:String,fill:Int,onClick:()->Unit):LinearLayout{
-            val item=ui.column();ui.pad(item,12,11,12,10);ui.ripple(item,fill,17);ui.tactile(item);item.isFocusable=true;item.setOnClickListener{onClick()}
-            val top=ui.horizontal();top.addView(ui.text(label,13,ui.deep,650),LinearLayout.LayoutParams(0,-2,1f));top.addView(FieldIcon(this,glyph,ui.deep),LinearLayout.LayoutParams(ui.dp(18),ui.dp(18)));item.addView(top);ui.gap(item,5)
-            item.addView(ui.text(value,24,ui.deep,760));return item
-        }
-        val logged=week[now.toLocalDate()]?:0;val log=stat("Study today",studyTime(logged),"focus",ui.lavender){navigate("insights")}
-        val badgesEarned=listOf(week.values.sum()>=60_000,week.values.count{it>=60_000}>=3,enabledRules.isNotEmpty()).count{it}
-        val wins=stat("Orbit badges","$badgesEarned / 3","spark",ui.peach){badges(week,all)}
-        duo.addView(log,LinearLayout.LayoutParams(0,-2,1f));duo.addView(wins,LinearLayout.LayoutParams(0,-2,1f).apply{marginStart=ui.dp(8)});c.addView(duo)
-        ui.section(c,"Boundaries")
-        val health=health();ui.lineItem(c,"Protection · "+health.first,when{
-            health.first=="Connected"->"${enabledRules.size} enabled rules · $stops stops today"
-            !consented()->"Set up only if you want help with distracting apps."
-            else->health.second
-        },{navigate("settings")})
-        val next=enabledRules.mapNotNull{r->Rules.nextBoundary(r,now)?.let{r to it}}.minByOrNull{it.second.toInstant()}
-        if(next!=null){val (r,t)=next;todayBoundary=minOf(todayBoundary,t.toInstant().toEpochMilli());val day=if(t.toLocalDate()==now.toLocalDate())"Today" else t.format(DateTimeFormatter.ofPattern("EEE d MMM",Locale.getDefault()))
-            ui.lineItem(c,"Next schedule change","$day, ${stamp(t.toLocalTime())} · ${label(r)}",{navigate("rules")})
-        }else ui.lineItem(c,"Your app rules",if(all.isEmpty())"No rules yet. Pick one app to start." else "${enabledRules.size} enabled · no upcoming time boundary.",{navigate("rules")})
-        return ui.scroll(c)
-    }
-    private fun themedTodayPage():View{
+    private fun todayPage():View=studyTodayPage()
+    private fun themedTodayPage():View=studyTodayPage()
+
+    /** Shared reading order for all six skins. Skin typography/art remains distinct; the
+     * next action, protection state and measured study total never move behind artwork. */
+    private fun studyTodayPage():View {
         val c=ui.body()
-        val now=ZonedDateTime.now();val day=now.toLocalDate()
-        todayBoundary=day.plusDays(1).atStartOfDay(now.zone).toInstant().toEpochMilli()
-        val live=SessionStore.snapshot(this);val week=SessionStore.lastWeek(this)
-        val rules=store.rules();val enabledRules=rules.filter{it.enabled}
-        val entriesToday=SessionStore.dayCount(this,day)
-        val planned=SessionStore.plans(this).firstOrNull{!it.day.isBefore(day)}
-        var preset=store.prefs.getInt("quick_minutes",25).takeIf{it in setOf(15,25,45)}?:25
-        val date=day.format(DateTimeFormatter.ofPattern("EEE, d MMM",Locale.getDefault()))
-        val headline=when(ui.style){"paper"->if(live==null)"Ready for takeoff?" else "Back to focus?";"koi"->"Find your flow.";"signal"->"Find your signal.";"after"->"Study time";else->"LOCK IN!"}
-        val image=ui.column();ui.material(image,ui.skinHero,if(ui.style=="after")7 else if(ui.style=="signal")10 else 22);image.clipToOutline=true
-        if(ui.style=="after"){
-            image.addView(ui.art(174))
-            val title=ui.column();ui.pad(title,12,11);title.addView(ui.tag(date,ui.ink));ui.gap(title,4);title.addView(ui.heading(headline));image.addView(title)
-        }else{
-            val title=ui.column();ui.pad(title,13,13,13,0)
-            val dateText=ui.tag(date,ui.skinHeroAccent);val caption=ui.text(headline,if(ui.style=="pop")57 else if(ui.style=="koi")42 else 33,ui.skinHeroInk,750)
-            caption.typeface=ui.displayFace(if(ui.style=="koi")400 else 750);caption.letterSpacing=if(ui.style=="pop")-.055f else -.040f
-            if(ui.style=="paper"){dateText.gravity=Gravity.CENTER;dateText.textAlignment=View.TEXT_ALIGNMENT_CENTER;caption.gravity=Gravity.CENTER;caption.textAlignment=View.TEXT_ALIGNMENT_CENTER}
-            title.addView(dateText);ui.gap(title,4);title.addView(caption);image.addView(title)
-            image.addView(ui.art(if(ui.style=="pop")180 else if(ui.style=="signal")163 else if(ui.style=="paper")155 else 160))
+        val prefs=store.prefs
+        var draft=StudyLaunchPlan.draft(prefs.all)
+        var live:FocusSnapshot?=null
+        var liveKnown=true
+        var recent:StudyLaunchPlan?=null
+        var cachedDay:LocalDate?=null
+        var cachedSeq=Long.MIN_VALUE
+        var cachedRulesRevision=Long.MIN_VALUE
+        var rules:List<Rule>?=null
+        var week=emptyMap<LocalDate,Long>()
+        var count:Long?=null
+        var plans=emptyList<ExamPlan>()
+        var suggestion:ExplicitExamBlock?=null
+        val compact=resources.configuration.screenWidthDp<355 || resources.configuration.fontScale>1.25f
+
+        val date=ui.tag("",ui.accent)
+        c.addView(date);ui.gap(c,4)
+        val heading=ui.text(when(ui.style){"orbit"->"Your orbit.";"paper"->"Ready for takeoff?";"koi"->"Find your flow.";"signal"->"Find your signal.";"after"->"Study time";else->"LOCK IN!"},26,ui.ink,750).apply{
+            typeface=ui.displayFace(if(ui.style=="koi")400 else 750)
+            if(Build.VERSION.SDK_INT>=28)isAccessibilityHeading=true
         }
-        c.addView(image)
-        ui.gap(c,9)
-        val primary=ui.action(if(live!=null)"Open session" else "Start $preset min"){
-            if(live==null)runCatching{SessionStore.start(this,"Countdown","Study",preset)}.onFailure{toast("Couldn’t start this session. Check your timer on Focus.")}
-            navigate("focus")
+        c.addView(heading);ui.gap(c,7)
+        val protection=ui.action("Protection",false){showProtectionDiagnostics()}
+        c.addView(protection);ui.gap(c,7)
+
+        val hero=ui.column().apply{ui.material(this,ui.skinHero,ui.skinRound);ui.pad(this,12,10);clipToOutline=true}
+        val heroRow=ui.horizontal()
+        val words=ui.column()
+        val state=ui.tag("",ui.skinHeroAccent)
+        val time=ui.text("",if(compact)34 else 40,ui.skinHeroInk,750).apply{typeface=ui.displayFace();letterSpacing=-.04f}
+        val context=ui.text("",14,ui.skinHeroMuted,500)
+        words.addView(state);ui.gap(words,4);words.addView(time);ui.gap(words,4);words.addView(context)
+        heroRow.addView(words,LinearLayout.LayoutParams(0,-2,1f))
+        val accentView:View?=if(compact)null else if(ui.style=="orbit")OrbitSeed(this,ui.motion).apply{
+            importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        } else ui.art(88)
+        accentView?.let{
+            heroRow.addView(it,LinearLayout.LayoutParams(ui.dp(112),ui.dp(88)).apply{marginStart=ui.dp(4)})
         }
-        val choiceRow=ui.horizontal()
-        val minutes=listOf(15,25,45)
-        fun redrawChoices(){
-            choiceRow.removeAllViews();minutes.forEachIndexed{i,n->
-                choiceRow.addView(segment("$n min",preset==n){preset=n;store.prefs.edit().putInt("quick_minutes",n).apply();primary.text="Start $preset min";redrawChoices()},LinearLayout.LayoutParams(0,-2,1f).apply{if(i>0)marginStart=ui.dp(5)})
+        hero.addView(heroRow)
+        val progress=ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal).apply{
+            max=1000;progressTintList=android.content.res.ColorStateList.valueOf(ui.skinHeroAccent)
+            progressBackgroundTintList=android.content.res.ColorStateList.valueOf(ui.skinHeroMuted)
+            importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+        hero.addView(progress,LinearLayout.LayoutParams(-1,ui.dp(6)));progress.visibility=View.GONE
+        c.addView(hero);ui.gap(c,7)
+
+        val ready=ui.column()
+        lateinit var renderDraft:()->Unit
+        val subject=ui.action("",false){
+            FocusPages.chooseSubject(this,draft.subject){newSubject->
+                draft=draft.withSubject(newSubject)
+                FocusPages.saveLaunchDraft(this,draft)
+                // Repaint controls without replacing the page or changing a running session.
+                renderDraft()
             }
         }
-        if(live==null){
-            redrawChoices();c.addView(choiceRow);ui.gap(c,7)
-        }else{
-            val ms=if(live.mode=="Stopwatch")live.elapsed else live.phase.remaining
-            val min=if(live.mode=="Stopwatch")ms/60000 else (ms+59_999)/60000
-            val state=ui.horizontal();ui.material(state,ui.surface,ui.skinRound,ui.line);ui.pad(state,13,9)
-            val details=ui.column();details.addView(ui.text(if(live.paused)"Paused" else if(live.phase.rest)"Break" else "In session",14,ui.muted,650));ui.gap(details,3)
-            details.addView(ui.text("$min min · "+live.subject,17,ui.ink,700));state.addView(details,LinearLayout.LayoutParams(0,-2,1f));c.addView(state);ui.gap(c,7)
-            if(!live.paused){
-                val b=if(live.mode=="Stopwatch")60000-live.elapsed%60000 else (live.phase.remaining%60000L).let{if(it==0L)60000L else it}
-                todayBoundary=minOf(todayBoundary,System.currentTimeMillis()+minOf(live.phase.remaining,b))
+        val choices=ui.horizontal()
+        val presets=listOf(15,25,45)
+        val presetButtons=mutableListOf<Button>()
+        val edit=ui.action("Edit timer setup",false){navigate("focus")}
+        ready.addView(subject);ui.gap(ready,5);ready.addView(choices);ui.gap(ready,5)
+        val primary=ui.action("") {
+            if(!liveKnown){toast("Review the timer when it is available.");return@action}
+            val active=live
+            if(active!=null){
+                if(active.paused) {
+                    val ok=runCatching{SessionStore.resumeIfCurrent(this,active.id,active.sequence)}.getOrDefault(false)
+                    if(!ok){toast("The session changed. Review the current timer.");navigate("focus");return@action}
+                }
+                navigate("focus")
+            } else {
+                if(!FocusPages.startConfigured(this,draft)){return@action}
+                navigate("focus")
             }
         }
-        c.addView(primary)
-        ui.section(c,"Today")
-        val totals=ui.horizontal()
-        val summary=listOf(Triple("Study time",studyTime(week[day]?:0L),"focus"),Triple("Sessions",entriesToday.toString(),"calendar"),Triple("App rules",rules.size.toString(),"shield"))
-        summary.forEachIndexed{i,(label,value,glyph)->
-            val item=ui.column();ui.pad(item,7,10,7,10);item.gravity=if(ui.style=="signal"||ui.style=="pop")Gravity.START else Gravity.CENTER
-            val fill=when(ui.style){"after"->listOf(ui.lavender,ui.surface,ui.peach)[i];"pop"->listOf(ui.lime,ui.peach,ui.lavender)[i];else->ui.surface}
-            val fg=if(ui.style=="pop"||(ui.style=="after"&&i!=1))ui.deep else ui.ink
-            ui.ripple(item,fill,ui.skinRound,ui.line);item.minimumHeight=ui.dp(67);item.isFocusable=true;ui.tactile(item)
-            val icon=FieldIcon(this,glyph,fg);icon.importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO;item.addView(icon,LinearLayout.LayoutParams(ui.dp(21),ui.dp(21)))
-            ui.gap(item,4)
-            val valueView=ui.text(value,if(ui.style=="pop")23 else 21,fg,750);if(ui.style!="paper")valueView.typeface=ui.displayFace(if(ui.style=="koi")400 else 750);item.addView(valueView)
-            ui.gap(item,2);item.addView(ui.text(label,12,fg))
-            item.setOnClickListener{navigate(if(i==2)"rules" else "insights")}
-            totals.addView(item,LinearLayout.LayoutParams(0,-2,1f).apply{if(i>0)marginStart=ui.dp(5)})
+        c.addView(ready);c.addView(primary)
+        val repeat=ui.action("",false){
+            val plan=recent ?: return@action
+            // The button describes this exact saved configuration.
+            if(FocusPages.startConfigured(this,plan))navigate("focus")
         }
-        c.addView(totals);ui.section(c,"Up next")
-        ui.lineItem(c,planned?.subject?.let{"Exam · $it"}?:"Add your first exam",
-            if(planned!=null)"${planned.day.format(DateTimeFormatter.ofPattern("d MMM"))} · ${java.time.temporal.ChronoUnit.DAYS.between(day,planned.day)} days left" else "Set a date and a study goal.",{store.prefs.edit().putInt("focus_plan_tab",0).apply();navigate("plan")})
-        val h=health();val stops=store.interventionCountToday();ui.lineItem(c,"Protection · "+h.first,
-            if(h.first=="Connected")"${enabledRules.size} enabled rules · $stops stops today" else h.second,{navigate("settings")})
-        val next=enabledRules.mapNotNull{r->Rules.nextBoundary(r,now)?.let{r to it}}.minByOrNull{it.second.toInstant()}
-        if(next!=null){val (r,t)=next;todayBoundary=minOf(todayBoundary,t.toInstant().toEpochMilli());ui.lineItem(c,"Next schedule change","${t.toLocalDate().format(DateTimeFormatter.ofPattern("EEE d MMM"))}, ${stamp(t.toLocalTime())} · ${label(r)}",{navigate("rules")})}
-        val wins=listOf(week.values.sum()>=60_000,week.values.count{it>=60_000}>=3,enabledRules.isNotEmpty()).count{it}
-        ui.lineItem(c,"Study badges","$wins / 3 earned from your actual record.",{badges(week,rules)})
+        ui.gap(c,6);c.addView(repeat);c.addView(edit)
+        val studyTotal=ui.text("",17,ui.ink,700).apply{minimumHeight=ui.dp(48);gravity=Gravity.CENTER_VERTICAL}
+        studyTotal.isFocusable=true;studyTotal.setOnClickListener{navigate("insights")}
+        c.addView(studyTotal);ui.gap(c,4)
+        val nextExam=ui.action("",false){
+            prefs.edit().putInt("focus_plan_tab",0).apply();navigate("plan")
+        }
+        c.addView(nextExam)
+        val suggestPanel=ui.column().apply{ui.material(this,ui.surface,ui.skinRound,ui.line);ui.pad(this,10,8)}
+        val suggestText=ui.text("",13,ui.muted)
+        val applyExam=ui.action("Use suggested study block",false){
+            suggestion?.let{item->
+                draft=item.plan()
+                FocusPages.saveLaunchDraft(this,draft)
+                renderDraft()
+                toast("Study plan selected. Start when you’re ready.")
+            }
+        }
+        suggestPanel.addView(ui.tag("YOUR PLAN · OPTIONAL"));ui.gap(suggestPanel,4)
+        suggestPanel.addView(suggestText);suggestPanel.addView(applyExam)
+        suggestPanel.addView(ui.action("Hide study suggestions",false){
+            prefs.edit().putBoolean(StudyLaunchPlan.SUGGEST_PREF,false).apply()
+            suggestPanel.visibility=View.GONE
+        })
+        c.addView(suggestPanel)
+        val boundary=ui.text("",13,ui.muted)
+        c.addView(boundary)
+        if(accentView==null){
+            ui.gap(c,8)
+            val art=if(ui.style=="orbit")OrbitSeed(this,ui.motion).apply{importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO}
+                else ui.art(92)
+            c.addView(art,LinearLayout.LayoutParams(-1,ui.dp(92)))
+        }
+        ui.lineItem(c,"Study history & badges","Review your saved work and milestones.",{navigate("insights")})
+
+        // Reuse the same view objects on subject/duration choice, clock or status refresh.
+        fun updateDraftViews() {
+            subject.text="Subject · "+draft.subject
+            subject.contentDescription="Change subject. "+draft.subject
+            choices.visibility=if(draft.mode=="Stopwatch")View.GONE else View.VISIBLE
+            presetButtons.forEachIndexed{i,b->
+                val selected=presets[i]==draft.work
+                b.isSelected=selected;b.contentDescription="${presets[i]} minutes"+if(selected)", selected" else ""
+                b.setTextColor(if(selected)ui.skinActionInk else ui.ink)
+                ui.ripple(b,if(selected)ui.skinAction else ui.surface,ui.skinRound,if(selected)null else ui.line)
+            }
+            if(liveKnown&&live==null){
+                state.text="READY · "+draft.mode.uppercase(Locale.ROOT)
+                time.text=if(draft.mode=="Stopwatch")"00:00" else "${draft.work} min"
+                context.text=draft.configurationLabel()
+                primary.text=draft.startLabel()
+                repeat.visibility=if(recent!=null&&!recent!!.sameSession(draft))View.VISIBLE else View.GONE
+                repeat.text=recent?.let{"Repeat last · ${it.subject}\n${it.configurationLabel()}"}?:""
+                if(accentView is OrbitSeed)accentView.pose=presets.indexOf(draft.work).takeIf{it>=0}?:1
+            }
+        }
+        renderDraft={updateDraftViews()}
+        presets.forEachIndexed{i,m->
+            val b=ui.action("$m min",false){
+                draft=draft.withDuration(m)
+                FocusPages.saveLaunchDraft(this,draft)
+                updateDraftViews()
+                accentView?.let{ui.motion.accent(it,MotionReason.PRESET)}
+            }.apply{
+                setTextSize(14f);ui.pad(this,3,6)
+            }
+            presetButtons.add(b)
+            choices.addView(b,LinearLayout.LayoutParams(0,-2,1f).apply{if(i>0)marginStart=ui.dp(4)})
+        }
+
+        fun update():Long?{
+            val now=ZonedDateTime.now();val day=now.toLocalDate();val wall=now.toInstant().toEpochMilli()
+            val read=runCatching{SessionStore.snapshot(this)}
+            live=read.getOrNull();liveKnown=read.isSuccess
+            primary.isEnabled=liveKnown
+            val sequence=prefs.getLong("session_seq",0L)
+            if(day!=cachedDay || sequence!=cachedSeq){
+                week=runCatching{SessionStore.lastWeek(this,day)}.getOrDefault(emptyMap())
+                count=runCatching{SessionStore.dayCount(this,day)}.getOrNull()
+                plans=runCatching{SessionStore.plans(this)}.getOrDefault(emptyList())
+                cachedDay=day;cachedSeq=sequence
+            }
+            val revision=prefs.getLong(FocusStore.RULES_REVISION,0L)
+            if(rules==null||revision!=cachedRulesRevision){
+                rules=runCatching{store.rules()}.getOrNull()
+                cachedRulesRevision=revision
+            }
+            val currentStatus=ProtectionStatus.read(this,rules,live,now,focusKnown=liveKnown,rulesReadRevision=cachedRulesRevision)
+            protection.text="Protection · "+currentStatus.headline
+            protection.contentDescription=protection.text.toString()+". "+currentStatus.detail+". Open diagnostics."
+            date.text=day.format(DateTimeFormatter.ofPattern("EEE, d MMM",Locale.getDefault()))
+            var next=day.plusDays(1).atStartOfDay(now.zone).toInstant().toEpochMilli()
+            currentStatus.nextBoundaryMillis?.takeIf{it>wall}?.let{next=minOf(next,it)}
+            boundary.text=currentStatus.detail
+            val active=live
+            recent=StudyLaunchPlan.lastStarted(prefs.all)
+            ready.visibility=if(liveKnown&&active==null)View.VISIBLE else View.GONE
+            edit.visibility=if(liveKnown&&active==null)View.VISIBLE else View.GONE
+            progress.visibility=if(active==null)View.GONE else View.VISIBLE
+            if(!liveKnown){
+                repeat.visibility=View.GONE
+                state.text="TIMER UNAVAILABLE";time.text="—";context.text="Check the current timer state before starting."
+                primary.text="Timer unavailable"
+            }else if(active==null)updateDraftViews() else{
+                repeat.visibility=View.GONE
+                val elapsedMode=active.mode=="Stopwatch"
+                val ms=if(elapsedMode)active.elapsed else active.phase.remaining
+                val minutes=if(elapsedMode)ms/60_000 else (ms+59_999)/60_000
+                state.text=if(active.paused)"PAUSED" else if(active.phase.rest)"BREAK" else "IN FOCUS"
+                time.text="$minutes min"
+                context.text="${active.subject} · "+if(elapsedMode)"elapsed" else "remaining"
+                primary.text=if(active.paused)"Resume session" else "Open session"
+                progress.progress=((1f-active.phase.remaining.toFloat()/active.phase.length.coerceAtLeast(1)).coerceIn(0f,1f)*1000f).toInt()
+                progress.contentDescription="Current phase ${progress.progress/10} percent complete"
+                if(accentView is OrbitSeed){accentView.pose=if(active.paused)0 else if(active.phase.rest)2 else 1;accentView.progress=progress.progress/1000f}
+                if(!active.paused) {
+                    val minute=if(elapsedMode)60_000-active.elapsed%60_000 else (active.phase.remaining%60_000).let{if(it==0L)60_000 else it}
+                    next=minOf(next,wall+minOf(active.phase.remaining,minute).coerceAtLeast(1L))
+                }
+            }
+            val logged=week[day]
+            studyTotal.text=if(logged!=null&&count!=null)"Today · ${studyTime(logged)} saved · $count sessions"
+                else "Today · saved study records unavailable"
+            studyTotal.contentDescription=studyTotal.text.toString()+". Open Insights."
+            suggestion=explicitUpcomingExam(day,plans.map{ExplicitExamBlock(it.subject,it.day,it.goalMinutes)})
+            val planned=suggestion
+            nextExam.text=if(planned!=null) "Next exam · ${planned.subject}\n${planned.day.format(DateTimeFormatter.ofPattern("d MMM"))} · "+when(val days=java.time.temporal.ChronoUnit.DAYS.between(day,planned.day)){0L->"Today";1L->"Tomorrow";else->"$days days left"} else "Add or review exams"
+            suggestPanel.visibility=if(liveKnown&&active==null&&planned!=null&&prefs.getBoolean(StudyLaunchPlan.SUGGEST_PREF,true))View.VISIBLE else View.GONE
+            suggestText.text=planned?.let{"${it.subject} · ${it.minutes} min. "+it.reason(day)}?:""
+            todayBoundary=next
+            return next
+        }
+        update()
+        bindLivePageRefresh(::update)
         return ui.scroll(c)
     }
 
@@ -399,16 +707,35 @@ class MainActivity : Activity() {
         return type+"\n"+humanDays(r.daysMask)+" · "+window+(if(r.duringFocus)" · Focus sessions only" else "")
     }
     private fun rulesPage():View{
-        val c=ui.body();val rules=store.rules()
+        val c=ui.body()
+        val revision=store.prefs.getLong(FocusStore.RULES_REVISION,0L)
+        val loaded=runCatching{store.rules()}.getOrNull();val rules=loaded.orEmpty()
+        val snapshot=protectionSnapshot(loaded,revision)
         title(c,"Boundaries","Rules.","Protect the apps and hours you choose.")
-        val cover=ui.column();ui.material(cover,ui.lime,21,specular=.85f,grain=.50f);ui.pad(cover,14,13,14,12)
-        val intro=ui.horizontal();intro.addView(ui.symbol("shield",ui.lime,ui.deep,42),LinearLayout.LayoutParams(ui.dp(42),ui.dp(42)))
-        val note=ui.column();ui.pad(note,11,0,0,0);note.addView(ui.text("Distraction shield",20,ui.deep,750));ui.gap(note,3);note.addView(ui.text("${rules.count{it.enabled}} enabled · ${store.interventionCountToday()} stops today",14,ui.deep,500));intro.addView(note,LinearLayout.LayoutParams(0,-2,1f));cover.addView(intro);ui.gap(cover,10)
-        val add=ui.action("Add an app rule"){appPicker()};ui.ripple(add,ui.skinAction,if(ui.style=="paper"||ui.style=="koi")30 else ui.skinRound);add.setTextColor(ui.skinActionInk);cover.addView(add);c.addView(cover)
-        if(rules.isEmpty()){
+        val status=trustRow(c,"",""){showProtectionDiagnostics()}
+        applyStatus(status,snapshot)
+        val cover=ui.column();ui.material(cover,ui.surface,ui.skinRound,ui.line);ui.pad(cover,13,12)
+        cover.addView(ui.text("Create a boundary",19,ui.ink,750));ui.gap(cover,4)
+        val counts=ui.text(if(snapshot.rulesKnown)"${snapshot.enabledCount} enabled · ${snapshot.dueCount} scheduled now" else "Rule list unverified",14,ui.muted)
+        cover.addView(counts);ui.gap(cover,8)
+        cover.addView(ui.action("Add an app rule"){appPicker()})
+        ui.gap(cover,5)
+        cover.addView(ui.action("Choose a schedule preset",false){chooseBoundaryTemplate()})
+        c.addView(cover);ui.gap(c,7)
+        if(!consented())c.addView(ui.action("Set up protection (optional)",false){disclosure()})
+        val visibleRows=mutableListOf<Pair<Rule,TrustRow>>()
+        fun rowText(r:Rule,s:ProtectionSnapshot):String {
+            val rs=s.rule(r.id)
+            return ruleSummary(r)+"\n"+(rs?.let{it.headline+" · "+it.detail}?:"Rule state unverified")
+        }
+        if(loaded==null){
+            ui.section(c,"Your rules")
+            c.addView(ui.text("Saved rules could not be read. Try opening Rules again. Your timer remains available.",14,ui.muted))
+        }else if(rules.isEmpty()){
             ui.section(c,"Try a starting point")
             val examples=listOf(Triple("Pause before opening","A few seconds to rethink the tap.","DELAY"),Triple("Set a daily budget","Choose how many minutes an app gets.","LIMIT"))
             examples.forEach{(name,hint,mode)->ui.lineItem(c,name,hint,{appPicker(mode)},"+") }
+            c.addView(ui.text("No rule is enabled until you save one. App blocking also requires Android Accessibility.",14,ui.muted))
         }else{
             ui.section(c,"Your rules")
             val filters=ui.horizontal();listOf("All","On","Off").forEachIndexed{i,key->filters.addView(segment(key,key==ruleFilter){ruleFilter=key;rulePage=0;refreshTop()},LinearLayout.LayoutParams(0,-2,1f).apply{if(i>0)marginStart=ui.dp(6)})};c.addView(filters);ui.gap(c,7)
@@ -428,17 +755,33 @@ class MainActivity : Activity() {
                 pageButton("Next",1,start+15<visible.size)
                 c.addView(row);ui.gap(c,8)
             }
-            visible.subList(start,minOf(start+15,visible.size)).forEach{r->ui.lineItem(c,label(r)+(if(!r.enabled)" · Off" else ""),ruleSummary(r),{ruleEditor(r.packageName,label(r),r)})}
+            visible.subList(start,minOf(start+15,visible.size)).forEach{r->
+                visibleRows.add(r to trustRow(c,label(r)+(if(!r.enabled)" · Off" else ""),rowText(r,snapshot)){
+                    ruleEditor(r.packageName,label(r),r)
+                })
+            }
         }
-        val h=health()
-        if(h.first!="Connected"){ui.section(c,"Protection");ui.lineItem(c,h.first,h.second,{navigate("settings")})}
         ui.lineItem(c,"What can I limit?","Apps, schedules and experimental content filters.",{
             notice("Rule coverage","Block a whole app, add an opening delay, or set a daily Android usage budget. Rules can follow weekdays, a time window or active focus sessions. Some system apps are always excluded.\n\nExperimental controls depend on app version and visible controls. Choose a supported app to see its filters. Site and creator rules ask for additional consent. Editing, ambiguous windows and unknown layouts stay available.")
         })
+        bindLivePageRefresh {
+            val fresh=protectionSnapshot()
+            applyStatus(status,fresh)
+            applyText(counts,if(fresh.rulesKnown)"${fresh.enabledCount} enabled · ${fresh.dueCount} scheduled now" else "Rule list unverified")
+            visibleRows.forEach{(r,row)->applyText(row.detail,rowText(r,fresh))}
+            fresh.nextBoundaryMillis
+        }
         return ui.scroll(c)
     }
+    private fun chooseBoundaryTemplate(){
+        val choices=BoundaryPresets.templates
+        AlertDialog.Builder(this).setTitle("Choose an editable starting point")
+            .setItems(choices.map{it.title+" · "+it.draft.summary(humanDays(it.draft.days),::stamp)}.toTypedArray()){_,i->
+                appPicker("BLOCK",choices[i])
+            }.setNegativeButton("Cancel",null).show()
+    }
     private data class AppChoice(val pkg:String,val label:String)
-    private fun appPicker(initialMode:String="BLOCK"){
+    private fun appPicker(initialMode:String="BLOCK",preset:BoundaryPresets.Template?=null){
         val box=ui.column();ui.pad(box,19,4,19,0)
         val search=EditText(this).apply{isSingleLine=true;hint="Search app or package";contentDescription="Search selectable apps";setTextSize(16f);minHeight=ui.dp(48)}
         box.addView(search)
@@ -469,7 +812,7 @@ class MainActivity : Activity() {
             if(loaded)status.text=if(shown.isEmpty())"No selectable apps match. System tools are excluded." else "${shown.size} selectable apps · system tools excluded"
         }
         search.addTextChangedListener(object:TextWatcher{override fun afterTextChanged(e:Editable?)=filter();override fun beforeTextChanged(s:CharSequence?,st:Int,c:Int,a:Int){};override fun onTextChanged(s:CharSequence?,st:Int,b:Int,c:Int){}})
-        list.setOnItemClickListener{_,_,pos,_->val picked=shown.getOrNull(pos)?:return@setOnItemClickListener;d.dismiss();ruleEditor(picked.pkg,picked.label,null,initialMode)}
+        list.setOnItemClickListener{_,_,pos,_->val picked=shown.getOrNull(pos)?:return@setOnItemClickListener;d.dismiss();ruleEditor(picked.pkg,picked.label,null,initialMode,preset)}
         box.isFocusableInTouchMode=true;box.requestFocus();d.show()
         workers.execute{
             val result=runCatching{
@@ -485,13 +828,15 @@ class MainActivity : Activity() {
             runOnUiThread{if(!isDestroyed&&!isFinishing&&d.isShowing){result.onSuccess{options=it;loaded=true;filter()}.onFailure{status.text="App list unavailable. Close and try again."}}}
         }
     }
+    private fun savedRuleStillMatches(rule:Rule):Boolean =
+        runCatching{store.rules().firstOrNull{it.id==rule.id}==rule}.getOrDefault(false)
     private fun confirmRuleDeletion(rule:Rule,onSuccess:()->Unit,onFailure:()->Unit){
         AlertDialog.Builder(this).setTitle("Delete this rule?").setMessage("Other rules for ${label(rule)} will not change.")
             .setNegativeButton("Keep",null).setPositiveButton("Delete"){_,_->
-                runCatching{store.deleteRule(rule.id)}.onSuccess{onSuccess()}.onFailure{onFailure()}
+                runCatching{check(savedRuleStillMatches(rule));store.deleteRule(rule.id)}.onSuccess{onSuccess()}.onFailure{onFailure()}
             }.show()
     }
-    private fun ruleEditor(pkg:String,name:String,r:Rule?,initialMode:String="BLOCK"){
+    private fun ruleEditor(pkg:String,name:String,r:Rule?,initialMode:String="BLOCK",preset:BoundaryPresets.Template?=null){
         val body=ui.column();ui.pad(body,20,7,20,18)
         val identity=ui.horizontal();identity.background=ui.box(ui.soft,14);ui.pad(identity,10,8);identity.addView(ui.symbol("shield",ui.deep,ui.lime,34),LinearLayout.LayoutParams(ui.dp(34),ui.dp(34)));val words=ui.column();ui.pad(words,9,0,0,0);words.addView(ui.text(name,18,ui.ink,700));ui.gap(words,2);words.addView(ui.text(pkg,12,ui.muted));identity.addView(words,LinearLayout.LayoutParams(0,-2,1f));body.addView(identity);ui.gap(body,10)
         body.addView(ui.tag("BEHAVIOR"))
@@ -508,6 +853,9 @@ class MainActivity : Activity() {
         spin.adapter=ArrayAdapter(this,android.R.layout.simple_spinner_dropdown_item,modes.map{it.second})
         spin.setSelection(modes.indexOfFirst{it.first==(r?.mode?:initialMode)}.coerceAtLeast(0));body.addView(spin)
         val detail=ui.text("",14,ui.muted);body.addView(detail)
+        val usageButton=ui.action("Optional · Usage Access",false){usageDisclosure()}
+        body.addView(usageButton)
+        var updatePreview:()->Unit={}
         val number=EditText(this).apply{inputType=InputType.TYPE_CLASS_NUMBER;minHeight=ui.dp(48);isSingleLine=true}
         val numberLabel=ui.text("",14,ui.ink,600);body.addView(numberLabel);body.addView(number)
         val targets=EditText(this).apply{
@@ -526,6 +874,7 @@ class MainActivity : Activity() {
             previous=index;val mode=modes[index].first;val numeric=mode=="LIMIT"||mode=="DELAY"
             number.visibility=if(numeric)View.VISIBLE else View.GONE;numberLabel.visibility=number.visibility
             if(numeric){numberLabel.text=if(mode=="LIMIT")"Daily budget in minutes (1–1440)" else "Opening delay in seconds (1–3600)";number.contentDescription=numberLabel.text;number.setText(values[mode]);number.setSelection(number.text.length)}
+            usageButton.visibility=if(mode=="LIMIT")View.VISIBLE else View.GONE
             val web=mode in ContentRules.websites
             val field=mode in ContentRules.fields
             targets.visibility=if(field)View.VISIBLE else View.GONE
@@ -537,11 +886,12 @@ class MainActivity : Activity() {
                     (if(mode.endsWith("_ALLOW"))"Only listed matches are allowed when recognized. Active study lists combine. " else "Listed matches trigger a pause. ")+
                     "Separate entries with commas. Only your list is saved. Unknown layouts stay open."
                 "CLIPS","YT_HOME"->"Checks visible control IDs. Unsupported layouts stay open. Compatibility is unverified."
-                "LIMIT"->if(UsageReader.hasAccess(this))"Uses Android's daily usage estimate." else "Needs Usage Access in Settings. With access off, this rule cannot enforce the budget."
+                "LIMIT"->"Uses Android's daily usage estimate if Usage Access is available. Without it, this rule cannot enforce the budget."
                 "DELAY"->"Adds a deliberate pause before opening the selected app."
                 "SHORTS"->"Only recognized Shorts player screens trigger this rule. Unsupported layouts are allowed. Compatibility with your installed YouTube version is unverified."
                 else->"Intervenes when this app opens during the times you select."
             }
+            updatePreview()
         }
         modeChange(spin.selectedItemPosition.coerceAtLeast(0))
         spin.onItemSelectedListener=object:AdapterView.OnItemSelectedListener{
@@ -549,32 +899,72 @@ class MainActivity : Activity() {
             override fun onNothingSelected(p:AdapterView<*>?){}
         }
         ui.section(body,"When it applies")
+        val initial=if(r==null&&preset!=null)preset.draft else BoundaryPresets.fromRule(r)
         fun check(label:String,value:Boolean)=CheckBox(this).apply{text=label;isChecked=value;minHeight=ui.dp(48);textSize=15f}
-        val focus=check("Only during a focus session",r?.duringFocus?:false);body.addView(focus)
-        val custom=check("Set a daily time window",r!=null&&r.startMinute!=r.endMinute);body.addView(custom)
-        var start=r?.startMinute?:540;var end=r?.endMinute?:1020
+        val templateButton=ui.action("Use an editable schedule preset",false){}
+        body.addView(templateButton);ui.gap(body,4)
+        val focus=check("Only during a focus session",initial.focusOnly);body.addView(focus)
+        val custom=check("Set a daily time window",initial.window);body.addView(custom)
+        var start=initial.start;var end=initial.end
         val times=ui.column()
         fun timeButton(isStart:Boolean):Button{
             lateinit var button:Button
             button=ui.action((if(isStart)"From  " else "Until  ")+stamp(if(isStart)start else end),false){
                 val current=if(isStart)start else end
-                TimePickerDialog(this,{_,h,m->if(isStart)start=h*60+m else end=h*60+m;button.text=(if(isStart)"From  " else "Until  ")+stamp(if(isStart)start else end)},current/60,current%60,android.text.format.DateFormat.is24HourFormat(this)).show()
+                TimePickerDialog(this,{_,h,m->if(isStart)start=h*60+m else end=h*60+m;button.text=(if(isStart)"From  " else "Until  ")+stamp(if(isStart)start else end);updatePreview()},current/60,current%60,android.text.format.DateFormat.is24HourFormat(this)).show()
             }
             return button
         }
-        times.addView(timeButton(true));ui.gap(times,4);times.addView(timeButton(false));ui.gap(times,5)
-        times.addView(ui.text("An end earlier than the start continues past midnight.",13,ui.muted))
+        val fromButton=timeButton(true);val untilButton=timeButton(false)
+        times.addView(fromButton);ui.gap(times,4);times.addView(untilButton);ui.gap(times,5)
+        times.addView(ui.text("An end earlier than the start continues past midnight. The chosen weekdays refer to the starting day.",13,ui.muted))
         body.addView(times);times.visibility=if(custom.isChecked)View.VISIBLE else View.GONE
-        custom.setOnCheckedChangeListener{_,v->times.visibility=if(v)View.VISIBLE else View.GONE}
-        var days=r?.daysMask?:127
+        custom.setOnCheckedChangeListener{_,v->times.visibility=if(v)View.VISIBLE else View.GONE;updatePreview()}
+        focus.setOnCheckedChangeListener{_,_->updatePreview()}
+        var days=initial.days
         val dayButton=ui.action("Days · "+humanDays(days),false){}
         dayButton.setOnClickListener{
             var draft=days
             val dd=AlertDialog.Builder(this).setTitle("Active days").setMultiChoiceItems(arrayOf("Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"),BooleanArray(7){days and (1 shl it)!=0}){_,i,isOn->draft=if(isOn)draft or (1 shl i) else draft and (1 shl i).inv()}
                 .setNegativeButton("Cancel",null).setPositiveButton("Apply",null).create()
-            dd.show();dd.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener{if(draft==0)toast("Choose at least one day.")else{days=draft;dayButton.text="Days · "+humanDays(days);dd.dismiss()}}
+            dd.show();dd.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener{if(draft==0)toast("Choose at least one day.")else{days=draft;dayButton.text="Days · "+humanDays(days);updatePreview();dd.dismiss()}}
         };ui.gap(body,8);body.addView(dayButton)
+        templateButton.setOnClickListener{
+            val choices=BoundaryPresets.templates
+            AlertDialog.Builder(this).setTitle("Change this draft schedule")
+                .setItems(choices.map{it.title+" · "+it.draft.summary(humanDays(it.draft.days),::stamp)}.toTypedArray()){_,i->
+                    // Edit only local controls; never save a rule or change Android access.
+                    val choice=choices[i].draft
+                    start=choice.start;end=choice.end;days=choice.days
+                    focus.isChecked=choice.focusOnly;custom.isChecked=choice.window
+                    times.visibility=if(choice.window)View.VISIBLE else View.GONE
+                    fromButton.text="From  "+stamp(start);untilButton.text="Until  "+stamp(end)
+                    dayButton.text="Days · "+humanDays(days);updatePreview()
+                }.setNegativeButton("Cancel",null).show()
+        }
         body.addView(ruleEnabled)
+        fun draftSchedule()=BoundaryPresets.Draft(focus.isChecked,custom.isChecked,start,end,days)
+        ui.section(body,"Review before saving")
+        val preview=ui.text("",15,ui.ink,650)
+        body.addView(preview)
+        body.addView(ui.text("This is a draft, not active protection. Only Save changes the rule.",13,ui.muted))
+        updatePreview={
+            val mode=modes[spin.selectedItemPosition]
+            val numeric=number.text.toString().toIntOrNull()
+            val behavior=when(mode.first){
+                "LIMIT"->if(numeric!=null&&numeric in 1..1440)"Daily budget · $numeric min" else "Daily budget · enter minutes"
+                "DELAY"->if(numeric!=null&&numeric in 1..3600)"Opening pause · $numeric sec" else "Opening pause · enter seconds"
+                else->mode.second
+            }
+            applyText(preview,if(disablingSavedField())"$name · turn off the saved rule only" else
+                "$name · $behavior\n"+draftSchedule().summary(humanDays(days),::stamp)+"\n"+if(ruleEnabled.isChecked)"Enabled after save, subject to permission and evidence" else "Off after save")
+        }
+        number.addTextChangedListener(object:TextWatcher{
+            override fun beforeTextChanged(s:CharSequence?,start:Int,count:Int,after:Int){}
+            override fun onTextChanged(s:CharSequence?,start:Int,before:Int,count:Int){updatePreview()}
+            override fun afterTextChanged(s:Editable?){}
+        })
+        updatePreview()
         val issue=ui.text("",14,ui.warm);issue.accessibilityLiveRegion=View.ACCESSIBILITY_LIVE_REGION_POLITE;body.addView(issue)
         body.isFocusableInTouchMode=true;body.requestFocus()
         val scroll=ui.scroll(body)
@@ -591,8 +981,10 @@ class MainActivity : Activity() {
             consent.error=null;consent.isChecked=false
             val field=modes[spin.selectedItemPosition].first in ContentRules.fields
             consent.visibility=if(field&&!turnOff)View.VISIBLE else View.GONE
+            updatePreview()
         }
         d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener{
+            if(r!=null&&!savedRuleStillMatches(r)){issue.text="Rule changed or unavailable. Close and reopen it before saving. You can pause protection in Settings.";return@setOnClickListener}
             if(r!=null && disablingSavedField()){
                 // Revoking this one rule never requires permission to inspect its target.
                 // Copy the last saved version; do not silently apply unconfirmed field edits.
@@ -609,11 +1001,16 @@ class MainActivity : Activity() {
             if(mode in ContentRules.fields && !consent.isChecked){
                 consent.error="Review this opt-in first";consent.requestFocus();return@setOnClickListener
             }
-            val updated=Rule(id=r?.id?:0L,packageName=pkg,label=name.take(250),mode=mode,minutes=if(mode=="LIMIT")n!! else r?.minutes?:30,delaySeconds=if(mode=="DELAY")n!! else r?.delaySeconds?:10,startMinute=if(custom.isChecked)start else 0,endMinute=if(custom.isChecked)end else 0,daysMask=days,enabled=ruleEnabled.isChecked,duringFocus=focus.isChecked,target=if(mode in ContentRules.fields)targets.text.toString().trim() else "")
+            val schedule=draftSchedule()
+            if(!schedule.valid){issue.text="Check weekdays and time window.";return@setOnClickListener}
+            val updated=schedule.apply(Rule(id=r?.id?:0L,packageName=pkg,label=name.take(250),mode=mode,minutes=if(mode=="LIMIT")n!! else r?.minutes?:30,delaySeconds=if(mode=="DELAY")n!! else r?.delaySeconds?:10,enabled=ruleEnabled.isChecked,target=if(mode in ContentRules.fields)targets.text.toString().trim() else ""))
             if(mode in ContentRules.fields&&!ContentRules.valid(updated)){
                 targets.error="Use comma-separated domains or @handles as shown, up to 20 entries.";targets.requestFocus();return@setOnClickListener
             }
-            runCatching{store.saveRule(updated)}.onSuccess{d.dismiss();ruleChanged();toast("Rule saved")}.onFailure{issue.text=it.message?.take(120)?:"Couldn't save this rule.";scroll.post{scroll.fullScroll(View.FOCUS_DOWN)}}
+            runCatching{store.saveRule(updated)}.onSuccess{
+                d.dismiss();ruleChanged()
+                toast(if(updated.enabled&&!consented())"Rule saved. Set up protection when ready." else "Rule saved")
+            }.onFailure{issue.text=it.message?.take(120)?:"Couldn't save this rule.";scroll.post{scroll.fullScroll(View.FOCUS_DOWN)}}
         }
     }
     private fun ruleChanged(){Platform.updateSurfaces(this);refresh()}
@@ -621,17 +1018,20 @@ class MainActivity : Activity() {
     private fun toast(s:String)=Toast.makeText(this,s,Toast.LENGTH_SHORT).show()
     private fun setPrefs(block:SharedPreferences.Editor.()->Unit){store.prefs.edit().apply(block).apply();Platform.updateSurfaces(this)}
     private fun disclosure(){
-        AlertDialog.Builder(this).setTitle("Allow app protection?").setMessage("If you opt in, Android Accessibility lets Student Focus detect which app is open and show a pause on apps you select. Optional video rules check visible controls. Site and creator rules require separate opt-in to compare the visible address bar or creator handle. Viewed addresses, messages and handles are never logged.\n\nRules and stop counts stay on this device. You can pause protection here or turn off the service at any time in Android Settings. The timer does not need this permission.").setNegativeButton("Not now",null).setPositiveButton("Agree & continue"){_,_->
-            setPrefs{putBoolean("consented",true);putBoolean("protection_enabled",true);putLong("pause_until_wall",0L)}
-            if(!Platform.openAccessibilitySettings(this))notice("Open Android Settings","Open Accessibility → installed apps/services → Student Focus. You can also leave it off and use the timer.")
-            refresh()
-        }.show()
+        AlertDialog.Builder(this).setTitle("Allow app boundaries?")
+            .setMessage("Android Accessibility can expose screen content. Student Focus uses app identity to recognize selected apps and show a pause. Optional video rules check recognized visible controls. Site and creator rules separately ask to compare the visible address bar or creator handle. Viewed addresses, messages and handles are never logged.\n\nSaved rules and observed stop counts stay on this device. You can pause protection or turn off Accessibility in Android at any time. This permission is not needed for the timer.")
+            .setNegativeButton("Not now",null).setPositiveButton("Agree & continue"){_,_->
+                setPrefs{putBoolean("consented",true);putBoolean("protection_enabled",true);putLong("pause_until_wall",0L)}
+                if(!Platform.openAccessibilitySettings(this))accessSettingsHelp()
+                refresh()
+            }.show()
     }
     private fun appearanceChanged(style:String=ui.style,dark:Boolean=ui.dark){
         val id=UiKit.validateStyle(style)
         if(id==ui.style&&dark==ui.dark)return
         store.prefs.edit().putString(UiKit.THEME_KEY,id).putBoolean("dark",dark).apply()
         Platform.updateSurfaces(this)
+        explicitThemeRequest=true
         recreate()
     }
     private fun themePicker(){
@@ -669,6 +1069,73 @@ class MainActivity : Activity() {
 
     private fun settingsPage():View{
         val c=ui.body();title(c,"Your space","Settings.")
+        val initialProtection=protectionSnapshot()
+        ui.section(c,"Protection center")
+        val protectionRow=trustRow(c,"","")
+        applyStatus(protectionRow,initialProtection)
+        c.addView(ui.action("View protection diagnostics",false){showProtectionDiagnostics()})
+        ui.gap(c,8)
+        // Grant and master control are separate. Android settings always remain reachable.
+        if(!consented())c.addView(ui.action("Set up app protection (optional)"){disclosure()}) else{
+            c.addView(ui.action(if(enabled())"Turn protection off" else "Turn protection on",false){
+                setPrefs{putBoolean("protection_enabled",!enabled());putLong("pause_until_wall",0L)};refresh()
+            })
+        }
+        var pauseRow:TrustRow?=null
+        var pauseView:LinearLayout?=null
+        if(consented()&&enabled()){
+            val holder=ui.column()
+            pauseView=holder
+            pauseRow=trustRow(holder,"",""){
+                val paused=pauseUntil()>System.currentTimeMillis()
+                setPrefs{putLong("pause_until_wall",if(paused)0L else System.currentTimeMillis()+15*60*1000L)};refresh()
+            }
+            c.addView(holder)
+        }
+        val accessRow=trustRow(c,"Accessibility","Optional for app boundaries. You may deny or revoke it.") {
+            if(!consented())disclosure() else if(!Platform.openAccessibilitySettings(this))accessSettingsHelp()
+        }
+        val usageRow=trustRow(c,"Usage Access","Optional for daily budgets and usage totals."){usageDisclosure()}
+        val quietRow=trustRow(c,"Quiet notifications",NotificationFocus.settingsSummary(this)){
+            NotificationFocus.showControls(this) { refresh() }
+        }
+        val adminRow=trustRow(c,"Device Admin","Optional uninstall reminder. Does not keep Accessibility enabled."){
+            val admin=Platform.isAdmin(this)
+            AlertDialog.Builder(this).setTitle(if(admin)"Deactivate admin?" else "Optional Device Admin")
+                .setMessage(if(admin)"App rules and local data stay as they are. When Android finishes deactivation, you can uninstall this app normally." else "Android will ask you to activate Student Focus as an administrator. This adds uninstall friction, not an unbreakable lock. We do not use admin to wipe data, lock the screen or change your home screen. You can deactivate it in Settings.")
+                .setNeutralButton("Android settings"){_,_->
+                    runCatching{startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS))}.onFailure{notice("Android security","Open Android Settings and find Device admin apps to review or deactivate this access.")}
+                }.setNegativeButton("Cancel",null).setPositiveButton(if(admin)"Deactivate" else "Continue to Android"){_,_->
+                    val ok=if(admin)Platform.removeAdmin(this) else Platform.setupAdmin(this)
+                    if(!ok)toast("Couldn't open this admin action. Use Android's Device admin apps screen.")
+                    refresh();if(admin&&ok){toast("Deactivation requested");main.postDelayed(repaint,650)}
+                }.show()
+        }
+        fun updateTrust(s:ProtectionSnapshot){
+            applyStatus(protectionRow,s)
+            applyText(accessRow.heading,"Accessibility · "+when(s.permission){
+                ProtectionPermission.GRANTED->"On"
+                ProtectionPermission.DENIED->"Off"
+                else->"Unverified"
+            })
+            applyText(accessRow.detail,if(s.permission==ProtectionPermission.GRANTED)
+                "Permission is on in Android. Service connection is reported above. You can revoke access in Android."
+            else "Optional for app boundaries. Without verified access, the timer still works.")
+            applyText(usageRow.heading,"Usage Access · "+when(s.usageAccess){true->"On";false->"Off or unavailable";null->"Not verified"})
+            applyText(quietRow.detail,NotificationFocus.settingsSummary(this))
+            val admin=Platform.isAdmin(this)
+            applyText(adminRow.heading,"Device Admin · "+if(admin)"On" else "Off or unavailable")
+            applyText(adminRow.detail,if(admin)"Deactivate here or in Android before uninstalling; changes may complete asynchronously."
+                else "Optional uninstall reminder. It does not make your rules permanent or keep Accessibility on.")
+            pauseView?.visibility=if(s.permission==ProtectionPermission.GRANTED)View.VISIBLE else View.GONE
+            pauseRow?.let{
+                val paused=(s.pausedUntilMillis?:0L)>System.currentTimeMillis()
+                applyText(it.heading,if(paused)"Resume now" else "Pause for 15 minutes")
+                applyText(it.detail,if(paused)"Resume saved boundaries whenever you choose." else "Temporarily suspend all interventions.")
+            }
+        }
+        updateTrust(initialProtection)
+        ui.section(c,"Appearance and study")
         val themePanel=ui.horizontal();ui.material(themePanel,if(ui.dark)ui.soft else ui.peach,18,specular=.72f,grain=.50f);ui.pad(themePanel,12,8)
         val themeInk=if(ui.dark)ui.ink else ui.deep
         themePanel.addView(ui.symbol("moon",ui.peach,ui.deep,38),LinearLayout.LayoutParams(ui.dp(38),ui.dp(38)))
@@ -676,53 +1143,38 @@ class MainActivity : Activity() {
         val toggle=Switch(this);toggle.isChecked=ui.dark;toggle.minWidth=ui.dp(48);toggle.minHeight=ui.dp(48);toggle.contentDescription="Midnight theme";toggle.setOnCheckedChangeListener{_,on->appearanceChanged(dark=on)};themePanel.addView(toggle)
         c.addView(themePanel);ui.gap(c,7)
         ui.lineItem(c,"Choose a visual theme",ui.skinName+" · 6 distinct styles",{themePicker()})
-        fun option(label:String,detail:String,key:String){
+        fun option(label:String,detail:String,key:String,default:Boolean=false,rebuild:Boolean=false){
             val row=ui.horizontal();ui.pad(row,10,10);ui.material(row,ui.surface,ui.skinRound,ui.line)
             val words=ui.column();words.addView(ui.text(label,16,ui.ink,670));ui.gap(words,4)
             words.addView(ui.text(detail,13,ui.muted));row.addView(words,LinearLayout.LayoutParams(0,-2,1f))
             val toggle=Switch(this);toggle.contentDescription=label;toggle.minimumHeight=ui.dp(48)
-            toggle.isChecked=store.prefs.getBoolean(key,false)
+            toggle.minWidth=ui.dp(48);toggle.isChecked=store.prefs.getBoolean(key,default)
             toggle.setOnCheckedChangeListener{_,on->
                 store.prefs.edit().putBoolean(key,on).apply()
-                if(key=="economy"){SceneCache.trim();recreate()}
+                if(rebuild){SceneCache.trim();recreate()}
             }
             row.addView(toggle);c.addView(row);ui.gap(c,7)
         }
-        option("Light rendering","Smaller illustrations and less motion. Also automatic on low-RAM devices and when opened in Battery Saver.","economy")
+        val qualityNames=listOf("High","Balanced","Light")
+        val qualityKeys=listOf("high","balanced","light")
+        val quality=if(store.prefs.getBoolean("economy",false))"light" else
+            store.prefs.getString(MotionPolicy.PREF_QUALITY,"balanced")?.takeIf{it in qualityKeys}?:"balanced"
+        fun motionDetail():String{
+            val activeMotion=ui.motion.profile()
+            return qualityNames[qualityKeys.indexOf(quality)]+" preference · "+activeMotion.label+" now"+(if(activeMotion.reduced)" · Reduced motion" else "")
+        }
+        val motionRow=trustRow(c,"Motion quality",motionDetail()){
+            AlertDialog.Builder(this).setTitle("Motion quality").setSingleChoiceItems(qualityNames.toTypedArray(),qualityKeys.indexOf(quality)){dialog,i->
+                store.prefs.edit().putString(MotionPolicy.PREF_QUALITY,qualityKeys[i]).putBoolean("economy",i==2).apply()
+                dialog.dismiss();SceneCache.trim();recreate()
+            }.setNegativeButton("Cancel",null).show()
+        }
+        bindLivePageRefresh { val state=protectionSnapshot();updateTrust(state);applyText(motionRow.detail,motionDetail());state.nextBoundaryMillis }
+        option("Reduce motion","Keep visuals steady without removing controls. Android's animation preference is also respected.",MotionPolicy.PREF_REDUCE,rebuild=true)
+        option("Touch feedback","Optional vibration for intentional actions; respects Android settings.",MotionPolicy.PREF_HAPTICS,default=true)
+        option("Study suggestions","Uses the upcoming exams you added and existing study plans. No predictions or account.",StudyLaunchPlan.SUGGEST_PREF,default=true)
         option("Pause before stopping","Take ten seconds to reconsider pausing or ending a timer. You can always stop immediately.","reflect")
         option("Strict focus","During active study, pausing or ending a study timer, or pausing app protection, adds a ten-second reflection. Home, immediate stop and Android recovery stay available.","strict_focus")
-        ui.lineItem(c,"Quiet notifications",NotificationFocus.settingsSummary(this),{
-            NotificationFocus.showControls(this) { refresh() }
-        })
-        val h=health();ui.section(c,"App protection")
-        ui.lineItem(c,"Protection · "+h.first,h.second)
-        if(!consented())c.addView(ui.action("Set up app protection"){disclosure()}) else{
-            ui.lineItem(c,if(enabled())"Turn protection off" else "Turn protection on",if(enabled())"Stop enforcing all rules. This does not revoke Android access." else "Enable your saved rules when the Android service is connected.",{
-                setPrefs{putBoolean("protection_enabled",!enabled());putLong("pause_until_wall",0L)};refresh()
-            })
-            if(enabled()&&Platform.isAccessibilityEnabled(this)){
-                val paused=pauseUntil()>System.currentTimeMillis()
-                ui.lineItem(c,if(paused)"Resume now" else "Pause for 15 minutes",if(paused)"Continue enforcing enabled rules." else "Temporarily suspend all interventions.",{
-                    setPrefs{putLong("pause_until_wall",if(paused)0L else System.currentTimeMillis()+15*60*1000L)};refresh()
-                })
-            }
-            ui.lineItem(c,"Accessibility settings",if(Platform.isAccessibilityEnabled(this))"Permission enabled in Android. You can revoke it here." else "Permission not enabled in Android.",{if(!Platform.openAccessibilitySettings(this))notice("Settings unavailable","Open Android Settings → Accessibility → installed apps/services.")})
-        }
-        val usage=UsageReader.hasAccess(this)
-        ui.lineItem(c,"Usage Access · "+(if(usage)"On" else "Off"),"Optional for daily budgets and app-use insights. Android's totals are estimates.",{
-            AlertDialog.Builder(this).setTitle("View Android usage totals?").setMessage("Student Focus uses Android's app usage history to calculate daily limits and show app totals locally. You can decline or revoke this without losing the timer.").setNegativeButton("Cancel",null).setPositiveButton("Open settings"){_,_->if(!Platform.openUsageSettings(this))notice("Settings unavailable","Open Android Settings → Special app access → Usage access.")}.show()
-        })
-        ui.section(c,"Uninstall protection")
-        val admin=Platform.isAdmin(this)
-        ui.lineItem(c,"Device Admin · "+if(admin)"On" else "Off",if(admin)"Remove admin access here or in Android settings before uninstalling." else "Adds an extra Android confirmation step before uninstalling. It doesn't keep Accessibility on or change your launcher.",{
-            AlertDialog.Builder(this).setTitle(if(admin)"Remove admin access?" else "Optional Device Admin")
-                .setMessage(if(admin)"App rules and local data stay as they are. When Android finishes deactivation, you can uninstall this app normally." else "Android will ask you to activate Student Focus as an administrator. This adds uninstall friction, not an unbreakable lock. We do not use admin to wipe data, lock the screen or change your home screen. You can deactivate it in Settings.")
-                .setNegativeButton("Cancel",null).setPositiveButton(if(admin)"Deactivate" else "Continue to Android"){_,_->
-                    val ok=if(admin)Platform.removeAdmin(this) else Platform.setupAdmin(this)
-                    if(!ok)toast("Couldn't open this admin action. Use Android's Device admin apps screen.")
-                    refresh();if(admin&&ok){toast("Deactivation requested");main.postDelayed(repaint,650)}
-                }.show()
-        })
         ui.section(c,"Make it yours")
         ui.lineItem(c,"Timer shortcuts","Add the Focus timer widget from your launcher, or its tile from the Quick Settings editor. Both open the timer without starting a session.")
         if(!packageName.endsWith(".lab")){

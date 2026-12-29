@@ -1,4 +1,14 @@
-# Student Focus 0.4.3 Lab RC — reliability hardening
+# Student Focus 0.4.4 Lab RC — study experience and reliability
+
+## 0.4.4 implementation and evidence
+
+This is a candidate of the existing offline Lab RC: version 0.4.4/code 10, same package and verified candidate signer. No storage schema migration or new permissions. Original assets, rules/filters and voluntary recovery retained. Scope and tradeoffs from five independently developed patches plus baseline QA are documented in [workstreams](tests/qa-044/workstreams/) and [acceptance](tests/qa-044/BASELINE-AND-ACCEPTANCE.md). Prior 0.4.3 claims below are historical, never transferred to 0.4.4 without testing.
+
+- Critical foundation: monotonic timer with exact-ID/sequence actions, atomic archive and retry-safe receipts, visible-only 60s checkpoint plus phase/lifecycle events, persisted last actual start. Both local retention windows require shared conservative clock evidence per dataset. Bootstrap with legacy rows rejects unproved large initial future dates; a frozen initial data ceiling prevents newly wrong-dated rows lifting it. Ambiguous retention is explicitly deferred, and manual export/delete/reset remains possible. The offline clock cannot be independently verified; a genuine long dormant/off-device gap may defer expiry. No new background wake or per-frame database write.
+- Protection reporting: explicit permission and connectivity, rule-generation matching, evidence-sensitive ready/current verified intervention, separate settings/Usage/Quiet/Admin, native stock App info shortcut and clear OEM/retail caveats. Saved or scheduled rules alone cannot prove protection; critical recovery remains immediate.
+- Visual/UI: persistent shell, event-driven local updates, finite motion, policy-controlled detail and haptics, original six artworks and themes. Dashboard/Focus/Insights, plan/template editing and accessible control layouts improved without redesigning the Android OS.
+- No actual phone battery percentage, no unsupported feature parity and no stable release promise. Baseline Android11 evidence is distinct from new candidate host checks and direct runtime verification. See QA report for exact generated identity and test counts.
+
 
 Starting input: the frozen exported Student-Focus-v0.4.2-Source-QA.zip, SHA-256 `61567d631ae1e9547f5d3eda299c81442f23f70891813452724b987c007a9edc`. All five reviewed isolated QA proposals were applied with zero patch fuzz to a fresh source checkout.
 

@@ -10,5 +10,5 @@ echo "3cf6cd6892e32e2b4c1c39e0f52f5248a2f5b37646fdfbb79a66b46b618414ed  $JSON" |
 O="$(mktemp -d)"; trap 'rm -f "$O/update.jar";rmdir "$O"' EXIT
 SRC="$P/app/src/main/java/com/shaanguard/studyfocus"
 LIB="$K/kotlin-stdlib-2.1.20.jar"
-java -XX:ActiveProcessorCount=2 -Xmx700m -cp "$K/*" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -no-reflect -no-stdlib -jvm-target 1.8 -classpath "$JSON:$A:$LIB" -d "$O/update.jar" "$SRC/Core.kt" "$SRC/FocusStore.kt" "$SRC/UpdateChecker.kt" "$P/tests/UpdateResponseRegression.kt"
+java -XX:ActiveProcessorCount=2 -Xmx700m -cp "$K/*" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -no-reflect -no-stdlib -jvm-target 1.8 -classpath "$JSON:$A:$LIB" -d "$O/update.jar" "$SRC/Core.kt" "$SRC/FocusStore.kt" "$SRC/SessionStore.kt" "$SRC/UpdateChecker.kt" "$P/tests/UpdateResponseRegression.kt"
 java -cp "$O/update.jar:$JSON:$A:$LIB" com.shaanguard.studyfocus.UpdateResponseRegressionKt

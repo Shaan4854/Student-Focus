@@ -29,7 +29,7 @@ class StudyControls(unittest.TestCase):
         self.assertEqual(db.execute(sql("SELECT subject,SUM"),args).fetchall(),
             [('Maths',4004*60000),('English',3003*60000)])
         self.assertEqual(len(db.execute(sql("SELECT day FROM journal"),args).fetchall()),7)
-        page=sql('SELECT start,ended,day,subject,mode,study,result FROM journal ORDER BY ended DESC')
+        page=sql('SELECT start,ended,day,subject,mode,study,result,id FROM journal ORDER BY ended DESC')
         page=page.replace('$max','13').replace('${offset.coerceAtLeast(0)}','?')
         a,b=[db.execute(page,(offset,)).fetchall() for offset in (0,12)]
         self.assertEqual(len(a),13)
@@ -63,6 +63,9 @@ class StudyControls(unittest.TestCase):
                 self.assertEqual(data[8:12],b'WEBP')
                 self.assertLess(len(data),110*1024)
         ui=(SRC/'UiKit.kt').read_text()
-        for flag in ('isLowRamDevice','isPowerSaveMode','inSampleSize=sample','2304*1024','WeakReference(view)'):
+        motion=(SRC/'NativeMotion.kt').read_text()
+        for flag in ('isLowRamDevice','isPowerSaveMode','ValueAnimator.areAnimatorsEnabled()'):
+            self.assertIn(flag,motion)
+        for flag in ('inSampleSize=sample','2304*1024','WeakReference(view)','MotionPolicy.sample(dpHeight,ui.motion.profile())'):
             self.assertIn(flag,ui)
         self.assertNotIn('entries(this,10000)',(SRC/'MainActivity.kt').read_text())

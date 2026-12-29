@@ -52,14 +52,30 @@ object Platform {
         }
     } catch (_: SecurityException) { false }
 
-    fun isAccessibilityEnabled(context: Context): Boolean = try {
-        val manager = context.getSystemService(AccessibilityManager::class.java)
+    fun isAccessibilityEnabled(context: Context): Boolean =
+        protectionAccessibilityPermission(context) == ProtectionPermission.GRANTED
+
+    internal fun protectionAccessibilityPermission(context: Context): ProtectionPermission =
+        protectionAccessibilityEvidence(context).permission
+
+    /** Settings selection is not service binding. Consider only our own exact component. */
+    internal fun protectionAccessibilityEvidence(context: Context): AccessibilityGrantEvidence {
         val guard = ComponentName(context, GuardService::class.java)
-        manager?.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK)?.any { service ->
-            val info = service.resolveInfo?.serviceInfo
-            info != null && info.packageName == guard.packageName && info.name == guard.className
-        } == true
-    } catch (_: SecurityException) { false }
+        val selection = try {
+            OwnAccessibilitySelection.parse(
+                Settings.Secure.getString(context.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES),
+                guard.packageName, guard.className)
+        } catch (_: RuntimeException) { ProtectionPermission.UNKNOWN }
+        val listed = try {
+            val manager = context.getSystemService(AccessibilityManager::class.java)
+            val list = manager?.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK)
+            if (list == null) null else if (list.any { service ->
+                    val info = service.resolveInfo?.serviceInfo
+                    info != null && info.packageName == guard.packageName && info.name == guard.className
+                }) true else if (list.any { it.resolveInfo?.serviceInfo == null }) null else false
+        } catch (_: RuntimeException) { null }
+        return AccessibilityGrantEvidence(selection,listed)
+    }
 
     fun openAccessibilitySettings(activity: Activity) = open(activity, Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
     fun openUsageSettings(activity: Activity) = open(activity, Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))

@@ -30,8 +30,7 @@ class FocusStore private constructor(context: Context) {
         }
         override fun onOpen(db: SQLiteDatabase) {
             super.onOpen(db)
-            // Expire stale history on next open even if protection has been disabled since then.
-            if (!db.isReadOnly) db.delete("interventions", "day < ?", arrayOf(LocalDate.now().minusDays(89).toString()))
+            pruneCounters(db)
         }
         override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
             throw IllegalStateException("Missing database migration from v$oldVersion to v$newVersion")
@@ -95,18 +94,39 @@ class FocusStore private constructor(context: Context) {
                 prefs.getBoolean("protection_enabled", false))) return
         if (Rules.isEssential(pkg, app.packageName) || category.isBlank()) return
         val now = LocalDate.now()
-        val db = helper.writableDatabase
+        val db = countersDb(true)
         db.beginTransaction()
         try {
             val arg = arrayOf<Any>(now.toString())
             db.execSQL("INSERT OR IGNORE INTO interventions(day,n) VALUES(?,0)", arg)
             db.execSQL("UPDATE interventions SET n=min(n+1,2147483647) WHERE day=?", arg)
-            db.execSQL("DELETE FROM interventions WHERE day < ?", arrayOf<Any>(now.minusDays(89).toString()))
             db.setTransactionSuccessful()
         } finally { db.endTransaction() }
     }
 
-    fun interventionCountToday(): Int = helper.readableDatabase.rawQuery(
+    // Pruning is a date observation, not an enforcement decision. Shared clock
+    // fence also protects 365-day timer history against irreversible future jumps.
+    @Volatile private var lastCounterPrune:LocalDate?=null
+    private fun counterRetentionDay(db:SQLiteDatabase):LocalDate?=LocalRetention.day(app,prefs,"interventions",90){
+        db.rawQuery("SELECT (SELECT day FROM interventions ORDER BY day ASC LIMIT 1),(SELECT day FROM interventions ORDER BY day DESC LIMIT 1)",null).use{q->
+            check(q.moveToFirst())
+            (if(q.isNull(0))null else LocalDate.parse(q.getString(0))) to (if(q.isNull(1))null else LocalDate.parse(q.getString(1)))
+        }
+    }
+    fun retentionDeferred():Boolean=counterRetentionDay(helper.readableDatabase)==null
+    private fun pruneCounters(db:SQLiteDatabase) {
+        val day=counterRetentionDay(db)
+        if(day!=null&&!db.isReadOnly&&day!=lastCounterPrune){
+            db.execSQL("DELETE FROM interventions WHERE day < ?",arrayOf<Any>(day.minusDays(89).toString()))
+            lastCounterPrune=day
+        }
+    }
+    private fun countersDb(writable:Boolean=false):SQLiteDatabase {
+        val db=if(writable)helper.writableDatabase else helper.readableDatabase
+        pruneCounters(db)
+        return db
+    }
+    fun interventionCountToday(): Int = countersDb().rawQuery(
         "SELECT n FROM interventions WHERE day=?", arrayOf(LocalDate.now().toString())
     ).use { if (it.moveToFirst()) it.getInt(0) else 0 }
 
@@ -115,7 +135,7 @@ class FocusStore private constructor(context: Context) {
         require(days in 1..90)
         val end = LocalDate.now()
         val out = linkedMapOf<LocalDate, Int>()
-        helper.readableDatabase.rawQuery("SELECT day,n FROM interventions WHERE day BETWEEN ? AND ? ORDER BY day",
+        countersDb().rawQuery("SELECT day,n FROM interventions WHERE day BETWEEN ? AND ? ORDER BY day",
             arrayOf(end.minusDays(days.toLong()-1).toString(), end.toString())).use {
             while (it.moveToNext()) out[LocalDate.parse(it.getString(0))] = it.getInt(1)
         }

@@ -10,16 +10,16 @@ Actual QEMU emulator properties, a synthetic-type serial, a fully booted debug/e
 
 ### Fresh synthetic setup (destructive, NOT migration)
 
-First boot a disposable AOSP emulator and build the local test-only fixture/probe APKs as described in device-fixture. Use the independently verified candidate hash from its build/QA report, not a guessed filename. Example for exact 0.4.3:
+First boot a disposable AOSP emulator and build the local test-only fixture/probe APKs as described in device-fixture. Use the independently verified candidate hash from its build/QA report, not a guessed filename. Example for exact 0.4.4:
 
 ```sh
-APK=build/outputs/apk/Student-Focus-Lab-RC-v0.4.3.apk
+APK=build/outputs/apk/Student-Focus-Lab-RC-v0.4.4.apk
 SHA=a4f8298c0c6fbd0ce72aa3393d6f666b73169e9476aeea1d450490e78d7284f7
 AAPT2="$FOCUS_TOOLCHAIN/sdk/build-tools/35.0.0/aapt2"
 OUT=build/qa-emulator-fresh-043
 python3 tests/device-smoke.py --serial emulator-5554 --fresh-disposable \
   --erase-test-data --phase setup --apk "$APK" --apk-sha256 "$SHA" \
-  --version-name 0.4.3 --version-code 9 --aapt2 "$AAPT2" --out "$OUT"
+  --version-name 0.4.4 --version-code 10 --aapt2 "$AAPT2" --out "$OUT"
 ```
 
 **Setup clears Student Focus data on that emulator after verifying its installed APK.** `--erase-test-data` is mandatory in addition to the explicit disposable opt-in. Setup requires a new/empty evidence directory. The candidate and fixture APK verification must pass before the clear. `collect` also requires `--erase-test-data`, because it uninstalls the exact test app after collecting logs. Never add these flags for a migration scenario.

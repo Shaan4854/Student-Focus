@@ -26,36 +26,87 @@ import kotlin.math.min
 
 /** Two self-contained native leaves of the field notebook. No continuously running service. */
 object FocusPages {
-    private fun receipt(a:MainActivity,start:Long){
-        a.refreshTop()
-        val e=SessionStore.entries(a,1).firstOrNull()?.takeIf{it.start==start}?:return
-        val u=a.ui;val body=u.body();body.setBackgroundColor(u.paper)
-        if(u.style!="orbit")body.addView(u.art(118))
-        u.gap(body,14);body.addView(u.tag(e.mode.uppercase(Locale.ROOT)+"  /  "+e.result.uppercase(Locale.ROOT),u.accent))
-        u.gap(body,7);body.addView(u.heading(e.subject))
-        u.gap(body,8);body.addView(u.text(clock(e.study,true),42,u.ink,720,true))
-        body.addView(u.text("Work time saved on this device. Breaks and pauses excluded.",14,u.muted))
-        AlertDialog.Builder(a).setTitle(if(e.result=="Completed")"Session complete" else "Session saved")
-            .setView(u.scroll(body)).setPositiveButton("Done",null)
-            .setNeutralButton("Insights"){_,_->a.navigate("insights")}.show()
+    private val committedStarts=java.util.WeakHashMap<MainActivity,String>()
+
+    internal fun saveLaunchDraft(a:MainActivity,p:StudyLaunchPlan){
+        FocusStore.get(a).prefs.edit()
+            .putString("draft_mode",p.mode).putString("draft_subject",p.subject)
+            .putInt("draft_work",p.work).putInt("draft_rest",p.rest).putInt("draft_rounds",p.rounds)
+            .apply()
     }
 
-    private fun timerIntent(a:MainActivity,startWall:Long,sequence:Long):FocusSnapshot?{
-        val current=SessionStore.snapshot(a)
-        val seq=FocusStore.get(a).prefs.getLong("session_seq",0L)
-        if(current!=null && FocusTimerIntent.matches(startWall,sequence,current.startWall,seq))return current
+    /** Only a successful ledger start triggers the next presentation. The store records the
+     * exact configuration after commit; no duplicate session or success-only animation on failure. */
+    internal fun startConfigured(a:MainActivity,p:StudyLaunchPlan):Boolean{
+        return try {
+            if(!SessionStore.start(a,p.mode,p.subject,p.work,p.rest,p.rounds)){
+                notice(a,"A session is already running. Open the current timer.");false
+            }else{
+                runCatching{saveLaunchDraft(a,p)}
+                runCatching{SessionStore.snapshot(a)?.id}.getOrNull()?.let{committedStarts[a]=it}
+                true
+            }
+        }catch(e:RuntimeException){
+            notice(a,"Couldn’t start this session. Review the current timer.");false
+        }
+    }
+
+    internal fun chooseSubject(a:MainActivity,current:String,chosen:(String)->Unit){
+        val u=a.ui
+        val form=u.column();form.setBackgroundColor(u.paper);u.pad(form,20,12)
+        val edit=field(u,"Subject or task",false,current)
+        form.addView(edit);u.gap(form,7)
+        val local=(runCatching{SessionStore.plans(a).map{it.subject}+SessionStore.timetable(a).map{it.subject}}.getOrDefault(emptyList())+
+            listOfNotNull(StudyLaunchPlan.lastStarted(FocusStore.get(a).prefs.all)?.subject,"Independent study"))
+            .filter{it.isNotBlank()}.distinct().take(6)
+        if(local.isNotEmpty()){
+            form.addView(u.text("From your study plans",13,u.muted))
+            local.forEach{label->form.addView(u.action(label,false){edit.setText(label)});u.gap(form,4)}
+        }
+        AlertDialog.Builder(a).setTitle("What are you studying?").setView(u.scroll(form)).setNegativeButton("Cancel",null)
+            .setPositiveButton("Apply"){_,_->chosen(edit.text.toString().trim().ifEmpty{"Independent study"})}.show()
+    }
+
+    private fun receipt(a:MainActivity,id:String){
+        a.refreshTop()
+        val e=runCatching{SessionStore.entryById(a,id)}.getOrNull()?:return
+        val u=a.ui;val body=u.body();body.setBackgroundColor(u.paper)
+        u.gap(body,7);body.addView(u.tag(e.mode.uppercase(Locale.ROOT)+"  /  "+e.result.uppercase(Locale.ROOT),u.accent))
+        u.gap(body,7);body.addView(u.heading(e.subject))
+        u.gap(body,5)
+        val saved=u.text(clock(e.study,true),38,u.ink,720,true)
+        body.addView(saved)
+        body.addView(u.text("Work time saved on this device. Breaks and pauses excluded.",14,u.muted))
+        val art=if(u.style=="orbit")OrbitSeed(a,u.motion).apply{importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO;pose=2} else u.art(74)
+        body.addView(art,LinearLayout.LayoutParams(W,u.dp(74)))
+        val prefs=FocusStore.get(a).prefs
+        val repeat=StudyLaunchPlan.lastStarted(prefs.all)?.takeIf{prefs.getString("last_started_id",null)==id && it.mode==e.mode && it.subject==e.subject}
+        val d=AlertDialog.Builder(a).setTitle(if(e.result=="Completed")"Session complete" else "Session saved")
+            .setView(u.scroll(body)).setPositiveButton("Done",null).create()
+        repeat?.let{p->
+            body.addView(u.action("Repeat · ${p.configurationLabel()}",false){
+                if(startConfigured(a,p)){d.dismiss();a.refreshTop()}
+            })
+        }
+        body.addView(u.action("View insights",false){d.dismiss();a.navigate("insights")})
+        d.setOnShowListener{u.motion.accent(art,MotionReason.COMPLETE)}
+        d.show()
+    }
+
+    private fun timerIntent(a:MainActivity,id:String,sequence:Long):FocusSnapshot?{
+        val current=runCatching{SessionStore.snapshot(a)}.getOrNull()
+        if(current!=null && FocusTimerIntent.matchesId(id,sequence,current.id,current.sequence))return current
         a.refreshTop()
         notice(a,"The timer changed. Review it before continuing.")
         return null
     }
-    private fun confirmStop(a:MainActivity,pausing:Boolean,startWall:Long,sequence:Long,commit:()->Unit){
+    private fun confirmStop(a:MainActivity,pausing:Boolean,id:String,sequence:Long,commit:()->Unit){
         val prefs=FocusStore.get(a).prefs
-        val current=timerIntent(a,startWall,sequence)?:return
-        // Strict mode adds a reflection during active study, not breaks or paused work.
-        // The independent reflection preference continues to work on its own.
+        val current=timerIntent(a,id,sequence)?:return
+        // Preserve immediate, voluntary release even in Strict focus.
         val strictWork=prefs.getBoolean(StrictFocus.PREF,false) && !current.paused && !current.phase.rest
         val reflect=prefs.getBoolean("reflect",false)||strictWork
-        fun safeCommit(){if(timerIntent(a,startWall,sequence)!=null)commit()}
+        fun safeCommit(){if(timerIntent(a,id,sequence)!=null)commit()}
         if(pausing&&!reflect){safeCommit();return}
         val action=if(pausing)"Pause" else "End & save"
         val builder=AlertDialog.Builder(a).setTitle("$action?")
@@ -74,25 +125,71 @@ object FocusPages {
         d.setOnDismissListener{timer.cancel()};timer.start()
     }
 
+    /** At 200% or on narrow phones, stack rather than squeeze the critical controls. */
+    private fun focusActions(u:UiKit,vararg actions:View):LinearLayout{
+        val cfg=u.ctx.resources.configuration
+        if(cfg.fontScale<=1.35f&&cfg.screenWidthDp>=340)return buttonRow(u,*actions)
+        return u.column().apply{actions.forEachIndexed{i,v->if(i>0)u.gap(this,5);addView(v,LinearLayout.LayoutParams(W,H))}}
+    }
+
     private fun history(a:MainActivity){
         val u=a.ui;val body=u.body();body.setBackgroundColor(u.paper)
         val scroll=u.scroll(body)
-        val d=AlertDialog.Builder(a).setTitle("Study history").setView(scroll)
-            .setNeutralButton("Newer",null).setPositiveButton("Older",null).setNegativeButton("Close",null).show()
+        val subject=field(u,"Exact subject (optional)")
+        val periods=arrayOf("All saved records","Last 7 days","This month")
+        val modeNames=arrayOf("Any mode","Countdown","Pomodoro","Stopwatch")
+        var pickedPeriod=0
+        var pickedMode=0
+        var appliedSubject:String?=null
+        var appliedMode:String?=null
+        var appliedFrom:LocalDate?=null
+        var appliedThrough:LocalDate?=null
+        val period=u.action(periods[0],false){}
+        val mode=u.action(modeNames[0],false){}
+        period.setOnClickListener{AlertDialog.Builder(a).setTitle("History period").setSingleChoiceItems(periods,pickedPeriod){d,i->
+            pickedPeriod=i;period.text=periods[i];d.dismiss()
+        }.setNegativeButton("Cancel",null).show()}
+        mode.setOnClickListener{AlertDialog.Builder(a).setTitle("Timer mode").setSingleChoiceItems(modeNames,pickedMode){d,i->
+            pickedMode=i;mode.text=modeNames[i];d.dismiss()
+        }.setNegativeButton("Cancel",null).show()}
+        body.addView(subject);u.gap(body,5);body.addView(focusActions(u,period,mode))
+        val list=u.column()
+        val newer=u.action("Newer",false){}
+        val older=u.action("Older",false){}
+        var pageIndex=0
+        val label=u.tag("PAGE 1")
         fun page(number:Int){
-            val rows=SessionStore.entries(a,13,number*12)
-            body.removeAllViews()
-            body.addView(u.tag("PAGE ${number+1}  /  LAST 365 DAYS",u.accent))
-            if(rows.isEmpty())body.addView(u.text("No saved sessions yet."))
+            val safeNumber=number.coerceIn(0,Int.MAX_VALUE/12-1)
+            val rows=runCatching{SessionStore.filteredEntries(a,appliedSubject,appliedMode,appliedFrom,appliedThrough,13,safeNumber*12)}.getOrNull()
+            list.removeAllViews()
+            label.text="PAGE ${safeNumber+1} · "+if(appliedFrom!=null)"FILTERED PERIOD" else "SAVED RECORDS"
+            if(rows==null){
+                list.addView(u.text("History is unavailable. Keep your records and try again.",14,u.muted))
+                newer.isEnabled=false;older.isEnabled=false;return
+            }
+            if(rows.isEmpty())list.addView(u.text("No saved sessions match these filters.",14,u.muted))
             for(e in rows.take(12)){
                 val time=Instant.ofEpochMilli(e.end).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT))
-                u.lineItem(body,e.subject,"${e.day} · $time · ${e.mode}\n${clock(e.study,true)} work · ${e.result}")
+                u.lineItem(list,e.subject,"${e.day} · $time · ${e.mode}\n${clock(e.study,true)} work · ${e.result}"+if(e.clockChanged)" · device time changed" else "")
             }
-            scroll.scrollTo(0,0)
-            d.getButton(AlertDialog.BUTTON_NEUTRAL).apply{isEnabled=number>0;setOnClickListener{page(number-1)}}
-            d.getButton(AlertDialog.BUTTON_POSITIVE).apply{isEnabled=rows.size>12;setOnClickListener{page(number+1)}}
+            pageIndex=safeNumber
+            newer.isEnabled=pageIndex>0
+            older.isEnabled=rows.size>12&&pageIndex<Int.MAX_VALUE/12-1
         }
+        newer.setOnClickListener{page(pageIndex-1)}
+        older.setOnClickListener{page(pageIndex+1)}
+        body.addView(u.action("Apply filters",false){
+            appliedSubject=subject.text.toString().trim().takeIf{it.isNotEmpty()}
+            appliedMode=modeNames[pickedMode].takeIf{pickedMode!=0}
+            val today=LocalDate.now()
+            appliedFrom=when(pickedPeriod){1->today.minusDays(6);2->today.withDayOfMonth(1);else->null}
+            appliedThrough=if(pickedPeriod==0)null else today
+            page(0)
+        })
+        if(SessionStore.retentionDeferred(a)||FocusStore.get(a).retentionDeferred())body.addView(u.text("Automatic expiry is deferred while device time is uncertain. Export or delete records yourself.",13,u.muted))
+        u.gap(body,6);body.addView(label);body.addView(list);body.addView(focusActions(u,newer,older))
         page(0)
+        AlertDialog.Builder(a).setTitle("Study history").setView(scroll).setPositiveButton("Close",null).show()
     }
     const val EXPORT_REQUEST=6122
     private val modes=arrayOf("Countdown","Pomodoro","Stopwatch")
@@ -144,13 +241,15 @@ object FocusPages {
         private var dragging=false
         private val degreeStart=120f
         private val sweep=300f
+        private var motionTarget=0f
         fun progress(f:Float,animated:Boolean=false) {
             val to=f.coerceIn(0f,1f)
-            if(kotlin.math.abs(to-shown)<.000005f)return
-            animation?.cancel()
-            if(animated&&!u.economy&&isAttachedToWindow&&isShown&&android.animation.ValueAnimator.areAnimatorsEnabled()){
+            motionTarget=to
+            animation?.cancel();animation=null
+            if(kotlin.math.abs(to-shown)<.000005f){shown=to;invalidate();return}
+            if(animated&&u.motion.profile().animate&&isAttachedToWindow&&isShown){
                 animation=android.animation.ValueAnimator.ofFloat(shown,to).apply{
-                    duration=240;interpolator=android.view.animation.DecelerateInterpolator()
+                    duration=MotionPolicy.duration(MotionKind.SELECTION,u.motion.profile());interpolator=android.view.animation.DecelerateInterpolator()
                     addUpdateListener{shown=it.animatedValue as Float;invalidate()};start()
                 }
             }else{shown=to;invalidate()}
@@ -438,7 +537,7 @@ object FocusPages {
                 val t=if(along>300.0){if(along>=330.0)0.0 else 1.0}else along/300.0
                 (kotlin.math.round(t*36.0).toInt()*5).coerceIn(5,180)
             }
-            if(m!=selected){selected=m;performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK);change?.invoke(m)}
+            if(m!=selected){selected=m;u.haptic(this,android.view.HapticFeedbackConstants.CLOCK_TICK);change?.invoke(m)}
         }
         override fun onTouchEvent(e:android.view.MotionEvent):Boolean {
             if(!adjustable)return false
@@ -476,7 +575,8 @@ object FocusPages {
                 if(n!=null){selected=n.coerceIn(1,180);change?.invoke(selected);committed?.invoke();return true}
             };return super.performAccessibilityAction(action,args)
         }
-        fun suspendMotion(){animation?.cancel();animation=null}
+        fun suspendMotion(){animation?.cancel();animation=null;shown=motionTarget;invalidate()}
+        override fun onWindowFocusChanged(hasWindowFocus:Boolean){super.onWindowFocusChanged(hasWindowFocus);if(!hasWindowFocus)suspendMotion()}
         override fun onDetachedFromWindow(){suspendMotion();super.onDetachedFromWindow()}
     }
     /** This visible clock runs at 1Hz only while attached and actually visible. */
@@ -486,13 +586,14 @@ object FocusPages {
         private var visibleNow=false
         private val pulse=object:Runnable {
             override fun run(){
-                if(!isAttachedToWindow||!visibleNow||!isShown)return
+                if(!isAttachedToWindow||!visibleNow||!isShown||!hasWindowFocus())return
                 if(repaint?.invoke()==true)postDelayed(this,1000L-android.os.SystemClock.elapsedRealtime()%1000L)
             }
         }
-        private fun reschedule(){removeCallbacks(pulse);if(isAttachedToWindow&&visibleNow&&isShown)post(pulse)}
+        private fun reschedule(){removeCallbacks(pulse);if(isAttachedToWindow&&visibleNow&&isShown&&hasWindowFocus())post(pulse)}
         override fun onAttachedToWindow(){super.onAttachedToWindow();reschedule()}
         override fun onVisibilityAggregated(isVisible:Boolean){super.onVisibilityAggregated(isVisible);if(visibleNow&&!isVisible)leaving?.invoke();visibleNow=isVisible;reschedule()}
+        override fun onWindowFocusChanged(hasWindowFocus:Boolean){super.onWindowFocusChanged(hasWindowFocus);if(!hasWindowFocus&&visibleNow)leaving?.invoke();reschedule()}
         override fun onDetachedFromWindow(){removeCallbacks(pulse);if(visibleNow)leaving?.invoke();visibleNow=false;super.onDetachedFromWindow()}
     }
     private fun segmented(u:UiKit, labels:List<String>, initial:Int, choose:(Int)->Unit):LinearLayout{
@@ -519,45 +620,57 @@ object FocusPages {
     fun focus(a:MainActivity):View {
         val u=a.ui;val body=u.body()
         val prefs=FocusStore.get(a).prefs
-        val snap=SessionStore.snapshot(a)
-        val snapSequence=prefs.getLong("session_seq",0L)
-        var mode=prefs.getString("draft_mode","Countdown")?.takeIf{it in modes}?:modes[0]
-        var work=prefs.getInt("draft_work",25).coerceIn(1,180)
-        var rest=prefs.getInt("draft_rest",5).coerceIn(1,30)
-        var rounds=prefs.getInt("draft_rounds",4).coerceIn(1,8)
-        var subject=prefs.getString("draft_subject","")?.take(72).orEmpty()
-        fun saveDraft(){prefs.edit().putString("draft_mode",mode).putInt("draft_work",work).putInt("draft_rest",rest).putInt("draft_rounds",rounds).putString("draft_subject",subject).apply()}
-        u.gap(body,5);body.addView(u.heading("Focus time"))
-        u.gap(body,4);body.addView(u.text(if(snap==null)"Make room for the next small win." else "One task. A little more attention.",15,u.muted))
-        u.gap(body,11)
+        val snap=runCatching{SessionStore.snapshot(a)}.getOrElse{
+            body.addView(u.heading("Timer unavailable"))
+            body.addView(u.text("Your timer’s state could not be read. Review the current state before starting or stopping.",15,u.muted))
+            body.addView(u.action("Check timer"){a.refreshTop()})
+            return u.scroll(body)
+        }
+        var draft=StudyLaunchPlan.draft(prefs.all)
+        val minimal=snap!=null&&prefs.getBoolean("focus_minimal",false)
+        val cfg=a.resources.configuration
+        val largeText=cfg.fontScale>1.35f
+        val compact=cfg.screenWidthDp<340 || largeText
+        val manualOnly=minimal || compact
         val linear=u.style in setOf("signal","after","pop")
         val stepper=u.style in setOf("after","pop")
-        val dial=VisibleTicker(a).apply{orientation=LinearLayout.VERTICAL;u.material(this,u.skinHero,u.skinRound,specular=.82f,grain=.69f);u.pad(this,13,12,13,11)}
-        val plate=u.tag("COUNTDOWN  /  READY",u.skinHeroInk);plate.gravity=Gravity.CENTER;plate.textAlignment=View.TEXT_ALIGNMENT_CENTER;dial.addView(plate)
+        val title=u.text(if(snap==null)"Focus time" else snap.subject,26,u.ink,750).apply{
+            typeface=u.displayFace(if(u.style=="koi")400 else 750)
+            if(android.os.Build.VERSION.SDK_INT>=28)isAccessibilityHeading=true
+        }
+        body.addView(title);u.gap(body,7)
+
+        val dial=VisibleTicker(a).apply{orientation=LinearLayout.VERTICAL;u.material(this,u.skinHero,u.skinRound,specular=.82f,grain=.69f);u.pad(this,12,10)}
+        val plate=u.tag("",u.skinHeroInk).apply{gravity=Gravity.CENTER;textAlignment=View.TEXT_ALIGNMENT_CENTER}
+        dial.addView(plate)
         val gauge=FrameLayout(a)
-        val gaugeHeight=if(a.resources.configuration.fontScale>1.45f)246 else if(linear)180 else 210
-        dial.addView(gauge,LinearLayout.LayoutParams(W,u.dp(gaugeHeight)))
+        val gaugeHeight=if(snap!=null)168 else if(linear)154 else 182
+        dial.addView(gauge,LinearLayout.LayoutParams(W,if(manualOnly)H else u.dp(gaugeHeight)))
         val ring=OrbitRing(a,u)
-        gauge.addView(ring,FrameLayout.LayoutParams(W,W))
-        // Center digital readout uses real native scalable text. Ring provides separate adjustment.
+        if(!manualOnly)gauge.addView(ring,FrameLayout.LayoutParams(W,W))
         val readout=u.column().apply{gravity=Gravity.CENTER}
         val digitsInk=when(u.style){"after"->u.c("#FFD09C");"signal"->u.c("#D3FF8A");else->u.skinHeroInk}
         val digitsMuted=when(u.style){"after"->u.c("#FFE0C4");"signal"->u.c("#B2C9AE");else->u.skinHeroMuted}
-        val numerals=u.text("25:00",46,digitsInk,750).apply{
-            gravity=Gravity.CENTER;textAlignment=View.TEXT_ALIGNMENT_CENTER;letterSpacing=-.05f;maxLines=1
-            when(u.style){
-                "koi"->typeface=Typeface.create("serif",Typeface.NORMAL)
-                "signal","after"->{typeface=Typeface.MONOSPACE;letterSpacing=-.04f}
-                "pop"->typeface=Typeface.create("sans-serif-black",Typeface.BOLD)
-            }
-            setAutoSizeTextTypeUniformWithConfiguration(16,if(linear)62 else 48,1,android.util.TypedValue.COMPLEX_UNIT_SP)
+        val numerals=u.text("",42,digitsInk,750).apply{
+            gravity=Gravity.CENTER;textAlignment=View.TEXT_ALIGNMENT_CENTER;letterSpacing=-.04f;maxLines=1
+            when(u.style){"koi"->typeface=Typeface.create("serif",Typeface.NORMAL);"signal","after"->typeface=Typeface.MONOSPACE;"pop"->typeface=Typeface.create("sans-serif-black",Typeface.BOLD)}
+            setAutoSizeTextTypeUniformWithConfiguration(16,if(manualOnly)54 else 44,1,android.util.TypedValue.COMPLEX_UNIT_SP)
+            importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_YES
         }
-        readout.addView(numerals,LinearLayout.LayoutParams(W,u.dp(72)))
-        val desc=u.text("minutes left",14,digitsMuted,500).apply{gravity=Gravity.CENTER;textAlignment=View.TEXT_ALIGNMENT_CENTER}
+        readout.addView(numerals,LinearLayout.LayoutParams(W,u.dp(if(largeText)92 else 64)))
+        val desc=u.text("",14,digitsMuted,500).apply{gravity=Gravity.CENTER;textAlignment=View.TEXT_ALIGNMENT_CENTER}
         readout.addView(desc)
-        gauge.addView(readout,FrameLayout.LayoutParams(if(linear)W else u.dp(if(gaugeHeight>210)154 else 140),H,Gravity.CENTER).apply{if(linear){bottomMargin=u.dp(22);marginStart=u.dp(18);marginEnd=u.dp(18)}})
+        gauge.addView(readout,FrameLayout.LayoutParams(if(manualOnly||linear)W else u.dp(if(snap!=null)178 else 146),H,Gravity.CENTER).apply{
+            if(linear&&!manualOnly){bottomMargin=u.dp(14);marginStart=u.dp(14);marginEnd=u.dp(14)}
+        })
         val hint=u.text("",13,u.skinHeroMuted).apply{gravity=Gravity.CENTER;textAlignment=View.TEXT_ALIGNMENT_CENTER}
         dial.addView(hint);dial.clipToPadding=false
+        val progress=ProgressBar(a,null,android.R.attr.progressBarStyleHorizontal).apply{
+            max=1000;progressTintList=android.content.res.ColorStateList.valueOf(u.skinHeroAccent)
+            importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+        progress.visibility=if(manualOnly&&snap!=null)View.VISIBLE else View.GONE
+        if(manualOnly&&snap!=null){u.gap(dial,5);dial.addView(progress,LinearLayout.LayoutParams(W,u.dp(7)))}
         val pomDots=u.horizontal().apply{gravity=Gravity.CENTER}
         dial.addView(pomDots);pomDots.visibility=View.GONE
         fun roundsBar(total:Int,completed:Int,restPhase:Boolean){
@@ -570,123 +683,237 @@ object FocusPages {
             }
             pomDots.importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
+
+        val protection=u.action("Protection",false){a.showProtectionDiagnostics()}
+        var statusRules:List<Rule>?=null
+        var statusRevision=Long.MIN_VALUE
+        fun showStatus(current:FocusSnapshot?,known:Boolean=true):Long?{
+            val revision=prefs.getLong(FocusStore.RULES_REVISION,0L)
+            if(statusRules==null||revision!=statusRevision){
+                statusRules=runCatching{FocusStore.get(a).rules()}.getOrNull();statusRevision=revision
+            }
+            val status=ProtectionStatus.read(a,statusRules,current,focusKnown=known,rulesReadRevision=statusRevision)
+            val label="Protection · "+status.headline
+            if(protection.text!=label)protection.text=label
+            protection.contentDescription="$label. ${status.detail}. Open diagnostics."
+            return status.nextBoundaryMillis
+        }
         if(snap!=null) {
-            val state=u.text(snap.subject,18,u.ink,650)
-            body.addView(state);u.gap(body,7);body.addView(dial)
+            body.addView(dial);u.gap(body,7)
+            val pause=u.action(if(snap.paused)"Resume session" else "Pause session"){
+                if(snap.paused){
+                    attempt(a){
+                        if(SessionStore.resumeIfCurrent(a,snap.id,snap.sequence))a.refreshTop()
+                        else {a.refreshTop();notice(a,"The timer changed. Review the current session.")}
+                    }
+                }else confirmStop(a,true,snap.id,snap.sequence){attempt(a){
+                    if(SessionStore.pauseIfCurrent(a,snap.id,snap.sequence))a.refreshTop()
+                    else {a.refreshTop();notice(a,"The timer changed. Review the current session.")}
+                }}
+            }
+            val end=u.action("End & save",false){
+                confirmStop(a,false,snap.id,snap.sequence){attempt(a){
+                    if(SessionStore.endIfCurrent(a,snap.id,snap.sequence))receipt(a,snap.id)
+                    else {a.refreshTop();notice(a,"The timer changed. Review the current session.")}
+                }}
+            }
+            body.addView(focusActions(u,pause,end));u.gap(body,6);body.addView(protection)
             var chartRound=-1;var chartRest=false
-            val update:(FocusSnapshot)->Unit={s->
+            var completing=false
+            fun completeVisible(){
+                if(completing)return
+                completing=true
+                dial.post{if(dial.isAttachedToWindow)receipt(a,snap.id)}
+            }
+            fun update(s:FocusSnapshot){
                 val p=s.phase
+                val phaseChanged=chartRound!=-1&&(chartRound!=p.round||chartRest!=p.rest)
                 val text=when{s.paused->"PAUSED";p.rest->"REST";else->"IN FOCUS"}
                 val suffix=if(s.mode=="Pomodoro")" • ${p.round} / ${s.rounds}" else " • ${s.mode.uppercase(Locale.ROOT)}"
-                plate.text=text+suffix
+                if(plate.text!=text+suffix)plate.text=text+suffix
                 ring.tone=when(u.style){
                     "signal"->u.c(if(p.rest)"#F8D47B" else "#C0FF32")
                     "after"->u.c(if(p.rest)"#FFF1DE" else "#FFD09C")
                     "pop"->if(p.rest)u.c("#FFE23A")else u.skinHeroAccent
                     "orbit"->if(p.rest)u.peach else u.skinHeroAccent
                     else->if(p.rest)u.skinHeroInk else u.skinHeroAccent
-                };plate.setTextColor(u.skinHeroInk)
-                numerals.text=if(s.mode=="Stopwatch")clock(s.elapsed,true)else clock(p.remaining)
+                }
+                val number=if(s.mode=="Stopwatch")clock(s.elapsed,true)else clock(p.remaining)
+                if(numerals.text!=number)numerals.text=number
                 desc.text=if(s.paused)"Timer paused" else if(s.mode=="Stopwatch")"Elapsed work" else "Time remaining"
-                ring.progress(1f-p.remaining.toFloat()/p.length,chartRound==p.round&&chartRest==p.rest)
-                hint.text=if(p.rest)"Take a breath. Focus-only rules are off." else "${amount(p.study)} work time • breaks excluded"
-                if(chartRound!=p.round||chartRest!=p.rest){roundsBar(s.rounds,p.round-1+if(p.rest)1 else 0,p.rest);chartRound=p.round;chartRest=p.rest}
+                val fraction=(1f-p.remaining.toFloat()/p.length.coerceAtLeast(1L)).coerceIn(0f,1f)
+                if(!manualOnly)ring.progress(fraction,false)
+                if(manualOnly)progress.progress=(1000*fraction).toInt()
+                val statusText=if(p.rest)"Take a breath. Focus-only rules are off." else "${amount(p.study)} work time • breaks excluded"
+                if(hint.text!=statusText)hint.text=statusText
+                if(chartRound!=p.round||chartRest!=p.rest){
+                    roundsBar(s.rounds,p.round-1+if(p.rest)1 else 0,p.rest)
+                    chartRound=p.round;chartRest=p.rest
+                }
+                if(phaseChanged){
+                    runCatching{SessionStore.checkpoint(a)}
+                    showStatus(s)
+                    if(!manualOnly)u.motion.accent(ring,MotionReason.PHASE)
+                }
             }
             update(snap)
+            val startCue=committedStarts.remove(a)
+            if(startCue==snap.id && !manualOnly){
+                ring.addOnAttachStateChangeListener(object:View.OnAttachStateChangeListener{
+                    override fun onViewAttachedToWindow(v:View){v.removeOnAttachStateChangeListener(this);v.post{
+                        if(v.isAttachedToWindow&&runCatching{SessionStore.snapshot(a)?.id}.getOrNull()==snap.id)u.motion.accent(v,MotionReason.START)
+                    }}
+                    override fun onViewDetachedFromWindow(v:View){}
+                })
+            }
             dial.leaving={ring.suspendMotion();runCatching{SessionStore.checkpoint(a)};Unit}
             if(!snap.paused)dial.repaint={
-                val latest=SessionStore.snapshot(a)
-                if(latest==null){
-                    dial.post{if(dial.isAttachedToWindow){receipt(a,snap.startWall)}}
+                val read=runCatching{SessionStore.snapshot(a)}
+                val latest=read.getOrNull()
+                if(read.isFailure){
+                    plate.text="TIMER UNAVAILABLE";numerals.text="—";hint.text="Review the timer before taking action."
+                    pause.isEnabled=false;end.isEnabled=false;showStatus(null,false)
                     false
-                }else{update(latest);!latest.paused}
+                }else if(latest==null){completeVisible();false}
+                else if(latest.id!=snap.id||latest.sequence!=snap.sequence){
+                    dial.post{if(dial.isAttachedToWindow)a.refreshTop()};false
+                }else{
+                    pause.isEnabled=true;end.isEnabled=true;update(latest)
+                    if(!latest.paused)runCatching{SessionStore.checkpointVisible(a)}
+                    !latest.paused
+                }
             }
-            u.gap(body,9)
-            body.addView(buttonRow(u,u.action(if(snap.paused)"Resume session" else "Pause session"){
-                if(snap.paused){
-                    if(timerIntent(a,snap.startWall,snapSequence)!=null)attempt(a){SessionStore.resume(a);a.refreshTop()}
-                }else confirmStop(a,true,snap.startWall,snapSequence){attempt(a){SessionStore.pause(a);a.refreshTop()}}
-            },u.action("End & save",false){
-                confirmStop(a,false,snap.startWall,snapSequence){attempt(a){SessionStore.end(a);receipt(a,snap.startWall)}}
-            }))
-            if(u.style!="orbit"){u.gap(body,8);body.addView(u.art(if(u.style=="paper"||u.style=="koi")126 else 103))}
-            u.gap(body,8);body.addView(u.text("The timer keeps time when you leave. No background alarm; timer time doesn’t prove study.",13,u.muted))
-        } else {
-            val customBtn=u.action("Timing · 25 min",false){}
-            val subjectBtn=u.action("Subject · Study",false){}
-            lateinit var redraw: (Boolean)->Unit
-            val decrement=u.action("−1 min",false){work=(work-1).coerceAtLeast(1);redraw(true);saveDraft()}
-            val increment=u.action("+1 min",false){work=(work+1).coerceAtMost(180);redraw(true);saveDraft()}
-            val adjustments=buttonRow(u,decrement,increment)
-            if(stepper){u.gap(dial,7);dial.addView(adjustments)}
+            showStatus(snap)
+            a.bindLivePageRefresh{
+                val result=runCatching{SessionStore.snapshot(a)}
+                val current=result.getOrNull()
+                if(result.isSuccess){
+                    if(current==null)completeVisible()
+                    else if(current.id!=snap.id||current.sequence!=snap.sequence||!pause.isEnabled)
+                        dial.post{if(dial.isAttachedToWindow)a.refreshTop()}
+                }else{pause.isEnabled=false;end.isEnabled=false;plate.text="TIMER UNAVAILABLE";numerals.text="—"}
+                showStatus(current,result.isSuccess)
+            }
+            u.gap(body,6)
+            body.addView(u.action(if(minimal)"Show standard view" else "Minimal session view",false){
+                prefs.edit().putBoolean("focus_minimal",!minimal).apply();a.refreshTop()
+            })
+            if(!minimal){
+                body.addView(u.text("The timer uses elapsed time when you leave. No guaranteed background alarm; saved work is timer time, not proof of attention.",13,u.muted))
+            }
+        }else{
+            lateinit var redraw:(Boolean)->Unit
+            val modeButton=u.action("Choose timer mode",false){}
+            fun selectMode(m:String){
+                draft=StudyLaunchPlan.normalized(m,draft.subject,draft.work,draft.rest,draft.rounds)
+                redraw(true);saveLaunchDraft(a,draft)
+            }
+            if(largeText||cfg.screenWidthDp<340){
+                body.addView(modeButton)
+                modeButton.setOnClickListener{
+                    AlertDialog.Builder(a).setTitle("Timer mode").setSingleChoiceItems(modes,modes.indexOf(draft.mode)){d,i->
+                        selectMode(modes[i]);d.dismiss()
+                    }.setNegativeButton("Cancel",null).show()
+                }
+            }else body.addView(segmented(u,modes.toList(),modes.indexOf(draft.mode)){i->selectMode(modes[i])})
+            u.gap(body,6)
+            val subjectBtn=u.action("",false){
+                chooseSubject(a,draft.subject){name->draft=draft.withSubject(name);redraw(false);saveLaunchDraft(a,draft)}
+            }
+            body.addView(subjectBtn);u.gap(body,6);body.addView(dial);u.gap(body,6)
+
+            val decrement=u.action("−1 min",false){draft=draft.withDuration(draft.work-1);redraw(true);saveLaunchDraft(a,draft)}
+            val increment=u.action("+1 min",false){draft=draft.withDuration(draft.work+1);redraw(true);saveLaunchDraft(a,draft)}
+            val adjustments=focusActions(u,decrement,increment)
+            val presets=u.horizontal()
+            val presetButtons=mutableListOf<Button>()
+            listOf(15,25,45).forEachIndexed{i,m->
+                val b=u.action("$m min",false){draft=draft.withDuration(m);redraw(true);saveLaunchDraft(a,draft)
+                    if(!manualOnly)u.motion.accent(ring,MotionReason.PRESET)
+                }.apply{setTextSize(14f);u.pad(this,3,6)}
+                presetButtons.add(b)
+                presets.addView(b,LinearLayout.LayoutParams(0,H,1f).apply{if(i>0)marginStart=u.dp(4)})
+            }
+            body.addView(presets)
+            if(manualOnly||stepper){u.gap(body,4);body.addView(adjustments)}
+            val primary=u.action("Start session"){
+                if(startConfigured(a,draft))a.refreshTop()
+            }
+            u.gap(body,6);body.addView(primary)
+            val customBtn=u.action("",false){}
+            body.addView(customBtn);u.gap(body,5);body.addView(protection)
             redraw={animated->
-                if(mode=="Pomodoro")work=minOf(work,(1440-rest*(rounds-1))/rounds)
-                plate.text=mode.uppercase(Locale.ROOT)+" • READY";plate.setTextColor(u.skinHeroInk)
-                numerals.text=if(mode=="Stopwatch")"00:00" else clock(work*60000L)
+                val mode=draft.mode;val work=draft.work;val rest=draft.rest;val rounds=draft.rounds
+                val isStopwatch=mode=="Stopwatch"
+                modeButton.text="Mode · "+mode
+                subjectBtn.text="Subject · "+draft.subject
+                subjectBtn.contentDescription="Change subject. "+draft.subject
+                plate.text=mode.uppercase(Locale.ROOT)+" • READY"
+                numerals.text=if(isStopwatch)"00:00" else clock(work*60_000L)
                 desc.text=when(mode){"Pomodoro"->"Work per round";"Stopwatch"->"Counts up";else->"Ready to focus"}
-                ring.adjustable=mode!="Stopwatch"&&!stepper;ring.selected=work;ring.progress(if(mode=="Stopwatch")0f else work/180f,animated)
-                hint.text=when(mode){"Pomodoro"->"$rounds rounds · $rest min rest";"Stopwatch"->"12-hour limit · stop when done";else->when{stepper->"Set your minutes with −1 or +1";linear->"Slide the scale to set minutes";else->"Drag the ring to set minutes"}}
-                adjustments.visibility=if(stepper&&mode!="Stopwatch")View.VISIBLE else View.GONE
+                ring.adjustable=!manualOnly&&!stepper&&!isStopwatch
+                ring.selected=work
+                if(!manualOnly)ring.progress(if(isStopwatch)0f else work/180f,animated)
+                hint.text=when(mode){"Pomodoro"->"$rounds rounds · $rest min rest";"Stopwatch"->"12-hour cap · stop when done";else->when{manualOnly||stepper->"Set minutes using the controls";linear->"Slide the scale to set minutes";else->"Drag the ring to set minutes"}}
+                adjustments.visibility=if((manualOnly||stepper)&&!isStopwatch)View.VISIBLE else View.GONE
+                presets.visibility=if(isStopwatch)View.GONE else View.VISIBLE
+                presetButtons.forEachIndexed{i,b->
+                    val minutes=listOf(15,25,45)[i];val selected=work==minutes
+                    b.isSelected=selected;b.contentDescription="$minutes minutes"+if(selected)", selected" else ""
+                    b.setTextColor(if(selected)u.skinActionInk else u.ink)
+                    u.ripple(b,if(selected)u.skinAction else u.surface,u.skinRound,if(selected)null else u.line)
+                }
                 roundsBar(if(mode=="Pomodoro")rounds else 1,0,false)
-                customBtn.text=if(mode=="Pomodoro")"Timing · $work/$rest × $rounds" else "Timing · $work min"
-                customBtn.visibility=if(mode=="Stopwatch")View.GONE else View.VISIBLE
-                subjectBtn.text="Subject · "+subject.ifEmpty{"Study"}
+                customBtn.text=if(mode=="Pomodoro")"Edit timing · $work/$rest × $rounds" else "Edit exact minutes · $work"
+                customBtn.visibility=if(isStopwatch)View.GONE else View.VISIBLE
+                primary.text=draft.startLabel()
             }
-            ring.change={m->work=m;redraw(false)}
-            ring.committed={saveDraft()}
-            if(a.resources.configuration.fontScale>1.35f){
-                val b=u.action("Choose mode · "+mode,false){}
-                b.setOnClickListener{AlertDialog.Builder(a).setTitle("Timer mode").setSingleChoiceItems(modes,modes.indexOf(mode)){d,i->mode=modes[i];b.text="Choose mode · "+mode;redraw(true);saveDraft();d.dismiss()}.setNegativeButton("Cancel",null).show()}
-                body.addView(b)
-            }else body.addView(segmented(u,modes.toList(),modes.indexOf(mode)){i->mode=modes[i];redraw(true);saveDraft()})
-            u.gap(body,9);body.addView(dial);u.gap(body,9)
-            body.addView(u.action("Start session"){attempt(a){
-                saveDraft();SessionStore.start(a,mode,subject,work,rest,rounds);a.refreshTop()
-            }})
-            u.gap(body,7);body.addView(buttonRow(u,customBtn,subjectBtn))
-            subjectBtn.setOnClickListener{
-                val form=u.column();u.pad(form,20,12);form.setBackgroundColor(u.paper)
-                val ed=field(u,"Subject or task",false,subject);form.addView(ed);u.gap(form,7)
-                val choices=(SessionStore.plans(a).map{it.subject}+SessionStore.timetable(a).map{it.subject}+listOf("Maths","English","Study")).distinct().take(6)
-                choices.chunked(2).forEach{pair->form.addView(buttonRow(u,*pair.map{choice->u.action(choice,false){ed.setText(choice)}}.toTypedArray()));u.gap(form,5)}
-                AlertDialog.Builder(a).setTitle("What are you studying?").setView(u.scroll(form)).setNegativeButton("Cancel",null)
-                    .setPositiveButton("Apply"){_,_->subject=ed.text.toString().trim();redraw(true);saveDraft()}.show()
-            }
+            ring.change={m->draft=draft.withDuration(m);redraw(false)}
+            ring.committed={saveLaunchDraft(a,draft)}
             customBtn.setOnClickListener{
-                val form=u.column();u.pad(form,20,12);val fields=ArrayList<EditText>();form.setBackgroundColor(u.paper)
+                val mode=draft.mode
+                val form=u.column();form.setBackgroundColor(u.paper);u.pad(form,20,12);val fields=ArrayList<EditText>()
                 fun add(label:String,value:Int){form.addView(u.text(label,15,u.ink,600));u.gap(form,4);val ed=field(u,label,true,value.toString());fields.add(ed);form.addView(ed);u.gap(form,7)}
-                add("Work minutes · 1 to 180",work)
-                form.addView(buttonRow(u,*listOf(15,25,45,60).map{n->u.action("$n",false){fields[0].setText("$n")}}.toTypedArray()));u.gap(form,8)
-                if(mode=="Pomodoro"){add("Break minutes · 1 to 30",rest);add("Work rounds · 1 to 8",rounds)}
+                add("Work minutes · 1 to 180",draft.work)
+                if(mode=="Pomodoro"){add("Break minutes · 1 to 30",draft.rest);add("Work rounds · 1 to 8",draft.rounds)}
                 val dialog=AlertDialog.Builder(a).setTitle("Session timing").setView(u.scroll(form)).setNegativeButton("Cancel",null).setPositiveButton("Apply",null).create()
                 dialog.setOnShowListener{dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener{
                     val w=fields[0].text.toString().toIntOrNull()
-                    val b=if(mode=="Pomodoro")fields[1].text.toString().toIntOrNull()else rest
-                    val n=if(mode=="Pomodoro")fields[2].text.toString().toIntOrNull()else rounds
+                    val b=if(mode=="Pomodoro")fields[1].text.toString().toIntOrNull()else draft.rest
+                    val n=if(mode=="Pomodoro")fields[2].text.toString().toIntOrNull()else draft.rounds
                     when{
                         w==null||w !in 1..180->fields[0].error="Enter 1–180"
                         b==null||b !in 1..30->fields[1].error="Enter 1–30"
                         n==null||n !in 1..8->fields[2].error="Enter 1–8"
                         mode=="Pomodoro"&&w*n+b*(n-1)>1440->fields[2].error="Keep the plan within one day"
-                        else->{work=w;rest=b;rounds=n;redraw(true);saveDraft();dialog.dismiss()}
+                        else->{draft=StudyLaunchPlan.normalized(mode,draft.subject,w,b,n);redraw(true);saveLaunchDraft(a,draft);dialog.dismiss()}
                     }
                 }};dialog.show()
             }
-            redraw(false)
+            redraw(false);showStatus(null)
+            a.bindLivePageRefresh{
+                val result=runCatching{SessionStore.snapshot(a)}
+                val current=result.getOrNull()
+                primary.isEnabled=result.isSuccess&&current==null
+                if(current!=null)dial.post{if(dial.isAttachedToWindow)a.refreshTop()}
+                showStatus(current,result.isSuccess)
+            }
         }
         addAmbience(a,u,body)
-        u.lineItem(body,"Plan your week","Exams and weekly timetable",{a.navigate("plan")})
+        if(snap==null||!minimal)u.lineItem(body,"Plan your week","Exams and weekly timetable",{a.navigate("plan")})
         return u.scroll(body)
     }
     fun planner(a:MainActivity):View {
         val u=a.ui;val body=u.body()
         val prefs=FocusStore.get(a).prefs
-        val snap=SessionStore.snapshot(a)
         u.gap(body,5);body.addView(u.heading("Study plan"))
         u.gap(body,8)
         val slots=u.column()
         val planTab=prefs.getInt("focus_plan_tab",0).coerceIn(0,1)
-        fun plan(i:Int){slots.removeAllViews();if(i==0)addPlanner(a,u,slots,snap==null)else addTimetable(a,u,slots,snap==null)}
+        fun plan(i:Int){
+            val idle=SessionStore.snapshot(a)==null
+            slots.removeAllViews();if(i==0)addPlanner(a,u,slots,idle)else addTimetable(a,u,slots,idle)
+        }
         body.addView(segmented(u,listOf("Exams","Weekly plan"),planTab){i->prefs.edit().putInt("focus_plan_tab",i).apply();plan(i)})
         body.addView(slots);plan(planTab)
         return u.scroll(body)
@@ -725,21 +952,37 @@ object FocusPages {
         u.gap(col,11)
         val heading=u.horizontal();val txt=u.column()
         txt.addView(u.text("Focus sounds",17,u.ink,700));u.gap(txt,4)
-        txt.addView(u.text("Offline ambience • no autoplay",13,u.muted));heading.addView(txt,LinearLayout.LayoutParams(0,H,1f))
+        txt.addView(u.text("On this page only • no autoplay",13,u.muted));heading.addView(txt,LinearLayout.LayoutParams(0,H,1f))
         val symbol=u.text("≋",23,u.deep,700).apply{
             gravity=Gravity.CENTER;background=u.box(u.peach,14)
             importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
         heading.addView(symbol,LinearLayout.LayoutParams(u.dp(42),u.dp(42)))
-        room.addView(heading);u.gap(room,8)
-        room.addView(segmented(u,listOf("Rain","Pink noise","Brown noise"),selected){i->
+        room.addView(heading);u.gap(room,4)
+        room.addView(status);room.addView(play)
+        val details=u.column().apply{visibility=View.GONE}
+        val showOptions=u.action("Sound options",false){}
+        showOptions.setOnClickListener{
+            val opening=details.visibility!=View.VISIBLE
+            details.visibility=if(opening)View.VISIBLE else View.GONE
+            showOptions.text=if(opening)"Hide sound options" else "Sound options"
+        }
+        room.addView(showOptions);room.addView(details)
+        fun selectSound(i:Int){
             if(i!=selected){
                 selected=i;sound.stop();update(sound.phase)
                 prefs.edit().putInt("focus_sound",i).apply()
             }
-        });u.gap(room,6);room.addView(status);u.gap(room,7)
+        }
+        val config=a.resources.configuration
+        if(config.fontScale>1.35f||config.screenWidthDp<340){
+            val choose=u.action("Choose sound",false){}
+            choose.setOnClickListener{AlertDialog.Builder(a).setTitle("Choose focus sound").setSingleChoiceItems(titles.toTypedArray(),selected){d,i->selectSound(i);d.dismiss()}.setNegativeButton("Cancel",null).show()}
+            details.addView(choose)
+        }else details.addView(segmented(u,listOf("Rain","Pink noise","Brown noise"),selected){selectSound(it)})
+        u.gap(details,7)
         val volumeLabel=u.text("Sound volume · $level%",14,u.ink,600)
-        room.addView(volumeLabel)
+        details.addView(volumeLabel)
         val volume=SeekBar(a).apply{
             max=100;progress=level;minimumHeight=u.dp(48);contentDescription="Focus sound volume"
             progressTintList=android.content.res.ColorStateList.valueOf(u.accent)
@@ -754,125 +997,210 @@ object FocusPages {
             override fun onStartTrackingTouch(bar:SeekBar){volumeDraft.beginTouch()}
             override fun onStopTrackingTouch(bar:SeekBar){saveVolume(volumeDraft.finishTouch(bar.progress))}
         })
-        room.addView(volume);room.addView(play);u.gap(room,5)
-        room.addView(u.text("Play after starting your timer. Sound stops if this page is rebuilt, hidden, or the app loses focus.",13,u.muted))
+        details.addView(volume);u.gap(details,5)
+        details.addView(u.text("Sound stops if this page is rebuilt, hidden, or the app loses focus.",13,u.muted))
         col.addView(room)
+    }
+    /** Start the exact saved plan/slot shown; a stale row or running session must
+     * never silently start a different subject or replace an existing timer. */
+    private fun startExamBlock(a:MainActivity,p:ExamPlan){
+        attempt(a){
+            val current=SessionStore.plans(a).firstOrNull{it.id==p.id}
+            if(current!=p){notice(a,"This exam plan changed. Review it before starting.");a.refresh();return@attempt}
+            if(startConfigured(a,StudyLaunchPlan.normalized("Countdown",p.subject,p.goalMinutes,5,4)))a.navigate("focus")
+            else if(SessionStore.snapshot(a)!=null)a.navigate("focus")
+        }
+    }
+    private fun startWeeklyBlock(a:MainActivity,p:WeeklyBlock){
+        attempt(a){
+            val current=SessionStore.timetable(a).firstOrNull{it.id==p.id}
+            if(current!=p){notice(a,"This weekly slot changed. Review it before starting.");a.refresh();return@attempt}
+            if(startConfigured(a,StudyLaunchPlan.normalized("Countdown",p.subject,p.length,5,4)))a.navigate("focus")
+            else if(SessionStore.snapshot(a)!=null)a.navigate("focus")
+        }
+    }
+    private fun editExamPlan(a:MainActivity,u:UiKit,p:ExamPlan?){
+        val form=u.column();form.setBackgroundColor(u.paper);u.pad(form,20,12)
+        var due=p?.day?:LocalDate.now().plusDays(7)
+        val subject=field(u,"Exam or subject",false,p?.subject.orEmpty())
+        val goal=field(u,"Study block minutes",true,(p?.goalMinutes?:25).toString())
+        val choose=u.action("Exam date · ${dateLabel(due)}",false){}
+        choose.setOnClickListener{DatePickerDialog(a,{_,y,m,d->due=LocalDate.of(y,m+1,d);choose.text="Exam date · ${dateLabel(due)}"},due.year,due.monthValue-1,due.dayOfMonth).show()}
+        for((label,v) in listOf("Exam or subject" to subject,"Target date" to choose,"Study block length (1–180 minutes)" to goal)){
+            form.addView(u.text(label,15,u.ink,600));u.gap(form,4);form.addView(v);u.gap(form,8)
+        }
+        val builder=AlertDialog.Builder(a).setTitle(if(p==null)"New exam plan" else "Edit exam plan")
+            .setView(u.scroll(form)).setNegativeButton("Cancel",null).setPositiveButton("Save",null)
+        if(p!=null)builder.setNeutralButton("Delete",null)
+        val dialog=builder.create()
+        dialog.setOnShowListener{
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener{
+                val n=goal.text.toString().toIntOrNull()
+                when{
+                    subject.text.toString().trim().length !in 1..72->subject.error="Enter a subject (1–72 characters)"
+                    n==null||n !in 1..180->goal.error="Enter 1–180"
+                    else->attempt(a){
+                        if(p==null)SessionStore.addPlan(a,subject.text.toString(),due,n)
+                        else SessionStore.updatePlan(a,p,subject.text.toString(),due,n)
+                        dialog.dismiss();a.refresh()
+                    }
+                }
+            }
+            if(p!=null)dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener{
+                AlertDialog.Builder(a).setTitle("Delete this exam plan?").setMessage("Your session history will stay.")
+                    .setNegativeButton("Cancel",null).setPositiveButton("Delete"){_,_->attempt(a){
+                        if(SessionStore.plans(a).firstOrNull{it.id==p.id}!=p){notice(a,"Plan changed. Review it before deleting.");dialog.dismiss();a.refresh();return@attempt}
+                        SessionStore.removePlan(a,p.id);dialog.dismiss();a.refresh()
+                    }}.show()
+            }
+        }
+        dialog.show()
     }
     private fun addPlanner(a:MainActivity,u:UiKit,body:LinearLayout,idle:Boolean){
         val now=LocalDate.now();val plans=SessionStore.plans(a)
         u.gap(body,9)
         val blank=panel(u)
         blank.addView(u.text("Exam countdown",19,u.ink,700).apply{if(u.style!="orbit")typeface=u.displayFace()})
-        u.gap(blank,5);blank.addView(u.text(if(plans.isEmpty())"Put your next exam on the horizon." else "Choose a subject and start its study block.",14,u.muted))
+        u.gap(blank,5)
+        blank.addView(u.text(if(plans.isEmpty())"Put your next exam on the horizon." else "Start a saved study block or adjust its plan.",14,u.muted))
         if(plans.isEmpty()){
             if(u.style!="orbit"){u.gap(blank,5);blank.addView(u.art(90))}
             u.gap(blank,8);blank.addView(u.text("Set the date and a target work block. Your days remaining update automatically.",15,u.ink))
+        }
+        if(!idle){
+            u.gap(blank,8);blank.addView(u.action("Continue current timer",false){a.navigate("focus")})
+            blank.addView(u.text("End the current session before starting a different block.",13,u.muted))
         }
         plans.forEach{p->
             val days=ChronoUnit.DAYS.between(now,p.day)
             val whenText=when{days==0L->"Today";days==1L->"Tomorrow";days>1->"$days days left";else->"Past exam"}
             u.gap(blank,10)
-            val row=u.horizontal();u.pad(row,9,9);u.ripple(row,u.paper,16)
-            val badge=u.column().apply{gravity=Gravity.CENTER;u.material(this,if(days in 0..7)u.peach else u.lavender,13,specular=.75f,grain=.48f);u.pad(this,6,9)}
-            badge.addView(u.text(if(days>=0)days.toString() else "—",24,u.deep,750).apply{gravity=Gravity.CENTER;textAlignment=View.TEXT_ALIGNMENT_CENTER})
-            badge.addView(u.text(if(days<0)"past" else if(days==1L)"day" else "days",11,u.deep,550).apply{gravity=Gravity.CENTER;textAlignment=View.TEXT_ALIGNMENT_CENTER})
-            row.addView(badge,LinearLayout.LayoutParams(u.dp(74),H))
-            val labels=u.column();u.pad(labels,11,4);labels.addView(u.text(p.subject,17,u.ink,650));u.gap(labels,5)
-            labels.addView(u.text("$whenText · ${dateLabel(p.day)}\n${p.goalMinutes} min per block",13,u.muted))
-            row.addView(labels,LinearLayout.LayoutParams(0,H,1f))
-            val arrow=u.text("›",24,u.accent,700);row.addView(arrow)
-            row.contentDescription="${p.subject}, $whenText, ${dateLabel(p.day)}, ${p.goalMinutes} minute study block"
-            row.isFocusable=true;row.setOnClickListener{
-                u.tactile(row)
-                val options=if(idle)arrayOf("Start ${p.goalMinutes}-minute block","Delete plan")else arrayOf("Delete plan")
-                AlertDialog.Builder(a).setTitle(p.subject).setItems(options){_,i->
-                    if(idle&&i==0){attempt(a){SessionStore.start(a,"Countdown",p.subject,p.goalMinutes);a.navigate("focus")}}
-                    else AlertDialog.Builder(a).setTitle("Delete this exam plan?").setMessage("Your session history will stay.")
-                        .setNegativeButton("Cancel",null).setPositiveButton("Delete"){_,_->attempt(a){SessionStore.removePlan(a,p.id);a.refresh()}}.show()
-                }.setNegativeButton("Close",null).show()
-            };blank.addView(row)
+            val item=u.column();u.material(item,u.paper,16,u.line);u.pad(item,11,10)
+            item.addView(u.text(p.subject,18,u.ink,700))
+            u.gap(item,3)
+            item.addView(u.text("$whenText · ${dateLabel(p.day)}\n${p.goalMinutes} min per block",14,u.muted))
+            u.gap(item,7)
+            val launch=u.action("Start ${p.goalMinutes} min"){startExamBlock(a,p)}
+            launch.contentDescription="Start ${p.goalMinutes} minute study block for ${p.subject}"
+            val edit=u.action("Edit plan",false){editExamPlan(a,u,p)}
+            edit.contentDescription="Edit exam plan for ${p.subject}"
+            if(idle){item.addView(launch);u.gap(item,4)}
+            item.addView(edit);blank.addView(item)
         }
-        body.addView(blank);u.gap(body,8);body.addView(u.action("Add exam plan",false){
-            val form=u.column();form.setBackgroundColor(u.paper);u.pad(form,20,12)
-            var due=now.plusDays(7)
-            val subject=field(u,"Exam or subject");val goal=field(u,"Study block minutes",true,"25")
-            val choose=u.action("Exam date · ${dateLabel(due)}",false){}
-            choose.setOnClickListener{DatePickerDialog(a,{_,y,m,d->due=LocalDate.of(y,m+1,d);choose.text="Exam date · ${dateLabel(due)}"},due.year,due.monthValue-1,due.dayOfMonth).show()}
-            for((label,v) in listOf("Exam or subject" to subject,"Target date" to choose,"Study block length (1–180 minutes)" to goal)){
-                form.addView(u.text(label,15,u.ink,600));u.gap(form,4);form.addView(v);u.gap(form,8)
+        body.addView(blank);u.gap(body,8)
+        body.addView(u.action("Add exam plan",false){editExamPlan(a,u,null)})
+    }
+    private fun editWeeklySlot(a:MainActivity,u:UiKit,p:WeeklyBlock?,selected:Int){
+        val names=(1..7).map{java.time.DayOfWeek.of(it).getDisplayName(java.time.format.TextStyle.FULL,Locale.getDefault())}.toTypedArray()
+        fun time(minute:Int)=java.time.LocalTime.of(minute/60,minute%60).format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT))
+        var day=p?.weekday?:selected
+        var minute=p?.atMinute?:16*60
+        val form=u.column();form.setBackgroundColor(u.paper);u.pad(form,20,12)
+        val subject=field(u,"Subject",false,p?.subject.orEmpty())
+        val length=field(u,"Work minutes",true,(p?.length?:25).toString())
+        val date=u.action("Day · ${names[day-1]}",false){}
+        val start=u.action("Start · ${time(minute)}",false){}
+        date.setOnClickListener{AlertDialog.Builder(a).setTitle("Repeat every").setSingleChoiceItems(names,day-1){dialog,idx->day=idx+1;date.text="Day · ${names[idx]}";dialog.dismiss()}.setNegativeButton("Cancel",null).show()}
+        start.setOnClickListener{android.app.TimePickerDialog(a,{_,h,m->minute=h*60+m;start.text="Start · ${time(minute)}"},minute/60,minute%60,android.text.format.DateFormat.is24HourFormat(a)).show()}
+        for((label,v) in listOf("Subject" to subject,"Repeats on" to date,"Local start time" to start,"Minutes (1–180)" to length)){
+            form.addView(u.text(label,15,u.ink,600));u.gap(form,4);form.addView(v);u.gap(form,8)
+        }
+        form.addView(u.text("This is a plan, not an alarm. Overlapping slots do not auto-start a timer.",13,u.muted))
+        val builder=AlertDialog.Builder(a).setTitle(if(p==null)"New weekly slot" else "Edit weekly slot")
+            .setView(u.scroll(form)).setNegativeButton("Cancel",null).setPositiveButton("Save",null)
+        if(p!=null)builder.setNeutralButton("Delete",null)
+        val dlg=builder.create()
+        dlg.setOnShowListener{
+            dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener{
+                val n=length.text.toString().toIntOrNull()
+                when{
+                    subject.text.toString().trim().length !in 1..72->subject.error="Enter a subject (1–72 characters)"
+                    n==null||n !in 1..180->length.error="Enter 1–180"
+                    else->attempt(a){
+                        val chosenSubject=subject.text.toString();val chosenDay=day;val chosenMinute=minute
+                        fun persist(){
+                            attempt(a){
+                                if(p==null)SessionStore.addBlock(a,chosenSubject,chosenDay,chosenMinute,n)
+                                else SessionStore.updateBlock(a,p,chosenSubject,chosenDay,chosenMinute,n)
+                                FocusStore.get(a).prefs.edit().putInt("focus_plan_day",chosenDay).apply()
+                                dlg.dismiss();a.refresh()
+                            }
+                        }
+                        val conflicts=SessionStore.timetable(a).count{it.id!=p?.id&&
+                            PlannerOverlap.overlaps(chosenDay,chosenMinute,n,it.weekday,it.atMinute,it.length)}
+                        if(conflicts==0)persist()
+                        else AlertDialog.Builder(a).setTitle("Overlapping study slots")
+                            .setMessage("This slot overlaps $conflicts existing weekly slot(s). These are only plans; no timer starts automatically. Save anyway?")
+                            .setNegativeButton("Adjust time",null).setPositiveButton("Save anyway"){_,_->persist()}.show()
+                    }
+                }
             }
-            val dialog=AlertDialog.Builder(a).setTitle("New exam plan").setView(u.scroll(form)).setNegativeButton("Cancel",null).setPositiveButton("Save",null).create()
-            dialog.setOnShowListener{dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener{
-                val n=goal.text.toString().toIntOrNull()
-                when{subject.text.isBlank()->subject.error="Add an exam or subject";n==null||n !in 1..180->goal.error="Enter 1–180";else->attempt(a){SessionStore.addPlan(a,subject.text.toString(),due,n);dialog.dismiss();a.refresh()}}
-            }};dialog.show()
-        })
+            if(p!=null)dlg.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener{
+                AlertDialog.Builder(a).setTitle("Delete this weekly slot?").setMessage("Timer history will stay.")
+                    .setNegativeButton("Cancel",null).setPositiveButton("Delete"){_,_->attempt(a){
+                        if(SessionStore.timetable(a).firstOrNull{it.id==p.id}!=p){notice(a,"Slot changed. Review it before deleting.");dlg.dismiss();a.refresh();return@attempt}
+                        SessionStore.removeBlock(a,p.id);dlg.dismiss();a.refresh()
+                    }}.show()
+            }
+        };dlg.show()
     }
     private fun addTimetable(a:MainActivity,u:UiKit,body:LinearLayout,idle:Boolean) {
-        val days=(1..7).map{java.time.DayOfWeek.of(it).getDisplayName(java.time.format.TextStyle.FULL,Locale.getDefault())}.toTypedArray()
+        val days=(1..7).map{java.time.DayOfWeek.of(it).getDisplayName(java.time.format.TextStyle.FULL,Locale.getDefault())}
+        val shortDays=(1..7).map{java.time.DayOfWeek.of(it).getDisplayName(java.time.format.TextStyle.SHORT,Locale.getDefault())}
         fun time(minute:Int)=java.time.LocalTime.of(minute/60,minute%60).format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT))
-        var selected=LocalDate.now().dayOfWeek.value
+        val prefs=FocusStore.get(a).prefs
+        var selected=prefs.getInt("focus_plan_day",LocalDate.now().dayOfWeek.value).coerceIn(1,7)
         val all=SessionStore.timetable(a)
         u.gap(body,10)
         val plan=panel(u);body.addView(plan)
         plan.addView(u.text("Your week",19,u.ink,700).apply{if(u.style!="orbit")typeface=u.displayFace()});u.gap(plan,6)
         plan.addView(u.text("Local time slots you start yourself. No alarms.",14,u.muted));u.gap(plan,8)
-        val dayRow=u.horizontal();val tiles=mutableListOf<TextView>()
+        if(!idle){
+            plan.addView(u.action("Continue current timer",false){a.navigate("focus")});u.gap(plan,7)
+        }
+        val tiles=mutableListOf<TextView>()
         val blocks=u.column()
         fun draw(){
             for((idx,t)in tiles.withIndex()){
                 val sel=idx+1==selected;t.isSelected=sel
                 t.setTextColor(if(sel)u.skinActionInk else u.ink);u.ripple(t,if(sel)u.skinAction else Color.TRANSPARENT,(u.skinRound-3).coerceAtLeast(5))
+                t.contentDescription="${days[idx]}, ${all.count{it.weekday==idx+1}} scheduled blocks"+(if(sel)", selected" else "")
             }
             blocks.removeAllViews();u.gap(blocks,11)
             blocks.addView(u.text(days[selected-1],15,u.ink,700));u.gap(blocks,7)
             val list=all.filter{it.weekday==selected}
             if(list.isEmpty())blocks.addView(u.text("Nothing scheduled. Keep a free day or add a block.",14,u.muted))
             else list.forEach{p->
-                val row=u.horizontal();u.pad(row,8,10);u.ripple(row,u.paper,14)
-                val lead=u.column().apply{gravity=Gravity.CENTER;u.pad(this,4,0,8,0)}
-                lead.addView(u.text(time(p.atMinute),14,u.accent,700));u.gap(lead,4);lead.addView(u.text("${p.length} min",12,u.muted))
-                row.addView(lead,LinearLayout.LayoutParams(H,H))
-                val bar=View(a);bar.background=u.box(u.peach,4);row.addView(bar,LinearLayout.LayoutParams(u.dp(4),u.dp(44)))
-                val title=u.text(p.subject,17,u.ink,650);u.pad(title,10,4);row.addView(title,LinearLayout.LayoutParams(0,H,1f))
-                val arrow=u.text("›",24,u.accent,600);row.addView(arrow)
-                row.isFocusable=true;row.contentDescription="${days[p.weekday-1]}, ${time(p.atMinute)}, ${p.subject}, ${p.length} minutes"
-                row.setOnClickListener{
-                    val actions=if(idle)arrayOf("Start block now","Delete weekly slot")else arrayOf("Delete weekly slot")
-                    AlertDialog.Builder(a).setTitle(p.subject).setItems(actions){_,idx->
-                        if(idle&&idx==0)attempt(a){SessionStore.start(a,"Countdown",p.subject,p.length);a.navigate("focus")}
-                        else AlertDialog.Builder(a).setTitle("Delete this weekly slot?").setNegativeButton("Cancel",null).setPositiveButton("Delete"){_,_->attempt(a){SessionStore.removeBlock(a,p.id);a.refresh()}}.show()
-                    }.setNegativeButton("Close",null).show()
-                };blocks.addView(row);u.gap(blocks,5)
+                val item=u.column();u.material(item,u.paper,14,u.line);u.pad(item,10,9)
+                item.addView(u.text(p.subject,17,u.ink,650));u.gap(item,3)
+                item.addView(u.text("${time(p.atMinute)} · ${p.length} min",14,u.muted));u.gap(item,6)
+                if(idle){
+                    val launch=u.action("Start block now"){startWeeklyBlock(a,p)}
+                    launch.contentDescription="Start ${p.length} minute block for ${p.subject}"
+                    item.addView(launch);u.gap(item,4)
+                }
+                val edit=u.action("Edit slot",false){editWeeklySlot(a,u,p,selected)}
+                edit.contentDescription="Edit weekly slot for ${p.subject}"
+                item.addView(edit);blocks.addView(item);u.gap(blocks,5)
             }
         }
-        for(i in 1..7){
-            val count=all.count{it.weekday==i}
-            val label=days[i-1].take(1)
-            val tile=u.text("$label\n$count",13,u.ink,650).apply{
-                gravity=Gravity.CENTER;textAlignment=View.TEXT_ALIGNMENT_CENTER;minimumHeight=u.dp(52);u.pad(this,1,5)
-                isFocusable=true;contentDescription="${days[i-1]}, $count scheduled blocks"
-                setOnClickListener{u.tactile(this);selected=i;draw()}
+        // Four and three per row, instead of seven narrow targets on affordable phones.
+        for(range in listOf(1..4,5..7)){
+            val dayRow=u.horizontal()
+            for(i in range){
+                val count=all.count{it.weekday==i}
+                val tile=u.text("${shortDays[i-1]}\n$count",14,u.ink,650).apply{
+                    gravity=Gravity.CENTER;textAlignment=View.TEXT_ALIGNMENT_CENTER;minimumHeight=u.dp(54);minimumWidth=u.dp(48)
+                    u.pad(this,3,6);isFocusable=true
+                    setOnClickListener{u.tactile(this);selected=i;prefs.edit().putInt("focus_plan_day",i).apply();draw()}
+                }
+                dayRow.addView(tile,LinearLayout.LayoutParams(0,H,1f).apply{if(i>range.first)marginStart=u.dp(4)})
+                tiles.add(tile)
             }
-            dayRow.addView(tile,LinearLayout.LayoutParams(0,H,1f));tiles.add(tile)
+            plan.addView(dayRow);u.gap(plan,4)
         }
-        plan.addView(dayRow);plan.addView(blocks);draw()
-        u.gap(body,8);body.addView(u.action("Add weekly slot",false){
-            var day=selected;var minute=16*60
-            val form=u.column();form.setBackgroundColor(u.paper);u.pad(form,20,12)
-            val subject=field(u,"Subject");val length=field(u,"Work minutes",true,"25")
-            val date=u.action("Day · ${days[day-1]}",false){};val start=u.action("Start · ${time(minute)}",false){}
-            date.setOnClickListener{AlertDialog.Builder(a).setTitle("Repeat every").setSingleChoiceItems(days,day-1){dialog,idx->day=idx+1;date.text="Day · ${days[idx]}";dialog.dismiss()}.setNegativeButton("Cancel",null).show()}
-            start.setOnClickListener{android.app.TimePickerDialog(a,{_,h,m->minute=h*60+m;start.text="Start · ${time(minute)}"},minute/60,minute%60,android.text.format.DateFormat.is24HourFormat(a)).show()}
-            for((label,v) in listOf("Subject" to subject,"Repeats on" to date,"Local start time" to start,"Minutes (1–180)" to length)){
-                form.addView(u.text(label,15,u.ink,600));u.gap(form,4);form.addView(v);u.gap(form,8)
-            }
-            val dlg=AlertDialog.Builder(a).setTitle("Weekly study slot").setView(u.scroll(form)).setNegativeButton("Cancel",null).setPositiveButton("Save",null).create()
-            dlg.setOnShowListener{dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener{
-                val n=length.text.toString().toIntOrNull()
-                when{subject.text.isBlank()->subject.error="Add a subject";n==null||n !in 1..180->length.error="Enter 1–180";else->attempt(a){SessionStore.addBlock(a,subject.text.toString(),day,minute,n);dlg.dismiss();a.refresh()}}
-            }};dlg.show()
-        })
+        plan.addView(blocks);draw()
+        u.gap(body,8);body.addView(u.action("Add weekly slot",false){editWeeklySlot(a,u,null,selected)})
     }
     fun insights(a:MainActivity):View {
         val u=a.ui;val body=u.body();val now=LocalDate.now()
@@ -887,6 +1215,7 @@ object FocusPages {
         hero.addView(u.text("Logged work timer • by finish date",13,u.muted))
         u.gap(hero,11)
         val graph=u.horizontal();graph.gravity=Gravity.BOTTOM
+        val individualDayTargets=a.resources.configuration.screenWidthDp>=430&&a.resources.configuration.fontScale<=1.2f
         val dateFmt=DateTimeFormatter.ofPattern("EEE",Locale.getDefault())
         var chosen=now;val labels=mutableListOf<Pair<LocalDate,TextView>>()
         val marks=mutableListOf<Pair<LocalDate,View>>()
@@ -898,9 +1227,11 @@ object FocusPages {
             for((d,v) in marks){v.background=u.box(if(d==chosen)u.accent else u.lavender,if(u.style in setOf("after","signal"))2 else 7)}
         }
         for((day,ms)in daily){
-            val col=u.column().apply{gravity=Gravity.CENTER_HORIZONTAL;u.pad(this,2,3);isFocusable=true
-                contentDescription="${dateLabel(day)}, ${amount(ms)} logged work timer";u.ripple(this,Color.TRANSPARENT,12)
-                setOnClickListener{u.tactile(this);select(day)}
+            val col=u.column().apply{gravity=Gravity.CENTER_HORIZONTAL;u.pad(this,2,3);isFocusable=individualDayTargets
+                if(individualDayTargets){
+                    contentDescription="${dateLabel(day)}, ${amount(ms)} logged work timer";u.ripple(this,Color.TRANSPARENT,12)
+                    setOnClickListener{u.tactile(this);select(day)}
+                } else importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
             }
             val track=FrameLayout(a);track.background=u.box(u.soft,if(u.style in setOf("after","signal"))2 else 9)
             val mark=View(a);val height=if(ms==0L)2 else (93.0*ms/high).toInt().coerceAtLeast(3)
@@ -912,11 +1243,33 @@ object FocusPages {
             graph.addView(col,LinearLayout.LayoutParams(0,H,1f))
         }
         hero.addView(graph);u.gap(hero,5)
-        hero.addView(dayRead);u.gap(hero,5);hero.addView(u.text("Tap a day for its total. Empty bars = no work logged.",12,u.muted));select(now)
+        hero.addView(dayRead);u.gap(hero,5)
+        if(!individualDayTargets){
+            hero.addView(u.action("Select a day",false){
+                val dates=daily.keys.toList()
+                AlertDialog.Builder(a).setTitle("Logged study by day").setSingleChoiceItems(
+                    dates.map{"${dateLabel(it)} · ${amount(daily[it]?:0L)}"}.toTypedArray(),dates.indexOf(chosen)
+                ){d,i->select(dates[i]);d.dismiss()}.setNegativeButton("Cancel",null).show()
+            })
+        }
+        hero.addView(u.text(if(individualDayTargets)"Tap a day for its total. Empty bars = no work logged." else "Select a day to read its total. Empty bars = no work logged.",12,u.muted));select(now)
         body.addView(hero)
         val streak=SessionStore.streak(a,now)
         u.gap(body,8)
-        u.lineItem(body,"$streak-day study streak","One minute per day. Today counts until midnight. Up to 365 days.")
+        u.lineItem(body,"$streak-day study streak","At least one recorded work minute per day. A new day starts at local midnight.")
+        val completion=runCatching{SessionStore.resultCounts(a,now.minusDays(6),now)}.getOrNull()
+        val completed=completion?.get("Completed")?:0
+        val sessionCount=completion?.values?.sum()
+        val completionLabel=when{
+            sessionCount==null->"Completion counts unavailable"
+            sessionCount==0->"No saved sessions this week"
+            else->"$completed / $sessionCount timers completed naturally · ${(100L*completed/sessionCount).toInt()}%"
+        }
+        u.lineItem(body,completionLabel,"Last 7 days, saved timer records only. Manual stops, interruptions and stopwatch caps are different outcomes; not a measure of study success.")
+        val templates=runCatching{SessionStore.timetable(a).size}.getOrNull()
+        if(templates!=null)u.lineItem(body,"$templates planned weekly slots","Your repeating weekly plan, not a completed-slot count. Saved sessions are not linked to individual slots.",{a.navigate("plan")})
+        val exam=runCatching{explicitUpcomingExam(now,SessionStore.plans(a).map{ExplicitExamBlock(it.subject,it.day,it.goalMinutes)})}.getOrNull()
+        if(exam!=null)u.lineItem(body,"Next exam · ${exam.subject}","${dateLabel(exam.day)} · Your planned block: ${exam.minutes} min. No readiness estimate.",{a.navigate("plan")})
         u.section(body,"Study by subject")
         val summary=u.column()
         fun breakdown(i:Int){
@@ -934,17 +1287,23 @@ object FocusPages {
                 u.gap(summary,4);summary.addView(track)
             }
         }
-        body.addView(segmented(u,listOf("Today","7 days","Month"),1){breakdown(it)})
+        if(a.resources.configuration.fontScale>1.35f||a.resources.configuration.screenWidthDp<340){
+            val options=arrayOf("Today","7 days","Month")
+            var selectedPeriod=1
+            val selectPeriod=u.action("Subject totals · 7 days",false){}
+            selectPeriod.setOnClickListener{AlertDialog.Builder(a).setTitle("Subject totals").setSingleChoiceItems(options,selectedPeriod){d,i->
+                selectedPeriod=i;selectPeriod.text="Subject totals · "+options[i];breakdown(i);d.dismiss()
+            }.setNegativeButton("Cancel",null).show()}
+            body.addView(selectPeriod)
+        }else body.addView(segmented(u,listOf("Today","7 days","Month"),1){breakdown(it)})
         body.addView(summary);breakdown(1)
         val activeDays=daily.values.count{it>0L};val interv=FocusStore.get(a).interventionCountToday()
         u.gap(body,9)
-        val milestones=u.horizontal()
         val meter=panel(u);u.material(meter,u.lime,u.skinRound,specular=.78f,grain=.47f);meter.addView(u.text("$activeDays / 7",26,u.deep,750))
         meter.addView(u.text("Days with logged work",13,u.deep,550))
         val stops=panel(u);u.material(stops,u.peach,u.skinRound,specular=.75f,grain=.43f);stops.addView(u.text("$interv",26,u.deep,750))
         stops.addView(u.text("Interventions today",13,u.deep,550))
-        milestones.addView(meter,LinearLayout.LayoutParams(0,H,1f));milestones.addView(stops,LinearLayout.LayoutParams(0,H,1f).apply{marginStart=u.dp(8)})
-        body.addView(milestones)
+        body.addView(focusActions(u,meter,stops))
         u.gap(body,10)
         val reward=panel(u)
         val message=when{activeDays==7->"A full week logged!";total>=3600000L->"One hour or more logged.";total>0L->"Your first steps this week.";else->when(u.style){"paper"->"Ready for take-off?";"koi"->"Begin with one calm minute."; "signal"->"Start a focus signal."; "after"->"Your next study block awaits."; "pop"->"Make today count!";else->"Your first orbit starts here."}}
@@ -954,12 +1313,12 @@ object FocusPages {
         if(total==0L){u.gap(reward,8);reward.addView(u.action("Start a focus block",false){a.navigate("focus")})}
         body.addView(reward)
         u.gap(body,9)
-        body.addView(buttonRow(u,u.action("History",false){history(a)},u.action("Badges",false){a.badges(daily,FocusStore.get(a).rules())}))
+        body.addView(focusActions(u,u.action("History",false){history(a)},u.action("Badges",false){a.badges(daily,FocusStore.get(a).rules())}))
         u.section(body,"Recent sessions")
         if(journal.isEmpty()){u.gap(body,9);body.addView(u.text("No finished sessions yet. Start a session in Focus; it appears here when it ends.",15,u.muted))}
         val tf=DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT)
         for(e in journal){val tm=Instant.ofEpochMilli(e.end).atZone(ZoneId.systemDefault())
-            u.lineItem(body,e.subject,"${e.day} · ${tm.format(tf)} · ${e.mode} · ${amount(e.study)} work · ${e.result}")
+            u.lineItem(body,e.subject,"${e.day} · ${tm.format(tf)} · ${e.mode} · ${amount(e.study)} work · ${e.result}"+if(e.clockChanged)" · device time changed" else "")
         }
         u.section(body,"Distraction pauses")
         val counts=FocusStore.get(a).interventionHistory()
@@ -967,7 +1326,7 @@ object FocusPages {
         body.addView(WeekSparks(a,values,u.accent,u.soft).apply{
             contentDescription=daily.keys.zip(values).joinToString{(day,count)->"$day, $count"}
         },LinearLayout.LayoutParams(W,u.dp(54)))
-        body.addView(u.text("${values.sum()} interventions in 7 days · oldest to newest",14,u.muted))
+        body.addView(u.text("${values.sum()} interventions in 7 days · oldest to newest. Not linked to particular study sessions.",14,u.muted))
         u.section(body,"App usage today")
         val usageBody=u.column();body.addView(usageBody)
         u.gap(usageBody,8)
@@ -1005,7 +1364,8 @@ object FocusPages {
             override fun onViewDetachedFromWindow(v:View){}
         })
         u.section(body,"Your records")
-        u.gap(body,8);body.addView(u.text("Finished timer records are kept for up to 365 days. Exam plans and weekly slots stay until deleted. Export includes all three; choose a location you trust.",14,u.muted))
+        u.gap(body,8);body.addView(u.text("Finished timer records normally expire after 365 days. Exam plans and weekly slots stay until deleted. Export includes all three; choose a location you trust.",14,u.muted))
+        if(runCatching{SessionStore.retentionDeferred(a)||FocusStore.get(a).retentionDeferred()}.getOrDefault(true))body.addView(u.text("Automatic expiry is deferred while device time is uncertain. You can export or delete records yourself.",14,u.muted))
         u.gap(body,9);body.addView(u.action("Export study records",false){
             val intent=Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/json")
                 .putExtra(Intent.EXTRA_TITLE,"Study-Focus-${LocalDate.now()}.json")

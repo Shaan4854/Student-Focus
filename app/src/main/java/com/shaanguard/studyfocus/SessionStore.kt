@@ -2,6 +2,7 @@ package com.shaanguard.studyfocus
 
 import android.content.ContentValues
 import android.content.Context
+import android.content.SharedPreferences
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import android.os.SystemClock
@@ -19,7 +20,12 @@ object FocusTimeline {
     const val STOP_CAP = 12L * 60 * MINUTE
     /** Only monotonic time from the same known boot can advance an active segment. */
     fun elapsed(saved:Long, anchor:Long, now:Long, sameBoot:Boolean, paused:Boolean):Long? =
-        when { paused -> saved; !sameBoot||now<anchor -> null; else -> saved+(now-anchor) }
+        when {
+            saved<0L -> null
+            paused -> saved
+            !sameBoot||anchor<0L||now<anchor -> null
+            else -> runCatching { Math.addExact(saved,now-anchor) }.getOrNull()
+        }
     data class Phase(val round:Int, val rest:Boolean, val completed:Boolean, val remaining:Long,
                      val study:Long, val length:Long, val total:Long)
     fun at(mode:String, work:Long, rest:Long, rounds:Int, elapsed:Long):Phase {
@@ -38,10 +44,129 @@ object FocusTimeline {
     }
 }
 
+/**
+ * Local retention clock, separate from timer duration. Never use a future wall-date jump
+ * as sole evidence for irreversible deletion. A powered-off interval is not measurable
+ * offline; a large unobserved gap is deferred until the clock is consistent again.
+ */
+internal object RetentionClock {
+    const val STABLE_MS=60_000L
+    private const val DRIFT_MS=120_000L // normal small wall corrections are tolerated
+    private const val MAX_UNOBSERVED_MS=24*60*60_000L
+    data class Sample(val wall:Long,val elapsed:Long,val boot:String,val zone:String,val established:Boolean=false)
+    data class Decision(val day:LocalDate?,val anchor:Sample?)
+    private fun local(wall:Long,zone:String)=Instant.ofEpochMilli(wall).atZone(ZoneId.of(zone)).toLocalDate()
+    private fun difference(a:Long,b:Long)=runCatching{Math.subtractExact(a,b)}.getOrNull()
+    private fun close(a:Long,b:Long):Boolean {
+        val delta=difference(a,b)?:return false
+        return delta in -DRIFT_MS..DRIFT_MS
+    }
+    fun decide(old:Sample?,now:Sample):Decision = runCatching {
+        if(now.elapsed<0L || now.boot.isBlank())return Decision(null,old)
+        val currentDay=local(now.wall,now.zone)
+        if(old==null)return Decision(null,now.copy(established=false))
+        val wallDelta=difference(now.wall,old.wall)?:return Decision(null,old)
+        val elapsedDelta=difference(now.elapsed,old.elapsed)?:return Decision(null,old)
+        val agrees=elapsedDelta>=0L&&close(wallDelta,elapsedDelta)
+        if(now.boot!=old.boot) {
+            // A reboot may include unavailable powered-off time. Rebase only a bounded,
+            // plausible gap (or matching monotonic evidence in process-key fallback).
+            // This is not an independent wall-clock verification; large gaps stay deferred.
+            val bound=runCatching{Math.addExact(now.elapsed,MAX_UNOBSERVED_MS)}.getOrNull()
+            val minimum=(now.elapsed-DRIFT_MS).coerceAtLeast(0L)
+            val knownBoot=now.boot.startsWith("boot:")&&old.boot.startsWith("boot:")
+            val plausibleReboot=knownBoot&&bound!=null&&wallDelta in minimum..bound
+            if(if(knownBoot)!plausibleReboot else !agrees)return Decision(null,old)
+            return Decision(null,now.copy(established=false))
+        }
+        if(!agrees)return Decision(null,old)
+        if(!old.established&&elapsedDelta<STABLE_MS)return Decision(null,old)
+        val projected=Math.addExact(old.wall,elapsedDelta)
+        // Use the earlier projected/observed dates, also in the previous time zone.
+        // A normal zone change must not expire an extra day on the transition.
+        val priorZoneDay=local(projected,old.zone)
+        val projectedDay=local(projected,now.zone)
+        val day=minOf(currentDay,projectedDay,priorZoneDay)
+        val baseDay=local(old.wall,old.zone)
+        // Keep the older zone's cutoff until both local dates actually agree.
+        // Repeated reads immediately after a timezone jump cannot lift the guard.
+        val anchorZone=if(currentDay==projectedDay&&currentDay==priorZoneDay)now.zone else old.zone
+        val refresh=!old.established || day>baseDay || anchorZone!=old.zone
+        Decision(day,if(refresh)now.copy(wall=minOf(now.wall,projected),zone=anchorZone,established=true)else old)
+    }.getOrElse{Decision(null,old)}
+}
+
+/** Shared, preference-backed observation for the two local retention windows.
+ * No scheduling, network, added permission or per-tick writes. Clock evidence affects expiry
+ * only: not app protection, timer elapsed time, explicit reset, or the current day's totals. */
+internal object LocalRetention {
+    private const val KEY="local_retention_clock_v1_"
+    private const val BOOTSTRAP="local_retention_bootstrap_day_v1_"
+    private val process=UUID.randomUUID().toString()
+    private var bootKey:String?=null
+    @Synchronized fun boot(c:Context):String = bootKey ?: run {
+        val count=runCatching { Settings.Global.getInt(c.contentResolver,Settings.Global.BOOT_COUNT) }.getOrNull()
+        (if(count==null||count<0) "process:$process" else "boot:$count").also{bootKey=it}
+    }
+    private fun decode(value:String?):RetentionClock.Sample? = runCatching {
+        val parts=value?.split('|')?:return null
+        require(parts.size==5&&parts[2].isNotBlank()&&parts[4] in setOf("0","1"))
+        val result=RetentionClock.Sample(parts[0].toLong(),parts[1].toLong(),parts[2],ZoneId.of(parts[3]).id,parts[4]=="1")
+        require(result.elapsed>=0L);result
+    }.getOrNull()
+    private data class Failed(val value:String,val before:RetentionClock.Sample?)
+    private val failures=mutableMapOf<String,Failed>()
+    /** Each dataset bootstraps independently from the same policy; reading counters cannot
+     * certify the absolute date for an older, not-yet-opened study ledger (or vice versa). */
+    @Synchronized fun day(c:Context,prefs:SharedPreferences,domain:String,days:Int,
+        existingRange:()->Pair<LocalDate?,LocalDate?>):LocalDate? {
+        require(domain=="journal"||domain=="interventions")
+        val key=KEY+domain
+        val raw=runCatching{prefs.getString(key,null)}.getOrNull()
+        // Android commit failure may still have changed the process-local map.
+        val failure=failures[key]?.takeIf{it.value==raw}
+        if(failure==null)failures.remove(key)
+        val before=if(failure!=null)failure.before else decode(raw)
+        val sample=RetentionClock.Sample(System.currentTimeMillis(),SystemClock.elapsedRealtime(),boot(c),ZoneId.systemDefault().id)
+        if(before==null) {
+            // Older releases did not carry a retention anchor. A stable but initially
+            // erroneous future date cannot prove that already-existing records expired.
+            val (oldest,newest)=runCatching{existingRange()}.getOrElse{return null}
+            val today=Instant.ofEpochMilli(sample.wall).atZone(ZoneId.of(sample.zone)).toLocalDate()
+            val capKey=BOOTSTRAP+domain
+            val previousCap=runCatching{prefs.getString(capKey,null)?.let(LocalDate::parse)}.getOrNull()
+            val cap=previousCap?:newest
+            if(previousCap==null&&cap!=null) {
+                if(!runCatching{prefs.edit().putString(capKey,cap.toString()).commit()}.getOrDefault(false))return null
+            }
+            // New records made on an incorrect future date cannot lift the original
+            // bootstrap ceiling. Do not seed from an absolute date that would erase
+            // pre-existing old rows, even after a minute of otherwise stable uptime.
+            if(cap!=null&&today>cap.plusDays(1))return null
+            if(oldest!=null&&oldest<today.minusDays((days-1).toLong()))return null
+        }
+        val decision=RetentionClock.decide(before,sample)
+        val anchor=decision.anchor
+        if(anchor!=null&&anchor!=before) {
+            // Rare durable metadata checkpoint. If it fails, defer destructive expiry.
+            val encoded="${anchor.wall}|${anchor.elapsed}|${anchor.boot}|${anchor.zone}|${if(anchor.established)1 else 0}"
+            if(!runCatching{prefs.edit().putString(key,encoded).commit()}.getOrDefault(false)){
+                failures[key]=Failed(encoded,before)
+                return null
+            }
+            failures.remove(key)
+        }
+        return decision.day
+    }
+}
+
 data class FocusSnapshot(val mode:String,val subject:String,val paused:Boolean,val elapsed:Long,
-    val phase:FocusTimeline.Phase,val rounds:Int,val startWall:Long)
+    val phase:FocusTimeline.Phase,val rounds:Int,val startWall:Long,val id:String="",val sequence:Long=0L)
 data class FocusEntry(val start:Long,val end:Long,val day:String,val subject:String,val mode:String,
-    val study:Long,val result:String)
+    val study:Long,val result:String,val id:String="") {
+    // Absolute timestamps use device wall time; a backwards adjustment is not negative study.
+    val clockChanged:Boolean get()=end<start
+}
 data class ExamPlan(val id:Long,val subject:String,val day:LocalDate,val goalMinutes:Int)
 
 data class WeeklyBlock(val id:Long,val subject:String,val weekday:Int,val atMinute:Int,val length:Int)
@@ -67,31 +192,45 @@ object SessionStore {
     }
     private var ledger:Ledger?=null
     private var lastPrune:LocalDate?=null
+    private fun ledgerDb(c:Context):SQLiteDatabase=(ledger?:Ledger(c.applicationContext).also{ledger=it}).writableDatabase
+    private fun retentionDay(c:Context,db:SQLiteDatabase):LocalDate?=LocalRetention.day(c,FocusStore.get(c).prefs,"journal",365){
+        db.rawQuery("SELECT (SELECT day FROM journal ORDER BY day ASC LIMIT 1),(SELECT day FROM journal ORDER BY day DESC LIMIT 1)",null).use{q->
+            check(q.moveToFirst())
+            (if(q.isNull(0))null else LocalDate.parse(q.getString(0))) to (if(q.isNull(1))null else LocalDate.parse(q.getString(1)))
+        }
+    }
     private fun db(c:Context):SQLiteDatabase {
-        val db=(ledger?:Ledger(c.applicationContext).also{ledger=it}).writableDatabase
-        val today=LocalDate.now()
-        if(lastPrune!=today) {
-            db.execSQL("DELETE FROM journal WHERE day < ?",arrayOf<Any>(today.minusDays(364).toString()))
-            lastPrune=today
+        val db=ledgerDb(c)
+        val trustedDay=retentionDay(c,db)
+        if(trustedDay!=null&&lastPrune!=trustedDay) {
+            db.execSQL("DELETE FROM journal WHERE day < ?",arrayOf<Any>(trustedDay.minusDays(364).toString()))
+            lastPrune=trustedDay
         }
         return db
     }
     private var cached:Live?=null
     private var loaded=false
-    private val process=UUID.randomUUID().toString()
-    private var bootKey:String?=null
-    private fun boot(c:Context):String = bootKey ?: run {
-        val count=runCatching { Settings.Global.getInt(c.contentResolver,Settings.Global.BOOT_COUNT) }.getOrNull()
-        (if(count==null||count<0) "process:$process" else "boot:$count").also{bootKey=it}
-    }
+    private fun boot(c:Context)=LocalRetention.boot(c)
+    @Synchronized fun retentionDeferred(c:Context):Boolean=retentionDay(c,ledgerDb(c))==null
     private fun read(c:Context):Live? {
         if(!loaded) {
             cached=db(c).rawQuery("SELECT id,mode,subject,work,brk,rounds,start,saved,anchor,boot,paused FROM live WHERE slot=1",null).use { x ->
                 if(!x.moveToFirst()) null else Live(x.getString(0),x.getString(1),x.getString(2),x.getLong(3),x.getLong(4),x.getInt(5),x.getLong(6),x.getLong(7),x.getLong(8),x.getString(9),x.getInt(10)!=0)
             }
             loaded=true
+            // A kill between the live SQL commit and the noncritical repeat-plan edit
+            // still leaves the exact configuration in the durable live row.
+            cached?.let{l->
+                if(FocusStore.get(c).prefs.getString("last_started_id",null)!=l.id)rememberStart(c,l)
+            }
         }
         return cached
+    }
+    private fun rememberStart(c:Context,l:Live) {
+        val prefs=FocusStore.get(c).prefs
+        prefs.edit().putString("last_started_id",l.id).putString("last_started_mode",l.mode).putString("last_started_subject",l.subject)
+            .putInt("last_started_work",(l.work/FocusTimeline.MINUTE).toInt()).putInt("last_started_rest",(l.brk/FocusTimeline.MINUTE).toInt())
+            .putInt("last_started_rounds",l.rounds).putLong("session_seq",prefs.getLong("session_seq",0L)+1).apply()
     }
     private fun notifyChange(c:Context) {
         val p=FocusStore.get(c).prefs
@@ -115,8 +254,10 @@ object SessionStore {
         }
         db.beginTransaction()
         try {
-            if(!date.isBefore(LocalDate.now().minusDays(364))) db.insertOrThrow("journal",null,v)
-            db.delete("live","slot=1",null)
+            // Preserve the just-finished record even when wall time is uncertain.
+            // Normal expiration occurs on a subsequent validated local-date boundary.
+            db.insertOrThrow("journal",null,v)
+            check(db.delete("live","slot=1 AND id=?",arrayOf(l.id))==1)
             db.setTransactionSuccessful()
         } finally { db.endTransaction() }
         cached=null; loaded=true; notifyChange(c)
@@ -134,7 +275,8 @@ object SessionStore {
             val finishWall=System.currentTimeMillis()-(e-p.total).coerceAtLeast(0L)
             archive(c,l,p.total,finishWall,if(l.mode=="Stopwatch")"Time cap" else "Completed");return null
         }
-        return FocusSnapshot(l.mode,l.subject,l.paused,e,p,l.rounds,l.start)
+        return FocusSnapshot(l.mode,l.subject,l.paused,e,p,l.rounds,l.start,l.id,
+            FocusStore.get(c).prefs.getLong("session_seq",0L))
     }
     fun active(c:Context):Boolean=snapshot(c)?.let{!it.paused&&!it.phase.rest}?:false
     fun remainingMs(c:Context):Long=snapshot(c)?.let{if(it.paused)0L else if(it.mode=="Stopwatch") -1L else it.phase.remaining}?:0L
@@ -146,33 +288,59 @@ object SessionStore {
         require(mode!="Pomodoro" || workMinutes*rounds+restMinutes*(rounds-1)<=1440)
         require(subject.trim().length<=72)
         if(snapshot(c)!=null) return false
-        write(c,Live(UUID.randomUUID().toString(),mode,subject.trim().ifEmpty{"Independent study"},
-            workMinutes*FocusTimeline.MINUTE,restMinutes*FocusTimeline.MINUTE,if(mode=="Pomodoro")rounds else 1,System.currentTimeMillis(),0,SystemClock.elapsedRealtime(),boot(c),false))
+        val live=Live(UUID.randomUUID().toString(),mode,subject.trim().ifEmpty{"Independent study"},
+            workMinutes*FocusTimeline.MINUTE,restMinutes*FocusTimeline.MINUTE,if(mode=="Pomodoro")rounds else 1,System.currentTimeMillis(),0,SystemClock.elapsedRealtime(),boot(c),false)
+        write(c,live,false)
+        // A repeat plan means the last committed start, never an unsaved edit/failed start.
+        rememberStart(c,live)
         return true
     }
-    /** Once when the user leaves the visible dial; never a periodic disk write. */
-    @Synchronized fun checkpoint(c:Context){
+    private fun checkpoint(c:Context,minimum:Long,workOnly:Boolean){
         val l=read(c)?:return
         if(l.paused)return
         val now=SystemClock.elapsedRealtime()
         val e=FocusTimeline.elapsed(l.saved,l.anchor,now,l.boot==boot(c),false)
-        if(e==null || phase(l,e).completed){snapshot(c);return}
-        if(e-l.saved>=1000L)write(c,l.copy(saved=e,anchor=now),false)
+        if(e==null){snapshot(c);return}
+        if(workOnly&&e-l.saved<minimum)return
+        val p=phase(l,e)
+        if(p.completed){snapshot(c);return}
+        if(e-l.saved<minimum)return
+        if(workOnly&&(p.rest||p.study-phase(l,l.saved).study<minimum))return
+        write(c,l.copy(saved=e,anchor=now),false)
     }
-    @Synchronized fun pause(c:Context) {
-        val s=snapshot(c)?:return
-        val l=read(c)?:return
-        if(!l.paused)write(c,l.copy(saved=s.elapsed,paused=true))
+    /** Lifecycle/phase transition; no scheduled background work. */
+    @Synchronized fun checkpoint(c:Context)=checkpoint(c,1000L,false)
+    /** Existing visible 1 Hz display tick only, at most one write per minute of advancing work.
+     * Abrupt reboot still cannot restore uncheckpointed or powered-off time. */
+    @Synchronized fun checkpointVisible(c:Context)=checkpoint(c,FocusTimeline.MINUTE,true)
+
+    private fun current(c:Context,id:String,sequence:Long):FocusSnapshot?=
+        snapshot(c)?.takeIf{id.isNotBlank()&&it.id==id&&it.sequence==sequence}
+    // Recheck identity and revision inside the same monitor as mutation; a stale
+    // dialog/callback cannot pause, resume or save a different newly started timer.
+    @Synchronized fun pauseIfCurrent(c:Context,id:String,sequence:Long):Boolean {
+        val s=current(c,id,sequence)?:return false
+        val l=read(c)?:return false
+        if(l.paused)return false
+        write(c,l.copy(saved=s.elapsed,paused=true))
+        return true
     }
-    @Synchronized fun resume(c:Context) {
-        val l=read(c)?:return
-        if(l.paused)write(c,l.copy(anchor=SystemClock.elapsedRealtime(),boot=boot(c),paused=false))
+    @Synchronized fun resumeIfCurrent(c:Context,id:String,sequence:Long):Boolean {
+        current(c,id,sequence)?:return false
+        val l=read(c)?:return false
+        if(!l.paused)return false
+        write(c,l.copy(anchor=SystemClock.elapsedRealtime(),boot=boot(c),paused=false))
+        return true
     }
-    @Synchronized fun end(c:Context) {
-        val s=snapshot(c)?:return
-        val l=read(c)?:return
+    @Synchronized fun endIfCurrent(c:Context,id:String,sequence:Long):Boolean {
+        val s=current(c,id,sequence)?:return false
+        val l=read(c)?:return false
         archive(c,l,s.elapsed,System.currentTimeMillis(),"Ended")
+        return true
     }
+    @Synchronized fun pause(c:Context) { snapshot(c)?.let{pauseIfCurrent(c,it.id,it.sequence)} }
+    @Synchronized fun resume(c:Context) { snapshot(c)?.let{resumeIfCurrent(c,it.id,it.sequence)} }
+    @Synchronized fun end(c:Context) { snapshot(c)?.let{endIfCurrent(c,it.id,it.sequence)} }
     /** A study day earns one minute or more. Give the current day until midnight. */
     @Synchronized fun streak(c:Context,today:LocalDate):Int =
         db(c).rawQuery("SELECT day FROM journal WHERE day BETWEEN ? AND ? GROUP BY day HAVING SUM(study)>=60000 ORDER BY day DESC",
@@ -198,13 +366,42 @@ object SessionStore {
             buildList {while(q.moveToNext())add(q.getString(0) to q.getLong(1))}
         }
 
+    private fun entry(q:android.database.Cursor)=FocusEntry(q.getLong(0),q.getLong(1),q.getString(2),
+        q.getString(3),q.getString(4),q.getLong(5),q.getString(6),q.getString(7))
+    /** Receipt is the exact archived timer, not "newest" by potentially changed wall clock. */
+    @Synchronized fun entryById(c:Context,id:String):FocusEntry? {
+        if(id.isBlank())return null
+        return db(c).rawQuery("SELECT start,ended,day,subject,mode,study,result,id FROM journal WHERE id=?",arrayOf(id)).use{
+            if(it.moveToFirst())entry(it)else null
+        }
+    }
     @Synchronized fun entries(c:Context,limit:Int=20,offset:Int=0):List<FocusEntry> {
         snapshot(c)
         val max=limit.coerceIn(1,10_000)
-        return db(c).rawQuery("SELECT start,ended,day,subject,mode,study,result FROM journal ORDER BY ended DESC, rowid DESC LIMIT $max OFFSET ${offset.coerceAtLeast(0)}",null).use { q ->
-            val a=mutableListOf<FocusEntry>()
-            while(q.moveToNext())a+=FocusEntry(q.getLong(0),q.getLong(1),q.getString(2),q.getString(3),q.getString(4),q.getLong(5),q.getString(6))
-            a
+        return db(c).rawQuery("SELECT start,ended,day,subject,mode,study,result,id FROM journal ORDER BY ended DESC, rowid DESC LIMIT $max OFFSET ${offset.coerceAtLeast(0)}",null).use { q ->
+            buildList{while(q.moveToNext())add(entry(q))}
+        }
+    }
+    /** Bounded filter, with data values bound separately from its fixed SQL clauses. */
+    @Synchronized fun filteredEntries(c:Context,subject:String?,mode:String?,from:LocalDate?,through:LocalDate?,
+        limit:Int=13,offset:Int=0):List<FocusEntry> {
+        snapshot(c)
+        val clauses=mutableListOf<String>();val args=mutableListOf<String>()
+        if(!subject.isNullOrBlank()){clauses+="subject=?";args+=subject}
+        if(!mode.isNullOrBlank()){clauses+="mode=?";args+=mode}
+        if(from!=null){clauses+="day>=?";args+=from.toString()}
+        if(through!=null){clauses+="day<=?";args+=through.toString()}
+        val where=if(clauses.isEmpty())"" else " WHERE "+clauses.joinToString(" AND ")
+        args+=limit.coerceIn(1,100).toString();args+=offset.coerceAtLeast(0).toString()
+        return db(c).rawQuery("SELECT start,ended,day,subject,mode,study,result,id FROM journal$where ORDER BY ended DESC,rowid DESC LIMIT ? OFFSET ?",args.toTypedArray()).use{
+            buildList{while(it.moveToNext())add(entry(it))}
+        }
+    }
+    @Synchronized fun resultCounts(c:Context,from:LocalDate,through:LocalDate):Map<String,Int> {
+        snapshot(c)
+        return db(c).rawQuery("SELECT result,COUNT(*) FROM journal WHERE day BETWEEN ? AND ? GROUP BY result",
+            arrayOf(from.toString(),through.toString())).use{
+            buildMap{while(it.moveToNext())put(it.getString(0),it.getInt(1))}
         }
     }
     /** Daily attribution is explicitly by finish date in the local zone at the time we filed it. */
@@ -225,6 +422,13 @@ object SessionStore {
         require(plans(c).size<50){"Keep up to 50 exam plans; remove a finished one first."}
         return db(c).insertOrThrow("plans",null,ContentValues().apply{put("subject",subject.trim());put("day",day.toString());put("goal",goal)})
     }
+    /** Edit one existing row without replacing its identity or touching timer history. */
+    @Synchronized fun updatePlan(c:Context,expected:ExamPlan,subject:String,day:LocalDate,goal:Int) {
+        require(expected.id>0 && subject.trim().length in 1..72 && goal in 1..180)
+        val changed=db(c).update("plans",ContentValues().apply{put("subject",subject.trim());put("day",day.toString());put("goal",goal)},
+            "id=? AND subject=? AND day=? AND goal=?",arrayOf(expected.id.toString(),expected.subject,expected.day.toString(),expected.goalMinutes.toString()))
+        check(changed==1){"This exam plan changed. Refresh and try again."}
+    }
     @Synchronized fun removePlan(c:Context,id:Long){db(c).delete("plans","id=?",arrayOf(id.toString()))}
     @Synchronized fun timetable(c:Context):List<WeeklyBlock> = db(c).rawQuery("SELECT id,subject,weekday,at_min,length FROM weekly ORDER BY weekday,at_min,id",null).use {
         val a=mutableListOf<WeeklyBlock>();while(it.moveToNext())a+=WeeklyBlock(it.getLong(0),it.getString(1),it.getInt(2),it.getInt(3),it.getInt(4));a
@@ -233,6 +437,13 @@ object SessionStore {
         require(subject.trim().length in 1..72 && weekday in 1..7 && atMinute in 0..1439 && length in 1..180)
         require(timetable(c).size<50){"Keep up to 50 weekly blocks; remove one first."}
         return db(c).insertOrThrow("weekly",null,ContentValues().apply{put("subject",subject.trim());put("weekday",weekday);put("at_min",atMinute);put("length",length)})
+    }
+    /** Preserve the existing slot id (including when its day/time changes). */
+    @Synchronized fun updateBlock(c:Context,expected:WeeklyBlock,subject:String,weekday:Int,atMinute:Int,length:Int) {
+        require(expected.id>0 && subject.trim().length in 1..72 && weekday in 1..7 && atMinute in 0..1439 && length in 1..180)
+        val changed=db(c).update("weekly",ContentValues().apply{put("subject",subject.trim());put("weekday",weekday);put("at_min",atMinute);put("length",length)},
+            "id=? AND subject=? AND weekday=? AND at_min=? AND length=?",arrayOf(expected.id.toString(),expected.subject,expected.weekday.toString(),expected.atMinute.toString(),expected.length.toString()))
+        check(changed==1){"This weekly slot changed. Refresh and try again."}
     }
     @Synchronized fun removeBlock(c:Context,id:Long){db(c).delete("weekly","id=?",arrayOf(id.toString()))}
     @Synchronized fun clearHistory(c:Context){snapshot(c);db(c).delete("journal",null,null)}

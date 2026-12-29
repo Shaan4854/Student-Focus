@@ -8,5 +8,5 @@ K="${KOTLIN_CLI_JARS:-${KOTLIN_LIB_DIR:-$T/kotlin}}"
 O="$(mktemp -d)"; trap 'rm -f "$O/theme.jar"; rmdir "$O"' EXIT
 BASE="$P/app/src/main/java/com/shaanguard/studyfocus"
 test -f "$A" && test -f "$K/kotlin-stdlib-2.1.20.jar" || { echo 'Set the SDK and Kotlin compiler paths' >&2; exit 1; }
-java -XX:ActiveProcessorCount=2 -Xmx700m -cp "$K/*" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -no-reflect -no-stdlib -jvm-target 1.8 -classpath "$A:$K/kotlin-stdlib-2.1.20.jar" -d "$O/theme.jar" "$BASE/Core.kt" "$BASE/FocusStore.kt" "$BASE/UiKit.kt" "$P/tests/ThemeContractTest.kt"
+java -XX:ActiveProcessorCount=2 -Xmx700m -cp "$K/*" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -no-reflect -no-stdlib -jvm-target 1.8 -classpath "$A:$K/kotlin-stdlib-2.1.20.jar" -d "$O/theme.jar" "$BASE/Core.kt" "$BASE/FocusStore.kt" "$BASE/SessionStore.kt" "$BASE/UiKit.kt" "$BASE/NativeMotion.kt" "$BASE/MotionPolicy.kt" "$BASE/SceneDecodeQueue.kt" "$P/tests/ThemeContractTest.kt"
 java -cp "$O/theme.jar:$K/kotlin-stdlib-2.1.20.jar:$A" com.shaanguard.studyfocus.ThemeContractTestKt
