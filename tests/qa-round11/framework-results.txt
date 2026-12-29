@@ -1,0 +1,14 @@
+Robolectric framework tests (no physical device or emulator installation).
+API 30
+JUnit version 4.13.2
+..
+Time: 7.184
+
+OK (2 tests)
+
+API 35
+JUnit version 4.13.2
+..
+Time: 8.356
+
+OK (2 tests)

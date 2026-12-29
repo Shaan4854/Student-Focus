@@ -32,10 +32,19 @@ class KeyguardManager(private val h:Harness){
 }
 class Prefs(private val h:Harness){
  val data=mutableMapOf<String,Any>()
+ var writes=0
+ fun edit()=Edit(this)
+ class Edit(val p:Prefs){
+  val changes=mutableMapOf<String,Any>()
+  fun putLong(k:String,v:Long)=apply{changes[k]=v}
+  fun putString(k:String,v:String)=apply{changes[k]=v}
+  fun apply(){p.data.putAll(changes);p.writes++}
+ }
+ fun getString(k:String,d:String?):String?=data[k]?.let{it as String}?:d
  fun unregisterOnSharedPreferenceChangeListener(o:Any){if(h.unregisterFault)throw IllegalStateException("unregister")}
 
  fun getBoolean(k:String,d:Boolean):Boolean{if(h.prefsFault)throw IllegalStateException("prefs");return data[k] as? Boolean ?: when(k){"consented","protection_enabled"->h.allowedNow;else->d}}
- fun getLong(k:String,d:Long):Long{if(h.prefsFault)throw IllegalStateException("prefs");return data[k] as? Long?:d}
+ fun getLong(k:String,d:Long):Long{if(h.prefsFault)throw IllegalStateException("prefs");return data[k]?.let{it as Long}?:d}
 }
 class Store(val prefs:Prefs)
 object TestClock {var base=ZonedDateTime.parse("2026-12-28T12:00:30Z");fun now()=base.plusNanos(SystemClock.now*1_000_000L)}
@@ -120,6 +129,11 @@ object SessionStore{fun snapshot(h:Harness):Focus?=h.focus}
     fun stopNow()=stopInternal()
 ''' + s[end:]
  s += "\n"+extract((source/"GranularClassifier.kt").read_text(),"internal object GuardEdges")
+ if (source/"GuardPause.kt").is_file():
+  adapter=(source/"GuardPause.kt").read_text().split("internal object GuardPause",1)[1]
+  # Android context/prefs are represented by the existing host ports. The duration,
+  # decision, metadata and migration code are not changed.
+  s+= "\nobject LocalRetention {var key=\"boot:41\";fun boot(c:Harness)=key}\ninternal object GuardPause"+adapter.replace(": Context",": Harness").replace(": SharedPreferences",": Prefs")
  return s+'''
 fun main(){
  var passed=0;var failed=0

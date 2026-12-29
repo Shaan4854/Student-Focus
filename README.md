@@ -1,5 +1,7 @@
 # Student Focus — simplified Today (unreleased source candidate)
 
+> **Round 11 source candidate:** A voluntary 5- or 15-minute protection pause now follows elapsed time instead of ending early or lasting hours when the calendar clock changes. [Evidence, reboot/migration limits and rollback](tests/qa-round11/ROUND-11.md). Includes the [Round 10 YouTube Home geometry change](tests/qa-round10/ROUND-10.md). No signed update; keep your existing installation and data.
+
 > **Round 09 source-only: avoid treating a YouTube Home recommendation as the current video owner.** An explicitly selected listing with no recognized watch/player surface stays open rather than applying creator rules to a card. [Matched regression and remaining limitations](tests/qa-round09/ROUND-09.md). No signed update; keep your existing installation and data.
 
 > **Round 08 source-only: clearer selective-blocking evidence.** Reports incomplete structural samples separately from a generic no-match, without changing enforcement. See [Round 08 diagnostic QA](tests/qa-round08/diagnostic/REPORT.md). No installable update; preserve the existing signed app and its data.

@@ -1,6 +1,7 @@
 package com.shaanguard.studyfocus
 import android.content.Context
 import android.content.Prefs
+object LocalRetention {fun boot(c:Context)="boot:41"}
 class FocusStore(val prefs:Prefs) {
  companion object {const val RULES_REVISION="rules_revision";fun get(c:Context)=FocusStore(c.preferences)}
 }

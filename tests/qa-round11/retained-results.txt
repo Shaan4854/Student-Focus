@@ -1,0 +1,4 @@
+SUMMARY effective=26/26 mismatches=0 unexpected=0 mode=candidate
+SUMMARY outcomes=20/20 mismatches=0 unexpected=0 mode=candidate
+R10-FRAMEWORK api=30 outcomes=10/10 baseline=false; OK (1 test)
+R10-FRAMEWORK api=35 outcomes=10/10 baseline=false; OK (1 test)

@@ -1,6 +1,6 @@
 {
   "format": "theme-only-regression-baseline",
-  "from": "Round10: constrain YouTube Home tab evidence; only GranularClassifier.kt is re-pinned. Preserve all other R09 source, method, resource, permission and database pins.",
+  "from": "Round11: make voluntary 5/15-minute pauses monotonic; re-pin only GuardService.evaluate/pause and add the new shared GuardPause.kt source pin. All existing permission, admin, content and database pins remain.",
   "sha256": {
     "app/src/main/java/com/shaanguard/studyfocus/Core.kt": "0418b59e5fbbede2813e4aecfbb9a5d942b3f1c6e6db18e0b87ddc5263956ab2",
     "app/src/main/java/com/shaanguard/studyfocus/FocusStore.kt": "b425e0acf4ac2973a9c47ed260b0c6a81b70381ccb72f1386c8e8cd404cb8497",
@@ -10,7 +10,8 @@
     "app/src/main/res/xml/device_admin.xml": "f5a322f3e21fc59235c8bd0a1c4f8ccbefb9314e733fd542cda19bb2944858f9",
     "app/src/main/res/xml/backup_rules.xml": "865cae97840e81b9950d70457a05c5c1125a68364b0a83f44cd3daa030bc7e96",
     "app/src/main/res/xml/data_extraction_rules.xml": "cb029b35db0e976c087100424e16e14a6256b46962398887520e51508c3b5842",
-    "app/src/main/res/raw/quiet_rain.wav": "688a0f053e3a3177bed3fed1d57cb79b5c73eba491590eb5ee42509f84e95c9e"
+    "app/src/main/res/raw/quiet_rain.wav": "688a0f053e3a3177bed3fed1d57cb79b5c73eba491590eb5ee42509f84e95c9e",
+    "app/src/main/java/com/shaanguard/studyfocus/GuardPause.kt": "b2aee0ebf3d23ea66103f1582cd51d5712fec7a8359e8f7bd0fc3dbd5fc51f13"
   },
   "policy_method_sha256": {
     "app/src/main/java/com/shaanguard/studyfocus/GuardService.kt": {
@@ -19,9 +20,9 @@
       "enter": "523dfe4bc878d88b7a36125cfe67f1caa1ab459ddf6aaf16922f294d58287b72",
       "eligible": "3b913ef62dc103cd24c49a19bf8154a76829cbbed022f2e6ede8eeb93c737bcf",
       "proof": "255ca4aa4689511d771b75bfd2a6682dc9d30ba768760ee089e5a1a9c10f02b6",
-      "evaluate": "81a633455e7c4e6873f9853d69fadd52b8eed89d896000e765cc51fbb40817b4",
+      "evaluate": "bd1d2dbdc50bd5e223ee81d7e4830f884eeb4fb9d628d5144289da87c4465315",
       "usage": "69e097f9ea388b236d7bf28c88b9d67e7dd0964e446a174ab31f1f8e9dd471ef",
-      "pause": "fb3b481e827432ad513850e94f1bc63be8029004d64c9c404cc4d53dd63455c3",
+      "pause": "4da019a558037c48c468ba30f321d8a31b8e08530f88918a7bce8e3218e4de23",
       "dismiss": "d6d1968719dba68be14f730b05f022dba8a6ae8f4cb6f4e3a1c0b51cd7ff8851",
       "stopInternal": "06cd6b04634fb5e068f6fe28474a9c188850161af96cbb8883f755783e656c5f",
       "onAccessibilityEvent": "9facb4b90959b8b3337b438313b55ced313c917bf2118c054c0b77d0455ac29f",

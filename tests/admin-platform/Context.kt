@@ -15,12 +15,15 @@ open class Context(val packageName:String="com.shaanguard.studyfocus.calm.previe
  }
  fun getString(id:Int)="Optional uninstall reminder"
 }
+typealias SharedPreferences=Prefs
 class Prefs {
  val data=mutableMapOf<String,Any>()
  var fail=false
  fun getBoolean(k:String,d:Boolean):Boolean{if(fail)throw IllegalStateException("prefs");return data[k] as? Boolean?:d}
  fun getLong(k:String,d:Long):Long{if(fail)throw IllegalStateException("prefs");return data[k] as? Long?:d}
- class Editor(val p:Prefs){fun putBoolean(k:String,v:Boolean)=apply{p.data[k]=v};fun putLong(k:String,v:Long)=apply{p.data[k]=v}}
+ fun getString(k:String,d:String?):String?=data[k]?.let{it as String}?:d
+ fun edit()=Editor(this)
+ class Editor(val p:Prefs){fun apply(){};fun putString(k:String,v:String)=apply{p.data[k]=v};fun putBoolean(k:String,v:Boolean)=apply{p.data[k]=v};fun putLong(k:String,v:Long)=apply{p.data[k]=v}}
 }
 class Resolver {var selected:String?="";var fail=false}
 data class ComponentName(val packageName:String,val className:String){constructor(c:Context,k:Class<*>):this(c.packageName,k.name)}

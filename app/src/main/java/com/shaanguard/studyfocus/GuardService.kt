@@ -400,7 +400,7 @@ class GuardService : AccessibilityService(), SharedPreferences.OnSharedPreferenc
             val now = ZonedDateTime.now()
             val wall = now.toInstant().toEpochMilli()
             val nowMono = SystemClock.elapsedRealtime()
-            val paused = GuardEdges.pauseLeft(store.prefs.getLong("pause_until_wall",0L),wall)
+            val paused = GuardEdges.pauseLeft(GuardPause.until(this,store.prefs,wall,nowMono),wall)
             if (paused > 0) {
                 GuardDiagnosticProbe.record(GuardProbeReason.PAUSED,probeEntry)
                 // While globally paused, window proof is intentionally skipped. Cached
@@ -671,7 +671,7 @@ class GuardService : AccessibilityService(), SharedPreferences.OnSharedPreferenc
         }
     }
     private fun pause() {
-        store.prefs.edit().putLong("pause_until_wall",System.currentTimeMillis()+300_000L).apply()
+        GuardPause.start(this,store.prefs,300_000L)
         invalidateUsage(); dismiss(); evaluate()
     }
     private fun dismiss() {

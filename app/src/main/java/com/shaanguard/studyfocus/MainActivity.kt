@@ -205,7 +205,7 @@ class MainActivity : Activity() {
         main.removeCallbacks(boundaryRepaint)
         if(!resumed)return
         val now=System.currentTimeMillis()
-        val until=pauseUntil().takeIf{it>now}?:Long.MAX_VALUE
+        val until=pauseUntil(now).takeIf{it>now}?:Long.MAX_VALUE
         val pageBoundary=liveBoundary?.takeIf{it>now}?:Long.MAX_VALUE
         val next=minOf(until,pageBoundary,if(tab=="today"&&todayBoundary>now)todayBoundary else Long.MAX_VALUE)
         if(next!=Long.MAX_VALUE)main.postDelayed(boundaryRepaint,(next-now)+80L)
@@ -403,7 +403,7 @@ class MainActivity : Activity() {
     private fun stamp(minute:Int)=stamp(LocalTime.of(minute/60,minute%60))
     private fun humanDays(mask:Int):String=when(mask){127->"Every day";31->"Mon–Fri";96->"Sat–Sun";else->listOf("Mon","Tue","Wed","Thu","Fri","Sat","Sun").filterIndexed{i,_->mask and (1 shl i)!=0}.joinToString(", ")}
     private fun label(r:Rule)=r.label.ifBlank{r.packageName}
-    private fun pauseUntil()=store.prefs.getLong("pause_until_wall",0L)
+    private fun pauseUntil(now:Long=System.currentTimeMillis())=GuardPause.until(this,store.prefs,now)
     private fun enabled()=store.prefs.getBoolean("protection_enabled",false)
     private fun consented()=store.prefs.getBoolean("consented",false)
     /** Read one authoritative snapshot; unavailable inputs remain unknown, never protected. */
@@ -1161,9 +1161,12 @@ class MainActivity : Activity() {
                 val expected=renderedPaused?:return@trustRow
                 val now=System.currentTimeMillis()
                 if(pauseActionUsed||!holder.isAttachedToWindow||tab!="settings"||isFinishing||isDestroyed||!consented()||!enabled())return@trustRow
-                if((pauseUntil()>now)!=expected){refresh();return@trustRow}
+                if((pauseUntil(now)>now)!=expected){refresh();return@trustRow}
                 pauseActionUsed=true
-                setPrefs{putLong("pause_until_wall",if(expected)0L else now+15*60*1000L)};refresh()
+                if(expected)setPrefs{putLong("pause_until_wall",0L)} else {
+                    GuardPause.start(this,store.prefs,15*60*1000L,now);Platform.updateSurfaces(this)
+                }
+                refresh()
             }
             c.addView(holder)
         }

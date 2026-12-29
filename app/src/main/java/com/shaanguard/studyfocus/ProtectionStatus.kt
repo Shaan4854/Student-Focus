@@ -14,7 +14,7 @@ internal object ProtectionStatus {
         val settings = runCatching {
             checkNotNull(prefs)
             Settings(prefs.getBoolean("consented",false),prefs.getBoolean("protection_enabled",false),
-                prefs.getLong(FocusStore.RULES_REVISION,0L),prefs.getLong("pause_until_wall",0L))
+                prefs.getLong(FocusStore.RULES_REVISION,0L),GuardPause.until(context,prefs,now.toInstant().toEpochMilli()))
         }.getOrNull()
         val phase = when {
             !focusKnown -> ProtectionFocus.UNKNOWN

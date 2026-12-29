@@ -1,0 +1,6 @@
+R10 vs new candidate; same 127 authored regression assertions, runtime environment and OS ports.
+Pause coverage: 58/127, failed=69 (production expressions, host fixtures)
+Pause coverage: 127/127, failed=0 (production expressions, host fixtures)
+PASS: 70 original app files byte-identical; three changed, one added. GuardService differs only at the reviewed pause getter/setter. All permission, admin, package/resource, analytics and app-selection policy files untouched.
+Production Platform + ProtectionStatus + extracted dialog paths: 61/61 host checks; failures=0
+PASS 92 guard decision contracts
