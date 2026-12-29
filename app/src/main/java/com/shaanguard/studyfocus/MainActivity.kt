@@ -428,6 +428,16 @@ class MainActivity : Activity() {
                 trustRow(box,"$name · ${status.headline}",status.detail)
             }
             if(count>12)box.addView(ui.text("Showing 12 of $count rule statuses. Open Rules for the rest.",13,ui.muted))
+            ui.section(box,"Optional blocking test")
+            val probe=GuardDiagnosticProbe.latest
+            trustRow(box,if(probe==null)"Entry test off" else "Last test result",probe?.message ?: "This optional test only remembers one reason from a configured-app entry or an attached interruption, until you stop it or protection changes.")
+            box.addView(ui.text("Start the test, close diagnostics, open one configured app from Home, then return here. This test records no app names, content, timestamps or history. This is not live blocking status.",14,ui.muted))
+            ui.gap(box,6)
+            box.addView(ui.action(if(probe==null)"Start local test" else "Stop and clear test",false){
+                if(probe!=null) GuardDiagnosticProbe.clear() else GuardDiagnosticProbe.begin()
+                draw()
+            })
+            ui.gap(box,7)
             ui.section(box,"Recovery")
             box.addView(ui.text("Home, Android Settings and immediate pause remain available. Experimental filters allow use when a layout is uncertain. Device-specific background behavior can affect connection; do not turn off Android safety protections.",14,ui.muted))
             ui.gap(box,7)

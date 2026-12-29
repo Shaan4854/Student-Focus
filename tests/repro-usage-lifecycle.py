@@ -75,7 +75,7 @@ class Harness {
 """
     tests = """
     fun use(day:LocalDate,now:Long)=usage(observed,day,now)
-    fun globalPause() {
+    fun globalPause(probeEntry:Boolean=false) {
         val paused=10_000L
 """ + pause + """
     }
@@ -131,7 +131,7 @@ def main():
     with tempfile.TemporaryDirectory() as td:
         unit=Path(td)/"Fixture.kt";unit.write_text(fixture(src/"GuardService.kt"))
         out=Path(td)/"fixture.jar"
-        files=[unit]+([src/"GuardUsageState.kt"] if (src/"GuardUsageState.kt").exists() else [])
+        files=[unit]+[src/name for name in ("GuardUsageState.kt","GuardDiagnosticProbe.kt") if (src/name).exists()]
         subprocess.run(["java","-XX:ActiveProcessorCount=2","-Xmx400m","-cp",str(args.kotlin/"*"),
             "org.jetbrains.kotlin.cli.jvm.K2JVMCompiler","-no-reflect","-no-stdlib","-jvm-target","1.8",
             "-classpath",str(lib),"-d",str(out),*map(str,files)],check=True)

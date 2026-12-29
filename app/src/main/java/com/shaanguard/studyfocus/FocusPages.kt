@@ -834,12 +834,17 @@ object FocusPages {
                 presetButtons.add(b)
                 presets.addView(b,LinearLayout.LayoutParams(0,H,1f).apply{if(i>0)marginStart=u.dp(4)})
             }
-            body.addView(presets)
-            if(manualOnly||stepper){u.gap(body,4);body.addView(adjustments)}
             val primary=u.action("Start session"){
                 if(startConfigured(a,draft))a.refreshTop()
             }
-            u.gap(body,6);body.addView(primary)
+            // Keep the primary action next to its timer readout. Additional duration
+            // choices may wrap or scroll on compact/large-text displays; they must
+            // not consume the space before Start. All controls stay reachable.
+            body.addView(primary)
+            val durationControls=u.column()
+            u.gap(durationControls,6);durationControls.addView(presets)
+            if(manualOnly||stepper){u.gap(durationControls,4);durationControls.addView(adjustments)}
+            body.addView(durationControls)
             val customBtn=u.action("",false){}
             body.addView(customBtn);u.gap(body,5);body.addView(protection)
             redraw={animated->
@@ -857,6 +862,7 @@ object FocusPages {
                 hint.text=when(mode){"Pomodoro"->"$rounds rounds · $rest min rest";"Stopwatch"->"12-hour cap · stop when done";else->when{manualOnly||stepper->"Set minutes using the controls";linear->"Slide the scale to set minutes";else->"Drag the ring to set minutes"}}
                 adjustments.visibility=if((manualOnly||stepper)&&!isStopwatch)View.VISIBLE else View.GONE
                 presets.visibility=if(isStopwatch)View.GONE else View.VISIBLE
+                durationControls.visibility=if(isStopwatch)View.GONE else View.VISIBLE
                 presetButtons.forEachIndexed{i,b->
                     val minutes=listOf(15,25,45)[i];val selected=work==minutes
                     b.isSelected=selected;b.contentDescription="$minutes minutes"+if(selected)", selected" else ""

@@ -1,6 +1,6 @@
-# Student Focus 0.4.4 Lab RC • Feature map and implementation decisions
+# Student Focus 0.4.5 Lab RC • Feature map and implementation decisions
 
-This inventory is carried forward from 0.4.0. The 0.4.1 changes improved selective blocking accuracy and recovery. 0.4.2 expands strict reflection, notification Quiet mode, and foreground audio; 0.4.3 hardens usage evidence, selective proof, timer dialog identity, volume persistence and quiet status. All four granular families still remain experimental until consenting physical-device tests establish compatibility. 0.4.4 adds native study-first interaction and diagnostics, conservative retention clock, scoped timer commits, editable plans/templates, and adaptive motion; the family scope labels remain unchanged. See HARDENING.md and tests/qa-044/BASELINE-AND-ACCEPTANCE.md for changed behavior and measured scope.
+This inventory is carried forward from 0.4.0. The 0.4.1 changes improved selective blocking accuracy and recovery. 0.4.2 expands strict reflection, notification Quiet mode, and foreground audio; 0.4.3 hardens usage evidence, selective proof, timer dialog identity, volume persistence and quiet status. All four granular families still remain experimental until consenting physical-device tests establish compatibility. 0.4.4 adds native study-first interaction and diagnostics, conservative retention clock, scoped timer commits, editable plans/templates, and adaptive motion; 0.4.5 moves Focus Start above optional duration controls and adds an opt-in, in-memory single-reason local blocking test. The family scope labels remain unchanged. See HARDENING.md and tests/qa-044/BASELINE-AND-ACCEPTANCE.md for changed behavior and measured scope.
 
 ## What this comparison can establish
 

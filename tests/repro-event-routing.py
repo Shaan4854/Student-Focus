@@ -45,6 +45,8 @@ const val HOME="com.example.launcher"
 const val SYSTEM="com.android.systemui"
 const val SETTINGS="com.android.settings"
 const val IME="com.example.keyboard"
+enum class GuardProbeReason { INELIGIBLE }
+object GuardDiagnosticProbe { fun record(reason:GuardProbeReason){} }
 class Harness:Base() {
     private val CONTENT=2048
     val packageName="com.shaanguard.studyfocus.hardened.lab"
@@ -78,7 +80,7 @@ class Harness:Base() {
     fun forget(){ observed=null;shown=null;clears++ }
     // Production evaluate() is NOT executed here. Model only whether its existing
     // proof/eligibility gates succeed, and never trust the event's package.
-    fun evaluate(allowRecovery:Boolean=true){
+    fun evaluate(allowRecovery:Boolean=true, probeEntry:Boolean=false){
        evaluates++
        val target=observed
        if(!allowed()||!interactive()||target==null||!eligible(target)||

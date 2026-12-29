@@ -87,7 +87,7 @@ class GuardService : AccessibilityService(), SharedPreferences.OnSharedPreferenc
     private val check = Runnable { evaluate() }
     private val inspect = Runnable { examinerPending = false; evaluate() }
     private val opsListener = AppOpsManager.OnOpChangedListener { _, pkg ->
-        if (pkg == packageName) main.post { if (current === this) { invalidateUsage(); evaluate(); ProtectionRuntime.signal() } }
+        if (pkg == packageName) main.post { if (current === this) { GuardDiagnosticProbe.clear(); invalidateUsage(); evaluate(); ProtectionRuntime.signal() } }
     }
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -100,6 +100,7 @@ class GuardService : AccessibilityService(), SharedPreferences.OnSharedPreferenc
     override fun onServiceConnected() {
         super.onServiceConnected()
         current = this; connected = true
+        GuardDiagnosticProbe.clear()
         protectionToken = ProtectionRuntime.connect()
         healthChanged()
         store.prefs.registerOnSharedPreferenceChangeListener(this)
@@ -124,6 +125,7 @@ class GuardService : AccessibilityService(), SharedPreferences.OnSharedPreferenc
         when (key) {
             null, "rules_revision" -> reload()
             "consented","protection_enabled","pause_until_wall","session_seq",StrictFocus.PREF -> {
+                if (key == "consented" || key == "protection_enabled") GuardDiagnosticProbe.clear()
                 if (!allowed()) forget() else if (observed != null) evaluate() else discover()
                 ProtectionRuntime.signal()
             }
@@ -136,6 +138,7 @@ class GuardService : AccessibilityService(), SharedPreferences.OnSharedPreferenc
         !getSystemService(KeyguardManager::class.java).isKeyguardLocked
 
     private fun reload() {
+        GuardDiagnosticProbe.clear()
         val serial = ++loadId
         val revision = store.prefs.getLong(FocusStore.RULES_REVISION,0L)
         forget(); byPkg = emptyMap()
@@ -170,10 +173,11 @@ class GuardService : AccessibilityService(), SharedPreferences.OnSharedPreferenc
         if (pkg == null || byPkg[pkg].isNullOrEmpty()) { forget(); return }
         if (observed != pkg) {
             forget()
-            if (!eligible(pkg)) return
+            if (!eligible(pkg)) { GuardDiagnosticProbe.record(GuardProbeReason.INELIGIBLE); return }
             observed = pkg
         }
-        evaluate(allowRecovery)
+        // Diagnose only configured entries/discovery, not the prior target when leaving it.
+        evaluate(allowRecovery, probeEntry = true)
     }
 
     private fun eligible(pkg: String): Boolean = try {
@@ -264,29 +268,30 @@ class GuardService : AccessibilityService(), SharedPreferences.OnSharedPreferenc
 
     /** Accessibility overlays are not app windows. Do not paint on keyboards, dialogs, other
      * apps, split-screen or PiP. Bound the surface to the app rect, keeping system controls free. */
-    private fun proof(pkg: String, checks: List<Rule>): WindowProof? {
-        val ws = windows ?: return null
+    private fun proof(pkg: String, checks: List<Rule>, probeEntry: Boolean): WindowProof? {
+        fun reject(reason: GuardProbeReason): WindowProof? { GuardDiagnosticProbe.record(reason,probeEntry); return null }
+        val ws = windows ?: return reject(GuardProbeReason.NO_WINDOWS)
         try {
-            if (ws.size > 18) return null
+            if (ws.size > 18) return reject(GuardProbeReason.WINDOW_COUNT)
             if (ws.any { w ->
                     if (w.type != Win.TYPE_ACCESSIBILITY_OVERLAY || (!w.isActive && !w.isFocused)) false else {
                         val n = w.root
                         if (n == null) true else try { n.packageName?.toString() != packageName }
                         finally { @Suppress("DEPRECATION") n.recycle() }
                     }
-                }) return null
+                }) return reject(GuardProbeReason.FOREIGN_OVERLAY)
             if (ws.any { it.type == Win.TYPE_INPUT_METHOD || (it.type != Win.TYPE_APPLICATION &&
-                    it.type != Win.TYPE_ACCESSIBILITY_OVERLAY && (it.isActive || it.isFocused)) }) return null
+                    it.type != Win.TYPE_ACCESSIBILITY_OVERLAY && (it.isActive || it.isFocused)) }) return reject(GuardProbeReason.SYSTEM_OR_KEYBOARD)
             val apps = ws.filter { it.type == Win.TYPE_APPLICATION }
-            if (apps.size != 1) return null
+            if (apps.size != 1) return reject(GuardProbeReason.WINDOW_COUNT)
             val w = apps.single()
-            if (!GuardEdges.candidate(apps.size,w.isFocused,w.isInPictureInPictureMode)) return null
-            val root = w.root ?: return null
+            if (!GuardEdges.candidate(apps.size,w.isFocused,w.isInPictureInPictureMode)) return reject(GuardProbeReason.NOT_FOCUSED)
+            val root = w.root ?: return reject(GuardProbeReason.ROOT_UNAVAILABLE)
             try {
-                if (!GuardEdges.sameWindow(root.packageName?.toString(),pkg)) return null
+                if (!GuardEdges.sameWindow(root.packageName?.toString(),pkg)) return reject(GuardProbeReason.PACKAGE_MISMATCH)
                 val r = Rect(); w.getBoundsInScreen(r)
                 val rr = Rect(); root.getBoundsInScreen(rr)
-                if (!r.intersect(rr) || r.width() < dp(160) || r.height() < dp(180)) return null
+                if (!r.intersect(rr) || r.width() < dp(160) || r.height() < dp(180)) return reject(GuardProbeReason.UNSAFE_BOUNDS)
                 val content = if(checks.isEmpty()) GranularClassifier.Match() else GranularClassifier.classify(root,r,pkg,checks)
                 // Edge-to-edge apps can report a rect under system bars. Never place our window
                 // over shade, nav or back-gesture edges, even when those bars are immersive.
@@ -303,16 +308,17 @@ class GuardService : AccessibilityService(), SharedPreferences.OnSharedPreferenc
                     }
                 } else if (dm.widthPixels > dm.heightPixels) { left = dp(48); right = dp(48) }
                 if (!r.intersect(left,top,dm.widthPixels-right,dm.heightPixels-bottom) ||
-                    r.width() < dp(160) || r.height() < dp(180)) return null
+                    r.width() < dp(160) || r.height() < dp(180)) return reject(GuardProbeReason.UNSAFE_BOUNDS)
                 return WindowProof(r,content)
             } finally { @Suppress("DEPRECATION") root.recycle() }
         } finally { @Suppress("DEPRECATION") ws.forEach { it.recycle() } }
     }
 
-    private fun evaluate(allowRecovery: Boolean = true) {
+    private fun evaluate(allowRecovery: Boolean = true, probeEntry: Boolean = false) {
         main.removeCallbacks(check)
         val pkg = observed ?: return
         if (!allowed() || !interactive()) { forget(); return }
+        var provingOverlay = false
         try {
             val all = byPkg[pkg].orEmpty()
             val now = ZonedDateTime.now()
@@ -320,6 +326,7 @@ class GuardService : AccessibilityService(), SharedPreferences.OnSharedPreferenc
             val nowMono = SystemClock.elapsedRealtime()
             val paused = GuardEdges.pauseLeft(store.prefs.getLong("pause_until_wall",0L),wall)
             if (paused > 0) {
+                GuardDiagnosticProbe.record(GuardProbeReason.PAUSED,probeEntry)
                 // While globally paused, window proof is intentionally skipped. Cached
                 // foreground extrapolation cannot bridge this unobserved interval.
                 invalidateUsage()
@@ -343,7 +350,7 @@ class GuardService : AccessibilityService(), SharedPreferences.OnSharedPreferenc
             }
             val granular = if (checks.isNotEmpty()) listenGranular(true)
                 else { listenGranular(false); false }
-            val window = proof(pkg, if (granular) checks else emptyList())
+            val window = proof(pkg, if (granular) checks else emptyList(), probeEntry)
             if (window == null) {
                 forget()
                 if (allowRecovery) retryWindowOnce(pkg)
@@ -385,12 +392,20 @@ class GuardService : AccessibilityService(), SharedPreferences.OnSharedPreferenc
             val spent = (SystemClock.elapsedRealtime() - nowMono).coerceAtLeast(0L)
             if (next != Long.MAX_VALUE && spent >= next) {
                 // The phase/schedule/limit changed while proving the window: never paint stale policy.
+                GuardDiagnosticProbe.record(GuardProbeReason.POLICY_CHANGED,probeEntry)
                 dismiss(); main.postDelayed(check,1L); return
             }
-            if (selected == null) dismiss() else show(pkg,selected,window.rect,strictWork)
+            if (selected == null) {
+                GuardDiagnosticProbe.record(if (active.isEmpty()) GuardProbeReason.INACTIVE_RULE
+                    else GuardProbeReason.RULE_NOT_MATCHED,probeEntry)
+                dismiss()
+            } else { provingOverlay = true; show(pkg,selected,window.rect,strictWork) }
             if (next != Long.MAX_VALUE) main.postDelayed(check,
                 (next - (SystemClock.elapsedRealtime() - nowMono)).coerceAtLeast(1L))
-        } catch (_: Exception) { forget() }
+        } catch (_: Exception) {
+            GuardDiagnosticProbe.record(if (provingOverlay) GuardProbeReason.OVERLAY_FAILED else GuardProbeReason.EVALUATION_FAILED, probeEntry || provingOverlay)
+            forget()
+        }
     }
 
     private fun usage(pkg: String, date: LocalDate, now: Long): Long? {
@@ -420,14 +435,15 @@ class GuardService : AccessibilityService(), SharedPreferences.OnSharedPreferenc
         val prior = view
         val sameIntervention = showing == id && prior?.isAttachedToWindow == true
         if (sameIntervention && showingStrictWork == strictWork) {
-            if (rect == viewRect) return
+            if (rect == viewRect) { GuardDiagnosticProbe.record(GuardProbeReason.OVERLAY_ATTACHED); return }
             // Resizing an existing intervention is not a second interruption.
             val moved = runCatching {
                 val p = prior.layoutParams as WindowManager.LayoutParams
                 p.x = rect.left; p.y = rect.top; p.width = rect.width(); p.height = rect.height()
                 wm.updateViewLayout(prior, p); viewRect = Rect(rect)
             }.isSuccess
-            if (!moved) dismiss()
+            if (!moved) { GuardDiagnosticProbe.record(GuardProbeReason.OVERLAY_FAILED); dismiss() }
+            else GuardDiagnosticProbe.record(GuardProbeReason.OVERLAY_ATTACHED)
             return
         }
         dismiss()
@@ -542,8 +558,10 @@ class GuardService : AccessibilityService(), SharedPreferences.OnSharedPreferenc
         // panel cannot publish proof for another rule. No extra accessibility query or scan.
         scroller.addOnAttachStateChangeListener(object: View.OnAttachStateChangeListener {
             override fun onViewAttachedToWindow(v: View) {
-                if (current === this@GuardService && view === v)
+                if (current === this@GuardService && view === v) {
                     ProtectionRuntime.attached(protectionToken,rule.id,System.currentTimeMillis())
+                    GuardDiagnosticProbe.record(GuardProbeReason.OVERLAY_ATTACHED)
+                }
             }
             override fun onViewDetachedFromWindow(v: View) {
                 if (view === v) ProtectionRuntime.detached(protectionToken,rule.id)
@@ -551,8 +569,10 @@ class GuardService : AccessibilityService(), SharedPreferences.OnSharedPreferenc
         })
         wm.addView(scroller,p); view=scroller; showing=id; showingStrictWork=strictWork; viewRect=Rect(rect)
         interventionRuleId = rule.id
-        if (scroller.isAttachedToWindow)
+        if (scroller.isAttachedToWindow) {
             ProtectionRuntime.attached(protectionToken,rule.id,System.currentTimeMillis())
+            GuardDiagnosticProbe.record(GuardProbeReason.OVERLAY_ATTACHED)
+        } else GuardDiagnosticProbe.record(GuardProbeReason.OVERLAY_PENDING)
         if (!sameIntervention) {
             val recordGeneration = store.interventionGeneration()
             worker.execute { runCatching { store.recordIntervention(pkg,rule.mode,recordGeneration) } }
@@ -582,11 +602,11 @@ class GuardService : AccessibilityService(), SharedPreferences.OnSharedPreferenc
         // Notify diagnostics only after the prior overlay has released touch.
         ProtectionRuntime.detached(protectionToken)
     }
-    override fun onInterrupt() { forget() }
+    override fun onInterrupt() { if (current === this) GuardDiagnosticProbe.clear(); forget() }
     override fun onUnbind(intent: Intent?):Boolean { stopInternal(); return super.onUnbind(intent) }
     private fun stopInternal() {
         val wasCurrent = current === this
-        if (wasCurrent) { current=null; connected=false; healthChanged() }
+        if (wasCurrent) { GuardDiagnosticProbe.clear(); current=null; connected=false; healthChanged() }
         store.prefs.unregisterOnSharedPreferenceChangeListener(this)
         if(receiverRegistered) { runCatching { unregisterReceiver(receiver) }; receiverRegistered=false }
         if(watchingOps) { runCatching { getSystemService(AppOpsManager::class.java).stopWatchingMode(opsListener) }; watchingOps=false }

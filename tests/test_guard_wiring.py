@@ -50,7 +50,7 @@ class GuardWiring(unittest.TestCase):
         self.assertIn('postDelayed(task, 240L)',retry)
         self.assertIn('if (allowRecovery) retryWindowOnce(pkg)',S)
         self.assertIn('granularListening = enable && applied',S)
-        self.assertIn('proof(pkg, if (granular) checks else emptyList())',S)
+        self.assertIn('proof(pkg, if (granular) checks else emptyList(), probeEntry)',S)
     def test_single_phase_snapshot_and_barrier(self):
         self.assertEqual(S.count('SessionStore.snapshot(this)'),1)
         self.assertNotIn('SessionStore.active(this)',S)

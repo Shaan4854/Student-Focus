@@ -1,4 +1,8 @@
-# Student Focus 0.4.4 Lab RC — study experience and reliability
+# Student Focus 0.4.5 Lab RC — compact setup and optional local diagnostic
+
+## 0.4.5 limited changes
+
+Only the Focus ready layout and optional privacy-bounded diagnostic change production sources. Existing package/signer and data schemas preserved; no new privileges, scheduling, polling, network or persistent diagnostic recording. One explicit in-memory enum for a configured entry/attached interruption, separate from actual protection state, discarded with Stop/clear or safety-relevant policy changes. Window proof predicates, classification and fail-open recovery are unchanged. The compact Focus layout correction is based on actual prior 0.4.4 native clipping, not a blanket 200% text/device guarantee. See [exact candidate host report](tests/qa-045/FINAL-HOST-REPORT.md) for results and [scope decisions](tests/qa-045/workstreams/). 0.4.4 and 0.4.3 sections below are historical.
 
 ## 0.4.4 implementation and evidence
 

@@ -15,12 +15,13 @@ python3 -m unittest discover -s tests -p 'test_*.py' -v
 python3 tests/core_sql_test.py
 python3 tests/focus_storage_audio_test.py
 python3 tests/study_query_benchmark.py
-for suite in core focus guard theme update update-response focus-audio quiet schedule-stress rule-time-label protection-state motion boundary-preset study-launch-plan session-storage; do
+for suite in core focus guard theme update update-response focus-audio quiet schedule-stress rule-time-label protection-state motion boundary-preset study-launch-plan session-storage guard-probe; do
   bash "tests/run-$suite-tests.sh" || exit 1
 done
 bash tests/run-granular-fixtures.sh
 python3 tests/repro-usage-lifecycle.py
 python3 tests/repro-event-routing.py app/src/main/java/com/shaanguard/studyfocus/GuardService.kt --kotlin "$KOTLIN_CLI_JARS"
+python3 tests/repro-guard-probe-proof.py --kotlin "$KOTLIN_CLI_JARS"
 ```
 
 The usage extraction fixture reproduces the real guard's private cache methods and global pause branch with deterministic synthetic system stubs; an older source root can be passed as its first positional argument if comparing releases. The calendar-label harness extracts the exact production formatter and substitutes a fixed daylight-saving date only; it can likewise take an alternate source root. BrowserFieldProofAudit is part of the existing synthetic-tree runner and fails the process on any mismatch. ScheduleStress is an independent elapsed-minute oracle across ten civil time zones.
@@ -29,7 +30,7 @@ The optional old-theme byte-identical comparison is intentionally skipped withou
 
 Actual signed APK verification is separate from the source regression:
 ```sh
-APK=build/outputs/apk/Student-Focus-Lab-RC-v0.4.4.apk
+APK=build/outputs/apk/Student-Focus-Lab-RC-v0.4.5.apk
 B="$FOCUS_TOOLCHAIN/sdk/build-tools/35.0.0"
 python3 tests/verify_packaged_platform.py --lab-candidate "$B/aapt2" "$APK"
 "$B/apksigner" verify --verbose --print-certs "$APK"
@@ -45,3 +46,9 @@ python3 tests/qa-044/audit-probe/test_capture_host.py
 bash tests/run-session-storage-tests.sh "$PWD" legacy
 ```
 The candidate storage fixture uses actual production code with deterministic clocks and real host SQLite through Android shims. The independent historical source archive is intentionally not bundled. See [fixture instructions](session-storage-probe/README.md) and the [disposable native audit probe](qa-044/audit-probe/README.md). Neither fixture is production app code or a real-device measurement.
+
+For the narrow 0.4.5 successor gate provide exact earlier 0.4.4 Source-QA archive:
+```sh
+python3 tests/qa-045/verify-successor.py --baseline-zip /path/to/Student-Focus-v0.4.4-Source-QA.zip --candidate . --out /path/to/new-successor-report.json
+```
+The verifier checks only approved four production source changes, prior test files, identical normalized window proof and ten safety methods, no new persisted probe data. It does not inspect a real Android device.
