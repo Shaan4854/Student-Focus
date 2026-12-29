@@ -1,0 +1,46 @@
+PASS python
+PASS sql
+PASS storage-audio
+PASS query
+PASS core
+PASS focus
+PASS guard
+PASS theme
+PASS update
+PASS update-response
+PASS focus-audio
+PASS quiet
+PASS schedule-stress
+PASS rule-time-label
+PASS protection-state
+PASS motion
+PASS boundary-preset
+PASS study-launch-plan
+PASS session-storage
+PASS guard-probe
+PASS existing-granular
+PASS short-form
+PASS study-browser
+PASS usage-lifecycle
+PASS event-routing
+PASS window-proof
+PASS eligibility
+PASS usage-evidence
+PASS quota-schedule
+PASS planned-study
+PASS planner-migration
+PASS quiet-port
+PASS selective-recovery
+PASS bounded-lease
+PASS admin-platform
+PASS wake-recovery
+
+Separately reran Python with checksum-verified 0.4.3 Source-QA archive:
+SKIPPED [1] tests/test_guard_theme_scope.py:82: Pass previous-source.zip for a strict original comparison
+113 passed, 1 skipped in 5.11s
+
+SUMMARY effective=26/26 mismatches=0 unexpected=0 mode=candidate
+SUMMARY outcomes=20/20 mismatches=0 unexpected=0 mode=candidate
+Pause coverage: 127/127, failed=0 (production expressions, host fixtures)
+R11 retained framework API 30: OK (2 tests)
+R11 retained framework API 35: OK (2 tests)

@@ -223,7 +223,9 @@ object UsageReader {
                 evidence.step(event.timeStamp, kind, event.packageName, event.className)
             }
             val data = evidence.finish()
-            if (usable || data.isNotEmpty()) data else null
+            if (usable || data.isNotEmpty()) data
+            else if (target != null && evidence.atDayStartInForeground(target)) mapOf(target to 0L)
+            else null
         } catch (_: RuntimeException) { null }
     }
 }

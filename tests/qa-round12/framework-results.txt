@@ -1,0 +1,6 @@
+Compiled production UsageReader, Robolectric 4.15.1 Android framework simulation.
+Clock frozen only inside each test JVM; printed JUnit runtime is not a timing measurement.
+BEFORE API 30: Tests run: 5,  Failures: 1; a known target must open the next day's budget expected:<0> but was:<null>
+BEFORE API 35: Tests run: 5,  Failures: 1; a known target must open the next day's budget expected:<0> but was:<null>
+AFTER API 30: OK (5 tests)
+AFTER API 35: OK (5 tests)

@@ -137,6 +137,11 @@ internal class UsageAccumulator(private val start: Long, private val end: Long) 
             }
         }
     }
+    /** At the exact first instant of the reporting day the clipped interval has zero
+     * duration even if a named activity is still resumed. Never turn a closed, locked,
+     * absent or pre-restart activity into a fresh quota sample. */
+    fun atDayStartInForeground(pkg: String): Boolean = start == end && interactive && unlocked &&
+        states[pkg]?.let { it.from == start && it.active.any(String::isNotBlank) } == true
     fun finish(): Map<String, Long> = states.mapValues { (_, s) ->
         (s.total + (s.from?.let { (end - it).coerceAtLeast(0) } ?: 0L)).coerceIn(0L, (end - start).coerceAtLeast(0))
     }.filterValues { it > 0L }

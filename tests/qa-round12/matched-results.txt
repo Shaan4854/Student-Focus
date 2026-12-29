@@ -1,0 +1,47 @@
+EXACT ROUND 11 BASELINE
+FAIL 28 Z reader exposes legitimate 0 for ongoing selected app 
+FAIL 28 Z next callback is today's quota, not tomorrow 
+FAIL 28 Z quota is enforced without a new app interaction 
+FAIL 28 Asia/Kolkata reader exposes legitimate 0 for ongoing selected app 
+FAIL 28 Asia/Kolkata next callback is today's quota, not tomorrow 
+FAIL 28 Asia/Kolkata quota is enforced without a new app interaction 
+FAIL 28 America/Santiago reader exposes legitimate 0 for ongoing selected app 
+FAIL 28 America/Santiago next callback is today's quota, not tomorrow 
+FAIL 28 America/Santiago quota is enforced without a new app interaction 
+FAIL 28 Pacific/Apia reader exposes legitimate 0 for ongoing selected app 
+FAIL 28 Pacific/Apia next callback is today's quota, not tomorrow 
+FAIL 28 Pacific/Apia quota is enforced without a new app interaction 
+FAIL 28 zone change to exactly midnight gives a fresh quota deadline 
+FAIL 28 shifted-zone budget recognized without extra input 
+FAIL 30 Z reader exposes legitimate 0 for ongoing selected app 
+FAIL 30 Z next callback is today's quota, not tomorrow 
+FAIL 30 Z quota is enforced without a new app interaction 
+FAIL 30 Asia/Kolkata reader exposes legitimate 0 for ongoing selected app 
+FAIL 30 Asia/Kolkata next callback is today's quota, not tomorrow 
+FAIL 30 Asia/Kolkata quota is enforced without a new app interaction 
+FAIL 30 America/Santiago reader exposes legitimate 0 for ongoing selected app 
+FAIL 30 America/Santiago next callback is today's quota, not tomorrow 
+FAIL 30 America/Santiago quota is enforced without a new app interaction 
+FAIL 30 Pacific/Apia reader exposes legitimate 0 for ongoing selected app 
+FAIL 30 Pacific/Apia next callback is today's quota, not tomorrow 
+FAIL 30 Pacific/Apia quota is enforced without a new app interaction 
+FAIL 30 zone change to exactly midnight gives a fresh quota deadline 
+FAIL 30 shifted-zone budget recognized without extra input 
+FAIL 35 Z reader exposes legitimate 0 for ongoing selected app 
+FAIL 35 Z next callback is today's quota, not tomorrow 
+FAIL 35 Z quota is enforced without a new app interaction 
+FAIL 35 Asia/Kolkata reader exposes legitimate 0 for ongoing selected app 
+FAIL 35 Asia/Kolkata next callback is today's quota, not tomorrow 
+FAIL 35 Asia/Kolkata quota is enforced without a new app interaction 
+FAIL 35 America/Santiago reader exposes legitimate 0 for ongoing selected app 
+FAIL 35 America/Santiago next callback is today's quota, not tomorrow 
+FAIL 35 America/Santiago quota is enforced without a new app interaction 
+FAIL 35 Pacific/Apia reader exposes legitimate 0 for ongoing selected app 
+FAIL 35 Pacific/Apia next callback is today's quota, not tomorrow 
+FAIL 35 Pacific/Apia quota is enforced without a new app interaction 
+FAIL 35 zone change to exactly midnight gives a fresh quota deadline 
+FAIL 35 shifted-zone budget recognized without extra input 
+Matched midnight accounting: 189/231 assertions, 42 failed (synthetic OS events; real reader/guard code).
+
+ROUND 12 CANDIDATE
+Matched midnight accounting: 231/231 assertions, 0 failed (synthetic OS events; real reader/guard code).
