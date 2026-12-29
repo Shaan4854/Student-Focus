@@ -38,3 +38,5 @@ physical battery or actual vivo/Funtouch measurements. The reported user's
 Vivo app blocking issue remains unverified. **All outcomes above belong only
 to exact 0.4.4**, not the 0.4.5 successor. Latest exact-hash 0.4.5 runtime
 results, if any, must be documented separately.
+
+Subsequent final reviewer evidence (including representative screens, linear 2.0 font sample and bounded native 0.4.5 successor) is documented in [EXACT-NATIVE-RUNTIME.md](EXACT-NATIVE-RUNTIME.md).

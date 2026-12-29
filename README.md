@@ -62,3 +62,6 @@ See tools/BUILD.md and tools/dependencies.lock.json for pinned build instruction
 
 ## Source and asset notices
 The source is an independently written app for its owner. No additional redistribution license is granted by this document. Third-party components and notices are identified in app/src/main/assets/licenses. The packaged Kotlin standard library is licensed under Apache-2.0; the app uses original native drawings and offline illustrations and the rain ambience is synthesized locally by tools/make-rain.py. Android system fonts are obtained from the device; no third-party font binaries are included.
+
+## Final bounded runtime verification
+See [exact native runtime QA and remaining acceptance scope](tests/qa-045/EXACT-NATIVE-RUNTIME.md). Exact 0.4.5 passed normal same-signer update, four matched compact Focus cases, configured timer launch and user-controlled proof diagnostic on disposable AOSP Android 11. The real vivo Android15 issue, retail layouts, full nonlinear 200% accessibility, performance and battery have not been confirmed.
