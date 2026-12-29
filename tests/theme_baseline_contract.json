@@ -31,9 +31,9 @@
       "onInterrupt": "35607ac2d9eaf95b5de73c2fa1e72c786f2539c43a058ba85847f428368760b9"
     },
     "app/src/main/java/com/shaanguard/studyfocus/Platform.kt": {
-      "isAdmin": "d7ef20714902f4423cb89e2db4a76fc4fc10868bb04b736f5fcc2903a1edc69f",
-      "setupAdmin": "b68b1d33c42910a358b0e4ff41008619539d61bd726bcaddcb3542a6f22e4091",
-      "removeAdmin": "6dab4dc47113353f407be45a513e692afd95a0271252ea0dacef439d6e58ab44",
+      "isAdmin": "59430d8e9c33af523fcbbb39f1cba97467e2096d1a7ddf6926afb7f4787973a7",
+      "setupAdmin": "81afd30c2aac0e3f7e722ab402c40cd177ac8274832386674d1655c57f0ee363",
+      "removeAdmin": "ea6f7fe6942dcbf098f79b914496ff77ea41b7b76fb6418e3a5567ac0defb6eb",
       "isAccessibilityEnabled": "6928c575f86e72f04b091be8168f6066f22da50edc461db1c0da4e15dd4f8c95",
       "openAccessibilitySettings": "12cfd3553a55aecd6e8bb9b5ddf02685d8d6f3ab476e03a9cc051b630aeb3c6a",
       "openUsageSettings": "0da53e7068fad1f2efbad0232b89e863669b51b27158f5db08257bd6cc557851",

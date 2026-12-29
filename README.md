@@ -1,5 +1,7 @@
 # Student Focus — simplified Today (unreleased source candidate)
 
+> **Round 05 source-only candidate:** optional permission recovery, large-text layout and bounded rendering-resource fixes. Inherits proposed ledger schema v3. No signed update, no release version change; keep the installed signed Calm Preview .2 and its data. Physical migration and Vivo/retail-app enforcement still pending. See tests/qa-round05/ROUND-05.md.
+
 > **Round 04 source-only reliability candidate:** adds narrowly bounded same-app selective recovery and honest per-screen diagnostic sampling to Round 03. Still experimental and unsigned; do not install or publish under the earlier signed `.2` version. See tests/qa-round04/ROUND-04.md. Physical Vivo / data upgrade remains pending.
 
 > **Round 03 source-only reliability candidate.** Includes the Round 02 proposed ledger v3 and additional tested Quiet recovery, audio lifecycle and legacy-rule release changes. This is not the signed `.2` APK. No new release keys or version were generated; no physical migration or handset permission/enforcement test. Keep the existing install and data. See `tests/qa-round03/ROUND-03.md`.

@@ -7,7 +7,6 @@ import android.app.admin.DeviceAdminReceiver
 import android.app.admin.DevicePolicyManager
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
-import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -18,6 +17,9 @@ import android.service.quicksettings.TileService
 import android.view.accessibility.AccessibilityManager
 import android.widget.RemoteViews
 
+internal enum class AdminState { ACTIVE, INACTIVE, UNAVAILABLE }
+internal enum class AdminAction { PROMPT_OPENED, ALREADY_ACTIVE, REMOVAL_REQUESTED, ALREADY_INACTIVE, UNAVAILABLE }
+
 /**
  * All privileges are independently optional. These methods open Android's own consent pages;
  * they cannot grant privileges. There is no device owner, package hiding, launcher replacement,
@@ -26,31 +28,47 @@ import android.widget.RemoteViews
 object Platform {
     private fun admin(context: Context) = ComponentName(context, FocusAdminReceiver::class.java)
 
-    fun isAdmin(context: Context): Boolean = try {
-        context.getSystemService(DevicePolicyManager::class.java)?.isAdminActive(admin(context)) == true
-    } catch (_: SecurityException) { false }
+    /** Unknown/unsupported is not evidence of either activation or deactivation. */
+    internal fun adminState(context: Context): AdminState = try {
+        val dpm = context.getSystemService(DevicePolicyManager::class.java)
+        when {
+            dpm == null -> AdminState.UNAVAILABLE
+            dpm.isAdminActive(admin(context)) -> AdminState.ACTIVE
+            context.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_DEVICE_ADMIN) -> AdminState.INACTIVE
+            else -> AdminState.UNAVAILABLE
+        }
+    } catch (_: RuntimeException) { AdminState.UNAVAILABLE }
 
-    /** True only if the stock prompt was opened, or if the administrator was already active. */
-    fun setupAdmin(activity: Activity): Boolean {
-        val dpm = activity.getSystemService(DevicePolicyManager::class.java) ?: return false
-        if (!activity.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_DEVICE_ADMIN)) return false
-        try {
-            if (dpm.isAdminActive(admin(activity))) return true
-            return open(activity, Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN).apply {
+    /** Compatibility helper: only a positively confirmed active component is true. */
+    fun isAdmin(context: Context): Boolean = adminState(context) == AdminState.ACTIVE
+
+    /** Opening the stock consent prompt is not a grant. Re-read after returning. */
+    internal fun setupAdmin(activity: Activity): AdminAction {
+        return try {
+            val dpm = activity.getSystemService(DevicePolicyManager::class.java) ?: return AdminAction.UNAVAILABLE
+            if (dpm.isAdminActive(admin(activity))) return AdminAction.ALREADY_ACTIVE
+            if (!activity.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_DEVICE_ADMIN))
+                return AdminAction.UNAVAILABLE
+            if (open(activity, Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN).apply {
                 putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, admin(activity))
                 putExtra(DevicePolicyManager.EXTRA_ADD_EXPLANATION, activity.getString(R.string.admin_description))
-            })
-        } catch (_: SecurityException) { return false }
+            })) AdminAction.PROMPT_OPENED else AdminAction.UNAVAILABLE
+        } catch (_: RuntimeException) { AdminAction.UNAVAILABLE }
     }
 
-    /** Android may complete removal asynchronously. Re-read [isAdmin] after returning to the UI. */
-    fun removeAdmin(context: Context): Boolean = try {
-        val dpm = context.getSystemService(DevicePolicyManager::class.java)
-        if (dpm == null) false else {
-            if (dpm.isAdminActive(admin(context))) dpm.removeActiveAdmin(admin(context))
-            true
-        }
-    } catch (_: SecurityException) { false }
+    /** A request is not completion; Android may remove the component asynchronously. */
+    internal fun removeAdmin(context: Context): AdminAction {
+        return try {
+            val dpm = context.getSystemService(DevicePolicyManager::class.java) ?: return AdminAction.UNAVAILABLE
+            if (!dpm.isAdminActive(admin(context))) {
+                if (context.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_DEVICE_ADMIN))
+                    AdminAction.ALREADY_INACTIVE else AdminAction.UNAVAILABLE
+            } else {
+                dpm.removeActiveAdmin(admin(context))
+                AdminAction.REMOVAL_REQUESTED
+            }
+        } catch (_: RuntimeException) { AdminAction.UNAVAILABLE }
+    }
 
     fun isAccessibilityEnabled(context: Context): Boolean =
         protectionAccessibilityPermission(context) == ProtectionPermission.GRANTED
@@ -79,9 +97,10 @@ object Platform {
 
     fun openAccessibilitySettings(activity: Activity) = open(activity, Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
     fun openUsageSettings(activity: Activity) = open(activity, Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+    internal fun openAdminSettings(activity: Activity) = open(activity, Intent(Settings.ACTION_SECURITY_SETTINGS))
     private fun open(activity: Activity, intent: Intent): Boolean = try {
         activity.startActivity(intent); true
-    } catch (_: ActivityNotFoundException) { false } catch (_: SecurityException) { false }
+    } catch (_: RuntimeException) { false }
 
     /** Only called from foreground user actions; widgets also receive Android's own update broadcasts. */
     fun updateSurfaces(context: Context) {

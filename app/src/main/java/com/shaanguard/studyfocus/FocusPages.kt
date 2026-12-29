@@ -135,7 +135,12 @@ object FocusPages {
     private fun history(a:MainActivity){
         val u=a.ui;val body=u.body();body.setBackgroundColor(u.paper)
         val scroll=u.scroll(body)
-        val subject=field(u,"Exact subject (optional)")
+        val subject=field(u,"Exact subject (optional)").apply{
+            // Keep the full optional accessibility label. On a narrow large-text
+            // viewport the one-line hint would otherwise clip before '(optional)'.
+            if(resources.configuration.fontScale>1.35f&&resources.configuration.screenWidthDp<360)
+                hint="Exact subject"
+        }
         val periods=arrayOf("All saved records","Last 7 days","This month")
         val modeNames=arrayOf("Any mode","Countdown","Pomodoro","Stopwatch")
         var pickedPeriod=0
@@ -1229,8 +1234,29 @@ object FocusPages {
                 item.addView(edit);blocks.addView(item);u.gap(blocks,5)
             }
         }
-        // Four and three per row, instead of seven narrow targets on affordable phones.
-        for(range in listOf(1..4,5..7)){
+        // Keep the compact 4+3 layout unless requested scaled text needs wider
+        // cells. Measure the longest localized day label using the actual face.
+        val config=a.resources.configuration
+        // The timetable lives in the inner slots column; account for the outer
+        // padded page as well as the panel rather than overestimating the cells.
+        var available=u.dp(config.screenWidthDp)
+        var ancestor:View?=plan
+        while(ancestor!=null){
+            available-=ancestor.paddingLeft+ancestor.paddingRight
+            ancestor=ancestor.parent as? View
+        }
+        val dayPaint=u.text("",14,u.ink,650).paint
+        val dayWidth=shortDays.maxOf{dayPaint.measureText(it)}+u.dp(7)
+        val columns=if(config.fontScale>1.35f)
+            (4 downTo 1).firstOrNull{(available-u.dp(4)*(it-1))/it>=maxOf(u.dp(48).toFloat(),dayWidth)}?:1
+            else 4
+        val rows=when(columns){
+            4->listOf(1..4,5..7)
+            3->listOf(1..3,4..5,6..7)
+            2->listOf(1..2,3..4,5..6,7..7)
+            else->(1..7).map{it..it}
+        }
+        for(range in rows){
             val dayRow=u.horizontal()
             for(i in range){
                 val count=all.count{it.weekday==i}

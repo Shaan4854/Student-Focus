@@ -29,6 +29,8 @@ internal class SceneDecodeQueue<T>(private val maxKeys:Int,private val maxTarget
         return e.key
     }
     fun finish(key:String):List<T> = jobs.remove(key)?.targets?.toList().orEmpty()
+    fun hasTargets(key:String)=jobs[key]?.targets?.isNotEmpty()==true
+    fun hasWaiting()=jobs.values.any{!it.running&&it.targets.isNotEmpty()}
     fun keyCount()=jobs.size
     fun targetCount()=jobs.values.sumOf{it.targets.size}
 }

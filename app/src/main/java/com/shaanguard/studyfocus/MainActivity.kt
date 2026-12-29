@@ -258,6 +258,10 @@ class MainActivity : Activity() {
             val labelView=ui.text(name,12,ui.muted,500)
             labelView.gravity=Gravity.CENTER;labelView.textAlignment=View.TEXT_ALIGNMENT_CENTER
             labelView.importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            // Full accessible names stay on the tab. Choose a meaningful whole-word
+            // visual label only when the requested scaled text cannot fit.
+            val estimatedWidth=(ui.dp(resources.configuration.screenWidthDp)-ui.dp(8))/tabs.size
+            labelView.text=navCaption(key,labelView,estimatedWidth)
             item.addView(labelView,LinearLayout.LayoutParams(-1,-2));item.contentDescription=name
             item.setOnClickListener{navigate(key)}
             navItems[key]=NavItem(item,icon,labelView)
@@ -265,9 +269,37 @@ class MainActivity : Activity() {
         }
         bar.addView(navigation,FrameLayout.LayoutParams(-1,-2));outer.addView(bar)
         navigation.addOnLayoutChangeListener{_,l,t,r,b,ol,ot,orr,ob->
+            for((key,item)in navItems){
+                val width=item.root.width-item.label.paddingLeft-item.label.paddingRight
+                if(width>0)applyText(item.label,navCaption(key,item.label,width))
+            }
             if(r-l!=orr-ol||b-t!=ob-ot||navPill.visibility!=View.VISIBLE)positionPill(false)
         }
         setContentView(outer)
+    }
+    private fun navCaption(key:String,label:TextView,widthPx:Int):String {
+        val full=key.replaceFirstChar{it.uppercaseChar()}
+        if(widthPx<=0)return full
+        val alternatives=when(key){
+            "today"->listOf("Now")
+            "rules"->listOf("Apps")
+            "focus"->listOf("Timer","Time")
+            "insights"->listOf("Stats")
+            else->emptyList()
+        }
+        // Use the heavier selected-tab face as well, so a selection cannot push
+        // a formerly fitting word onto two lines. Do not reduce scaled text.
+        val paint=android.text.TextPaint(label.paint)
+        val selected=if(Build.VERSION.SDK_INT>=28)
+            android.graphics.Typeface.create(android.graphics.Typeface.create("sans-serif",0),730,false)
+            else android.graphics.Typeface.create("sans-serif-medium",android.graphics.Typeface.BOLD)
+        fun fits(candidate:String):Boolean{
+            paint.typeface=label.typeface
+            val ordinary=paint.measureText(candidate)
+            paint.typeface=selected
+            return maxOf(ordinary,paint.measureText(candidate))<=widthPx-1
+        }
+        return (listOf(full)+alternatives).firstOrNull(::fits)?:alternatives.lastOrNull()?:full
     }
     private fun positionPill(animate:Boolean){
         val target=navItems[tab]?.root
@@ -323,12 +355,34 @@ class MainActivity : Activity() {
         scheduleLiveBoundary()
     }
     private fun title(c:LinearLayout,index:String,title:String,summary:String=""){
-        val row=ui.horizontal()
-        row.addView(ui.heading(title),LinearLayout.LayoutParams(0,-2,1f))
-        if(index.isNotEmpty()){
-            val badge=ui.text(index,12,ui.accent,650);ui.pad(badge,9,4);badge.background=ui.box(ui.soft,12);row.addView(badge)
+        val heading=ui.heading(title)
+        val badge=if(index.isNotEmpty())ui.text(index,12,ui.accent,650).apply{
+            ui.pad(this,9,4);background=ui.box(ui.soft,12)
+        }else null
+        val cfg=resources.configuration
+        val available=ui.dp(cfg.screenWidthDp)-c.paddingLeft-c.paddingRight
+        // At large text on a small screen, a mono display face can make even
+        // a full-width single-word heading too wide. Keep its requested SP
+        // and weight: use a naturally narrower face only for that one heading.
+        if(cfg.fontScale>1.35f&&title.none{it.isWhitespace()}&&heading.paint.measureText(title)>available){
+            val narrow=if(Build.VERSION.SDK_INT>=28)
+                android.graphics.Typeface.create(android.graphics.Typeface.create("sans-serif-condensed",0),780,false)
+                else android.graphics.Typeface.create("sans-serif-condensed",android.graphics.Typeface.BOLD)
+            val measure=android.text.TextPaint(heading.paint).apply{typeface=narrow}
+            if(measure.measureText(title)<heading.paint.measureText(title))heading.typeface=narrow
         }
-        c.addView(row);if(summary.isNotBlank()){ui.gap(c,3);c.addView(ui.text(summary,15,ui.muted))};ui.gap(c,11)
+        val sideBySide=badge==null||heading.paint.measureText(title)+
+            badge.paint.measureText(index)+badge.paddingLeft+badge.paddingRight+ui.dp(4)<=available
+        if(badge!=null&&cfg.fontScale>1.35f&&!sideBySide){
+            c.addView(badge,LinearLayout.LayoutParams(-2,-2));ui.gap(c,3)
+            c.addView(heading,LinearLayout.LayoutParams(-1,-2))
+        }else{
+            val row=ui.horizontal()
+            row.addView(heading,LinearLayout.LayoutParams(0,-2,1f))
+            badge?.let{row.addView(it)}
+            c.addView(row)
+        }
+        if(summary.isNotBlank()){ui.gap(c,3);c.addView(ui.text(summary,15,ui.muted))};ui.gap(c,11)
     }
     private fun stamp(t:LocalTime)=t.format(DateTimeFormatter.ofLocalizedTime(java.time.format.FormatStyle.SHORT))
     private fun stamp(minute:Int)=stamp(LocalTime.of(minute/60,minute%60))
@@ -415,7 +469,9 @@ class MainActivity : Activity() {
             val usage=when(s.usageAccess){true->"Available";false->"Unavailable";null->"Not verified by current rules"}
             trustRow(box,"Usage Access · $usage","Optional for daily limits. Android's usage totals are estimates."){dialog.dismiss();usageDisclosure()}
             trustRow(box,"Quiet notifications",NotificationFocus.settingsSummary(this)){dialog.dismiss();NotificationFocus.showControls(this) { refresh() }}
-            trustRow(box,"Uninstall reminder · "+if(Platform.isAdmin(this))"On" else "Not active or unverified",
+            trustRow(box,"Uninstall reminder · "+when(Platform.adminState(this)){
+                AdminState.ACTIVE->"On";AdminState.INACTIVE->"Off";AdminState.UNAVAILABLE->"Unverified"
+            },
                 "Voluntary Device Admin adds uninstall friction only. Android can deactivate it at any time."){dialog.dismiss();navigate("settings") }
             ui.section(box,"Rule evidence")
             box.addView(ui.text(if(s.rulesKnown)"${s.enabledCount} enabled · ${s.dueCount} due by schedule · ${s.readyCount} ready · ${s.experimentalCount} experimental" else "Saved rule count is unverified",14,ui.ink,650))
@@ -954,7 +1010,10 @@ class MainActivity : Activity() {
     private fun disclosure(){
         AlertDialog.Builder(this).setTitle("Allow app boundaries?")
             .setMessage("Android Accessibility can expose screen content. Student Focus uses app identity to recognize selected apps and show a pause. Optional video rules check recognized visible controls. Site and creator rules separately ask to compare the visible address bar or creator handle. Viewed addresses, messages and handles are never logged.\n\nSaved rules and observed stop counts stay on this device. You can pause protection or turn off Accessibility in Android at any time. This permission is not needed for the timer.")
-            .setNegativeButton("Not now",null).setPositiveButton("Agree & continue"){_,_->
+            .setNegativeButton("Not now",null).setNeutralButton("Android settings"){_,_->
+                // Reviewing or revoking a previous grant never requires new local consent.
+                if(!Platform.openAccessibilitySettings(this))accessSettingsHelp()
+            }.setPositiveButton("Agree & continue"){_,_->
                 setPrefs{putBoolean("consented",true);putBoolean("protection_enabled",true);putLong("pause_until_wall",0L)}
                 if(!Platform.openAccessibilitySettings(this))accessSettingsHelp()
                 refresh()
@@ -1001,6 +1060,34 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun adminSettings(){
+        if(!Platform.openAdminSettings(this))notice("Android security","Open Android Settings and find Device admin apps to review or deactivate this access.")
+    }
+
+    private fun showAdminControls(){
+        val state=Platform.adminState(this)
+        if(state==AdminState.UNAVAILABLE){
+            AlertDialog.Builder(this).setTitle("Device Admin status unverified")
+                .setMessage("Android did not confirm Student Focus's admin state. You can review or deactivate it in Android settings without changing protection.")
+                .setNegativeButton("Close",null).setPositiveButton("Open Android settings"){_,_->adminSettings()}.show()
+            return
+        }
+        val active=state==AdminState.ACTIVE
+        AlertDialog.Builder(this).setTitle(if(active)"Deactivate admin?" else "Optional Device Admin")
+            .setMessage(if(active)"App rules and local data stay as they are. When Android finishes deactivation, you can uninstall this app normally." else "Android will ask you to activate Student Focus as an administrator. This adds uninstall friction, not an unbreakable lock. We do not use admin to wipe data, lock the screen or change your home screen. You can deactivate it in Settings.")
+            .setNeutralButton("Android settings"){_,_->adminSettings()}
+            .setNegativeButton("Cancel",null).setPositiveButton(if(active)"Deactivate" else "Continue to Android"){_,_->
+                when(if(active)Platform.removeAdmin(this) else Platform.setupAdmin(this)){
+                    AdminAction.PROMPT_OPENED->Unit
+                    AdminAction.ALREADY_ACTIVE->toast("Android reports Device Admin is already active.")
+                    AdminAction.ALREADY_INACTIVE->toast("Android reports Device Admin is already inactive.")
+                    AdminAction.REMOVAL_REQUESTED->{toast("Deactivation requested; Android may take a moment.");main.postDelayed(repaint,650)}
+                    AdminAction.UNAVAILABLE->toast("Could not confirm the admin action. Review Android settings.")
+                }
+                refresh()
+            }.show()
+    }
+
     private fun settingsPage():View{
         val c=ui.body();title(c,"Your space","Settings.")
         val initialProtection=protectionSnapshot()
@@ -1016,10 +1103,8 @@ class MainActivity : Activity() {
             })
         }
         var pauseRow:TrustRow?=null
-        var pauseView:LinearLayout?=null
         if(consented()&&enabled()){
             val holder=ui.column()
-            pauseView=holder
             pauseRow=trustRow(holder,"",""){
                 val paused=pauseUntil()>System.currentTimeMillis()
                 setPrefs{putLong("pause_until_wall",if(paused)0L else System.currentTimeMillis()+15*60*1000L)};refresh()
@@ -1033,18 +1118,7 @@ class MainActivity : Activity() {
         val quietRow=trustRow(c,"Quiet notifications",NotificationFocus.settingsSummary(this)){
             NotificationFocus.showControls(this) { refresh() }
         }
-        val adminRow=trustRow(c,"Device Admin","Optional uninstall reminder. Does not keep Accessibility enabled."){
-            val admin=Platform.isAdmin(this)
-            AlertDialog.Builder(this).setTitle(if(admin)"Deactivate admin?" else "Optional Device Admin")
-                .setMessage(if(admin)"App rules and local data stay as they are. When Android finishes deactivation, you can uninstall this app normally." else "Android will ask you to activate Student Focus as an administrator. This adds uninstall friction, not an unbreakable lock. We do not use admin to wipe data, lock the screen or change your home screen. You can deactivate it in Settings.")
-                .setNeutralButton("Android settings"){_,_->
-                    runCatching{startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS))}.onFailure{notice("Android security","Open Android Settings and find Device admin apps to review or deactivate this access.")}
-                }.setNegativeButton("Cancel",null).setPositiveButton(if(admin)"Deactivate" else "Continue to Android"){_,_->
-                    val ok=if(admin)Platform.removeAdmin(this) else Platform.setupAdmin(this)
-                    if(!ok)toast("Couldn't open this admin action. Use Android's Device admin apps screen.")
-                    refresh();if(admin&&ok){toast("Deactivation requested");main.postDelayed(repaint,650)}
-                }.show()
-        }
+        val adminRow=trustRow(c,"Device Admin","Optional uninstall reminder. Does not keep Accessibility enabled."){showAdminControls()}
         fun updateTrust(s:ProtectionSnapshot){
             applyStatus(protectionRow,s)
             applyText(accessRow.heading,"Accessibility · "+when(s.permission){
@@ -1057,11 +1131,16 @@ class MainActivity : Activity() {
             else "Optional for app boundaries. Without verified access, the timer still works.")
             applyText(usageRow.heading,"Usage Access · "+when(s.usageAccess){true->"On";false->"Off or unavailable";null->"Not verified"})
             applyText(quietRow.detail,NotificationFocus.settingsSummary(this))
-            val admin=Platform.isAdmin(this)
-            applyText(adminRow.heading,"Device Admin · "+if(admin)"On" else "Off or unavailable")
-            applyText(adminRow.detail,if(admin)"Deactivate here or in Android before uninstalling; changes may complete asynchronously."
-                else "Optional uninstall reminder. It does not make your rules permanent or keep Accessibility on.")
-            pauseView?.visibility=if(s.permission==ProtectionPermission.GRANTED)View.VISIBLE else View.GONE
+            val admin=Platform.adminState(this)
+            applyText(adminRow.heading,"Device Admin · "+when(admin){
+                AdminState.ACTIVE->"On";AdminState.INACTIVE->"Off";AdminState.UNAVAILABLE->"Unverified"
+            })
+            applyText(adminRow.detail,when(admin){
+                AdminState.ACTIVE->"Deactivate here or in Android before uninstalling; changes may complete asynchronously."
+                AdminState.INACTIVE->"Optional uninstall reminder. It does not make your rules permanent or keep Accessibility on."
+                AdminState.UNAVAILABLE->"Review its state in Android settings. No admin change is confirmed."
+            })
+            // Pause is local recovery and must remain reachable when OS permission evidence is unavailable.
             pauseRow?.let{
                 val paused=(s.pausedUntilMillis?:0L)>System.currentTimeMillis()
                 applyText(it.heading,if(paused)"Resume now" else "Pause for 15 minutes")

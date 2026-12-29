@@ -328,8 +328,53 @@ internal object SceneCache {
         0,1,5L,java.util.concurrent.TimeUnit.SECONDS,java.util.concurrent.ArrayBlockingQueue<Runnable>(1))
     private var draining=false
     private var trimGeneration=0L
-    fun trim(){synchronized(lock){trimGeneration++;cache.evictAll()}}
-    fun cancel(view:SkinScene){synchronized(lock){queue.remove{it.view.get()==null||it.view.get()===view}}}
+    // A completed decode still occupies its existing running key until main-thread
+    // delivery. There is one coalesced callback, not one retained Bitmap per job
+    // that has already escaped the bounded request book.
+    private val ready=linkedMapOf<String,Bitmap?>()
+    private val main=android.os.Handler(android.os.Looper.getMainLooper())
+    private var delivery:Runnable?=null
+    // Called only under lock. A canceled last target must release its pending
+    // completion rather than waiting for a possibly delayed UI callback.
+    private fun discardEmptyReady(){
+        val it=ready.entries.iterator()
+        while(it.hasNext()){
+            val key=it.next().key
+            if(!queue.hasTargets(key)){queue.finish(key);it.remove()}
+        }
+        if(ready.isEmpty()){delivery?.let{main.removeCallbacks(it)};delivery=null}
+    }
+    fun trim(){synchronized(lock){
+        trimGeneration++;cache.evictAll()
+        queue.remove{it.view.get()==null};discardEmptyReady()
+    }}
+    fun cancel(view:SkinScene){synchronized(lock){
+        queue.remove{it.view.get()==null||it.view.get()===view};discardEmptyReady()
+    }}
+    private fun scheduleDelivery(){
+        if(delivery!=null||ready.isEmpty())return
+        lateinit var task:Runnable
+        task=Runnable{
+            val batch=synchronized(lock){
+                if(delivery!==task)return@Runnable
+                delivery=null
+                val completed=ready.map{(key,bitmap)->bitmap to queue.finish(key)}
+                ready.clear()
+                completed
+            }
+            for((result,targets) in batch){
+                targets.forEach{target->target.view.get()?.let{view->
+                    if(result!=null)view.present(result,target.generation)
+                    else view.decodeFailed(target.generation)
+                }}
+            }
+        }
+        delivery=task
+        if(!main.post(task)){
+            delivery=null
+            ready.keys.forEach{queue.finish(it)};ready.clear()
+        }
+    }
     fun load(ctx:Context,file:String,sample:Int,view:SkinScene,generation:Long):Boolean{
         if(sample !in setOf(1,2,4)||file !in scenes)return false
         val key="$file/$sample"
@@ -337,12 +382,12 @@ internal object SceneCache {
         if(cached!=null){view.present(cached,generation);return true}
         val app=ctx.applicationContext
         synchronized(lock){
-            queue.remove{it.view.get()==null}
+            queue.remove{it.view.get()==null};discardEmptyReady()
             val found=cache.get(key)
             if(found!=null){view.present(found,generation);return true}
             val target=Target(java.lang.ref.WeakReference(view),generation)
             if(!queue.offer(key,target){old,next->old.generation==next.generation&&old.view.get()===next.view.get()})return false
-            if(!draining){
+            if(!draining&&queue.hasWaiting()){
                 draining=true
                 // Only one drain Runnable can be outstanding; no per-request executor backlog.
                 loader.execute{drain(app)}
@@ -354,7 +399,7 @@ internal object SceneCache {
     private fun drain(app:Context){
         while(true){
             val (key,epoch)=synchronized(lock){
-                queue.remove{it.view.get()==null}
+                queue.remove{it.view.get()==null};discardEmptyReady()
                 val next=queue.next()
                 if(next==null){draining=false;return}
                 next to trimGeneration
@@ -366,15 +411,11 @@ internal object SceneCache {
                     BitmapFactory.decodeStream(it,null,BitmapFactory.Options().apply{inSampleSize=sample})
                 }
             }catch(_:java.io.IOException){null}catch(_:OutOfMemoryError){trim();null}
-            val targets=synchronized(lock){
+            synchronized(lock){
                 if(result!=null&&epoch==trimGeneration)cache.put(key,result)
-                queue.finish(key)
-            }
-            android.os.Handler(app.mainLooper).post{
-                targets.forEach{target->target.view.get()?.let{view->
-                    if(result!=null)view.present(result,target.generation)
-                    else view.decodeFailed(target.generation)
-                }}
+                queue.remove{it.view.get()==null};discardEmptyReady()
+                if(queue.hasTargets(key)){ready[key]=result;scheduleDelivery()}
+                else queue.finish(key)
             }
         }
     }

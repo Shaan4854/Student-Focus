@@ -60,7 +60,9 @@ class NativeMotion(context:Context,private val style:String,private val color:In
     fun cancel(v:View){
         val old=tracks.remove(v)
         sequences[v]?.cancel()
-        v.animate().withEndAction(null).cancel()
+        // View.animate() creates/caches an animator even for an untouched view.
+        // Only cancel an animation this motion owner actually started.
+        if(old!=null)v.animate().withEndAction(null).cancel()
         old?.resting?.apply(v)
         stopPulse(v)
         if(pressed.remove(v)!=null)Pose().apply(v)
@@ -70,16 +72,18 @@ class NativeMotion(context:Context,private val style:String,private val color:In
     }
 
     private fun tween(v:View,kind:MotionKind,to:Pose,rest:Pose=to){
+        // Invalidate older completion before canceling; move from the current
+        // presentation. No property animator or new sequence for a snapped state.
+        val old=tracks.remove(v)
+        old?.sequence?.cancel()
+        if(old!=null)v.animate().withEndAction(null).cancel()
+        val time=MotionPolicy.duration(kind,profile())
+        if(time==0L||!visible(v)){
+            sequences[v]?.cancel();rest.apply(v);return
+        }
         observe(v)
         val seq=sequences.getOrPut(v){MotionSequence()}
         val id=seq.begin()
-        // Clear older completion before canceling; move from the current presentation.
-        tracks.remove(v)
-        v.animate().withEndAction(null).cancel()
-        val time=MotionPolicy.duration(kind,profile())
-        if(time==0L||!visible(v)){
-            seq.cancel();rest.apply(v);return
-        }
         tracks[v]=Track(seq,id,rest)
         v.animate().alpha(to.alpha).translationX(to.x).translationY(to.y)
             .scaleX(to.sx).scaleY(to.sy).rotation(to.rotation)
