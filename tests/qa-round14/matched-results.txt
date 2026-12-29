@@ -1,0 +1,11 @@
+Compiled Settings row and dialog with Robolectric system services. Nine API 35 tests and one API 30 fallback per locale.
+r13, en-rUS
+Tests run: 10,  Failures: 5
+Failed: noFalseReceiptForAlreadyStopped, unreadableStatusOffersSystemControlsNotUnverifiedStop, oldSheetCannotRemoveWhenLocalRecoveryRecordReplaced, previousSheetCannotRemoveNewQuiet, addedOrphanNotInStopScope
+new, en-rUS
+OK (10 tests)
+r13, hi-rIN
+Tests run: 10,  Failures: 5
+Failed: noFalseReceiptForAlreadyStopped, unreadableStatusOffersSystemControlsNotUnverifiedStop, oldSheetCannotRemoveWhenLocalRecoveryRecordReplaced, previousSheetCannotRemoveNewQuiet, addedOrphanNotInStopScope
+new, hi-rIN
+OK (10 tests)

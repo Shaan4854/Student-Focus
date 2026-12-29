@@ -85,9 +85,17 @@ internal class QuietControl(private val p: QuietPort) {
     }
 
     /** Clear only our temporary rule(s), not the device's DND or another rule. */
-    fun stop(): Boolean {
+    fun stop(expected: QuietStatus? = null): Boolean {
         val s = status()
         if (!s.supported || !s.access || !s.readable) return false
+        // A Stop dialog describes a snapshot. An alarm, another activity or Android Modes
+        // can change that snapshot before the user taps. Compare only temporary identities,
+        // not activation or list order; unrelated modes must never invalidate a valid Stop.
+        if (expected != null) {
+            fun identities(status: QuietStatus) = status.marked.map { it.id to it.token }.toSet()
+            if (!expected.readable || !expected.hasRule || expected.record != s.record ||
+                identities(expected) != identities(s)) return false
+        }
         // If a remembered id is visible but its ownership marker is not, never mutate it
         // and retain recovery information instead of claiming success.
         if (s.record?.id != null && s.rules.any { it.id == s.record.id && it.token != s.record.token }) return false
@@ -376,6 +384,8 @@ object NotificationFocus {
                 .setPositiveButton("Grant access") { _,_ ->
                     if (!launch(a,Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))) nativeSettings(a,s)
                 }.setNeutralButton("Android settings") { _,_ -> nativeSettings(a,s) }
+            !s.readable -> dialog.setMessage(summary(a,s))
+                .setPositiveButton("Android settings") { _,_ -> nativeSettings(a,s) }
             s.canStart -> dialog.setMessage(
                 "Start a temporary Android priority rule for quieter app notifications. The requested rule allows calls, alarms, starred contacts, important conversations, reminders and priority channels. User edits and other Android modes can still apply.\n\n" +
                 "Target: 25 minutes. Android may postpone or cancel the automatic stop, including after force stop or restart. Return here to stop, or remove Student Focus quiet time in Android Modes anytime.")
@@ -385,11 +395,14 @@ object NotificationFocus {
                         "Quiet rule requested. Check its actual status here or in Android Modes. This is not a guarantee that all notifications are silent.",
                         "Could not confirm creation or activation. If a rule remains, stop it here or in Android Modes.")
                 }.setNeutralButton("Android settings") { _,_ -> nativeSettings(a,s) }
-            else -> dialog.setMessage(summary(a,s)+"\n\nStopping removes only Student Focus's temporary quiet rule. Other Android modes may stay on. Android may delay automatic ending; use Stop or Android Modes anytime.")
+            else -> dialog.setMessage(summary(a,s)+"\n\n"+
+                (if (s.marked.size > 1) "Stop removes all ${s.marked.size} Student Focus temporary quiet rules shown by Android."
+                 else "Stopping removes only Student Focus's temporary quiet rule.")+
+                " Other Android modes may stay on. Android may delay automatic ending; use Stop or Android Modes anytime.")
                 .setPositiveButton("Stop quiet time") { _,_ ->
-                    val ok = synchronized(this) { control(a).stop() }
-                    result(ok,"Student Focus quiet rule removed. Other Android modes were not changed.",
-                        "Could not verify rule removal. Use Android Modes to turn off or remove Student Focus quiet time.")
+                    val ok = synchronized(this) { control(a).stop(s) }
+                    result(ok,"Student Focus quiet time stopped. Other Android modes were not changed.",
+                        "The quiet rule may have changed, or removal could not be confirmed. Reopen Quiet notifications to review its current state, or use Android Modes.")
                 }.setNeutralButton("Android settings") { _,_ -> nativeSettings(a,s) }
         }
         dialog.show()

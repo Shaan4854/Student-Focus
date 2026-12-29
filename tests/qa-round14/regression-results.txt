@@ -1,0 +1,47 @@
+PASS python
+PASS sql
+PASS storage-audio
+PASS query
+PASS core
+PASS focus
+PASS guard
+PASS theme
+PASS update
+PASS update-response
+PASS focus-audio
+PASS quiet
+PASS schedule-stress
+PASS rule-time-label
+PASS protection-state
+PASS motion
+PASS boundary-preset
+PASS study-launch-plan
+PASS session-storage
+PASS guard-probe
+PASS existing-granular
+PASS short-form
+PASS study-browser
+PASS usage-lifecycle
+PASS event-routing
+PASS window-proof
+PASS eligibility
+PASS usage-evidence
+PASS quota-schedule
+PASS planned-study
+PASS planner-migration
+PASS quiet-port
+PASS selective-recovery
+PASS bounded-lease
+PASS admin-platform
+PASS wake-recovery
+
+.......................................s................................ [ 63%]
+..........................................                               [100%]
+113 passed, 1 skipped in 6.61s
+
+Strict previous-source guard check separately passed against R13.
+API 30: OK (6 tests)
+API 35: OK (6 tests)
+
+PASS 55 quiet-mode controller assertions
+Quiet production port + system-service stubs: 55/55 checks; failures=0
