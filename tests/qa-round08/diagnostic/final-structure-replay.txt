@@ -1,0 +1,9 @@
+PASS inaccessible declared child; preceding player must not win: incomplete=true block=false unexpectedLabelReads=0 outstandingReferences=0
+PASS missing first child stops before later marker: incomplete=true block=false unexpectedLabelReads=0 outstandingReferences=0
+PASS wide tree stops before fetching children: incomplete=true block=false unexpectedLabelReads=0 outstandingReferences=0
+PASS deep sample exceeds existing bound: incomplete=true block=false unexpectedLabelReads=0 outstandingReferences=0
+PASS current dedicated player with mixed origin elsewhere: incomplete=true block=false unexpectedLabelReads=0 outstandingReferences=0
+PASS ordinary long video: incomplete=false block=false unexpectedLabelReads=0 outstandingReferences=0
+PASS unknown blank surface remains no positive match: incomplete=false block=false unexpectedLabelReads=0 outstandingReferences=0
+PASS consistent dedicated player: incomplete=false block=true unexpectedLabelReads=0 outstandingReferences=0
+TOTAL 8 synthetic classifier privacy/cleanup cases

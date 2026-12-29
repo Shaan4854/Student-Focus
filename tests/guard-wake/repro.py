@@ -99,7 +99,7 @@ object SessionStore{fun snapshot(h:Harness):Focus?=h.focus}
  filter=extract(raw,"val f = IntentFilter().apply")
  stop=extract(raw,"    private fun stopInternal(")
  s=s[:start]+'''
-    private data class WindowProof(val rect:Rect,val content:GranularClassifier.Match)
+    private data class WindowProof(val rect:Rect,val content:GranularClassifier.Match,val structureIncomplete:Boolean=false)
     private fun proof(pkg:String,checks:List<Rule>,probeEntry:Boolean):WindowProof?{
         proofs++;SystemClock.now+=proofDelay
         return if(proofAvailable&&focused==pkg)WindowProof(Rect(),GranularClassifier.Match(clip=dedicated,home=dedicated))

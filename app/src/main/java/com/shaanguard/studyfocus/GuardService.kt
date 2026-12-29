@@ -336,7 +336,7 @@ class GuardService : AccessibilityService(), SharedPreferences.OnSharedPreferenc
         invalidateUsage(); nextScheduleAt = null; delayStarts.clear(); main.removeCallbacks(check); listenGranular(false); dismiss()
     }
 
-    private data class WindowProof(val rect: Rect, val content: GranularClassifier.Match)
+    private data class WindowProof(val rect: Rect, val content: GranularClassifier.Match, val structureIncomplete: Boolean)
 
     /** Accessibility overlays are not app windows. Do not paint on keyboards, dialogs, other
      * apps, split-screen or PiP. Bound the surface to the app rect, keeping system controls free. */
@@ -367,7 +367,7 @@ class GuardService : AccessibilityService(), SharedPreferences.OnSharedPreferenc
                 val r = Rect(); w.getBoundsInScreen(r)
                 val rr = Rect(); root.getBoundsInScreen(rr)
                 if (!r.intersect(rr) || r.width() < dp(160) || r.height() < dp(180)) return reject(GuardProbeReason.UNSAFE_BOUNDS)
-                val content = if(checks.isEmpty()) GranularClassifier.Match() else GranularClassifier.classify(root,r,pkg,checks)
+                val content = if(checks.isEmpty()) GranularClassifier.Match() else GranularClassifier.inspect(root,r,pkg,checks)
                 // Edge-to-edge apps can report a rect under system bars. Never place our window
                 // over shade, nav or back-gesture edges, even when those bars are immersive.
                 val dm = android.util.DisplayMetrics()
@@ -384,7 +384,7 @@ class GuardService : AccessibilityService(), SharedPreferences.OnSharedPreferenc
                 } else if (dm.widthPixels > dm.heightPixels) { left = dp(48); right = dp(48) }
                 if (!r.intersect(left,top,dm.widthPixels-right,dm.heightPixels-bottom) ||
                     r.width() < dp(160) || r.height() < dp(180)) return reject(GuardProbeReason.UNSAFE_BOUNDS)
-                return WindowProof(r,content)
+                return WindowProof(r,content ?: GranularClassifier.Match(),content == null)
             } finally { @Suppress("DEPRECATION") root.recycle() }
         } finally { @Suppress("DEPRECATION") ws.forEach { it.recycle() } }
     }
@@ -483,6 +483,7 @@ class GuardService : AccessibilityService(), SharedPreferences.OnSharedPreferenc
                 val reason = when {
                     active.isEmpty() -> GuardProbeReason.INACTIVE_RULE
                     checks.isNotEmpty() && !granular -> GuardProbeReason.CONTENT_EVENTS_UNAVAILABLE
+                    checks.isNotEmpty() && window.structureIncomplete -> GuardProbeReason.SELECTIVE_STRUCTURE_INCOMPLETE
                     checks.isNotEmpty() -> GuardProbeReason.SCREEN_NOT_MATCHED
                     else -> GuardProbeReason.RULE_NOT_MATCHED
                 }

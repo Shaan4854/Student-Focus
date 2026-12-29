@@ -1,5 +1,7 @@
 # Student Focus — simplified Today (unreleased source candidate)
 
+> **Round 08 source-only: clearer selective-blocking evidence.** Reports incomplete structural samples separately from a generic no-match, without changing enforcement. See [Round 08 diagnostic QA](tests/qa-round08/diagnostic/REPORT.md). No installable update; preserve the existing signed app and its data.
+
 > **Round 07 source-only: compact accessible tab names, safe legacy exam recovery and nested rule editor ownership.** See [Round 07 QA](tests/qa-round07/ROUND-07.md). Keep the existing signed Calm Preview .2 installed; this candidate is not an update APK. Physical Vivo testing and forward same-signer migration remain pending.
 
 > **Round 06 source-only: signing is intentionally disabled in this branch. Do not run historical signed build instructions below; use the internal compile-only QA path.** See [compile-only and forward recovery gate](tools/SOURCE-ONLY-QA.md).

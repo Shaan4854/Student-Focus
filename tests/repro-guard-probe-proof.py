@@ -47,7 +47,7 @@ class Rule
 object GranularClassifier{
     data class Match(val clip:Boolean=false)
     var calls=0
-    fun classify(root:Node,r:Rect,pkg:String,checks:List<Rule>):Match {calls++;return Match()}
+    fun inspect(root:Node,r:Rect,pkg:String,checks:List<Rule>):Match? {calls++;return Match()}
 }
 object GuardEdges {
 ''' + edge + r'''

@@ -83,8 +83,14 @@ internal object GranularClassifier {
         return null
     }
 
+    // Match-only callers retain exactly the fail-open enforcement result.
+    fun classify(root: Node, area: Rect, pkg: String, rules: List<Rule>): Match =
+        inspect(root, area, pkg, rules) ?: Match()
+
+    /** Null means a structurally incomplete sample, not a positive or proof of an allowed view.
+     * This single-pass distinction consumes no new node properties or content. */
     @Suppress("DEPRECATION")
-    fun classify(root: Node, area: Rect, pkg: String, rules: List<Rule>): Match {
+    fun inspect(root: Node, area: Rect, pkg: String, rules: List<Rule>): Match? {
         if (root.packageName?.toString() != pkg || area.isEmpty) return Match()
         val relevant = rules.filter { it.packageName == pkg && it.enabled }
         val clipRequested = relevant.any {
@@ -123,7 +129,7 @@ internal object GranularClassifier {
                     // marker/label. Never consult its fields or descendants; the
                     // selective proof is incomplete. Hidden/foreign branches remain
                     // excluded, not traversed or treated as positive evidence.
-                    if (control.windowId != rootWindowId) return Match()
+                    if (control.windowId != rootWindowId) return null
                     // Never inspect or act on sensitive/typing windows (including hardware keyboards).
                     if (control.isPassword || (control.isEditable && control.isFocused)) return Match()
                     val id = control.viewIdResourceName
@@ -170,10 +176,10 @@ internal object GranularClassifier {
                     val count = control.childCount
                     // A partial/invalid tree cannot prove a unique label or absence of conflicting
                     // surfaces elsewhere. Do not inspect beyond these hard budgets, and do not block.
-                    if ((depth >= 12 && count != 0) || count > 96 - allocated) return Match()
+                    if ((depth >= 12 && count != 0) || count > 96 - allocated) return null
                     for (i in 0 until count) {
                         allocated++
-                        val child = control.getChild(i) ?: return Match()
+                        val child = control.getChild(i) ?: return null
                         queue.add(Visit(child, depth + 1, scopedBounds))
                     }
                 } finally { control.recycle() }

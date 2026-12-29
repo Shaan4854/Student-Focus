@@ -1,0 +1,44 @@
+Note: /workspace/scratch/acd045e639d3/student-focus-round08-diagnosis/final-replay/framework/api-30/src/SelectiveDiagnosticQA.java uses or overrides a deprecated API.
+Note: Recompile with -Xlint:deprecation for details.
+JUnit version 4.13.2
+.PASS API30 ordinary long video reason=SCREEN_NOT_MATCHED view=null
+PASS API30 unrecognized complete screen is NOT an affirmative allowed view reason=SCREEN_NOT_MATCHED view=null
+PASS API30 incomplete mixed window, apparent player present reason=SELECTIVE_STRUCTURE_INCOMPLETE view=null
+PASS API30 declared tree exceeds node bound reason=SELECTIVE_STRUCTURE_INCOMPLETE view=null
+PASS API30 tree exceeds depth bound reason=SELECTIVE_STRUCTURE_INCOMPLETE view=null
+PASS API30 departure/non-entry cannot overwrite remembered result reason=WAITING view=null
+PASS API30 probe off remains empty even for incomplete tree reason=OFF view=null
+PASS API30 fresh normal control after incomplete screen reason=SCREEN_NOT_MATCHED view=null
+PASS API30 wrong root/window is a separate failure reason=WINDOW_ID_MISMATCH view=null
+PASS API30 historical attached (injected) survives nonentry and uncertain departure; new target signal replaces it; clear/restart resets
+PASS API30 positive same-window player matched in direct classifier control; no overlay claim
+CASES 14 synthetic checks
+.Invalid ID 0x00000000.
+PASS API30 real diagnostic controls: Start -> compiled incomplete screen -> Refresh/result, independent live status -> Stop and clear
+
+Time: 10.047
+
+OK (2 tests)
+
+Note: /workspace/scratch/acd045e639d3/student-focus-round08-diagnosis/final-replay/framework/api-35/src/SelectiveDiagnosticQA.java uses or overrides a deprecated API.
+Note: Recompile with -Xlint:deprecation for details.
+JUnit version 4.13.2
+.PASS API35 ordinary long video reason=SCREEN_NOT_MATCHED view=null
+PASS API35 unrecognized complete screen is NOT an affirmative allowed view reason=SCREEN_NOT_MATCHED view=null
+PASS API35 incomplete mixed window, apparent player present reason=SELECTIVE_STRUCTURE_INCOMPLETE view=null
+PASS API35 declared tree exceeds node bound reason=SELECTIVE_STRUCTURE_INCOMPLETE view=null
+PASS API35 tree exceeds depth bound reason=SELECTIVE_STRUCTURE_INCOMPLETE view=null
+PASS API35 departure/non-entry cannot overwrite remembered result reason=WAITING view=null
+PASS API35 probe off remains empty even for incomplete tree reason=OFF view=null
+PASS API35 fresh normal control after incomplete screen reason=SCREEN_NOT_MATCHED view=null
+PASS API35 wrong root/window is a separate failure reason=WINDOW_ID_MISMATCH view=null
+PASS API35 historical attached (injected) survives nonentry and uncertain departure; new target signal replaces it; clear/restart resets
+PASS API35 positive same-window player matched in direct classifier control; no overlay claim
+CASES 14 synthetic checks
+.Invalid ID 0x00000000.
+PASS API35 real diagnostic controls: Start -> compiled incomplete screen -> Refresh/result, independent live status -> Stop and clear
+
+Time: 10.648
+
+OK (2 tests)
+

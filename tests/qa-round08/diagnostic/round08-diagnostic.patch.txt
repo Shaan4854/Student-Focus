@@ -1,0 +1,387 @@
+--- a/app/src/main/java/com/shaanguard/studyfocus/GranularClassifier.kt
++++ b/app/src/main/java/com/shaanguard/studyfocus/GranularClassifier.kt
+@@ -83,8 +83,14 @@
+         return null
+     }
+ 
++    // Match-only callers retain exactly the fail-open enforcement result.
++    fun classify(root: Node, area: Rect, pkg: String, rules: List<Rule>): Match =
++        inspect(root, area, pkg, rules) ?: Match()
++
++    /** Null means a structurally incomplete sample, not a positive or proof of an allowed view.
++     * This single-pass distinction consumes no new node properties or content. */
+     @Suppress("DEPRECATION")
+-    fun classify(root: Node, area: Rect, pkg: String, rules: List<Rule>): Match {
++    fun inspect(root: Node, area: Rect, pkg: String, rules: List<Rule>): Match? {
+         if (root.packageName?.toString() != pkg || area.isEmpty) return Match()
+         val relevant = rules.filter { it.packageName == pkg && it.enabled }
+         val clipRequested = relevant.any {
+@@ -123,7 +129,7 @@
+                     // marker/label. Never consult its fields or descendants; the
+                     // selective proof is incomplete. Hidden/foreign branches remain
+                     // excluded, not traversed or treated as positive evidence.
+-                    if (control.windowId != rootWindowId) return Match()
++                    if (control.windowId != rootWindowId) return null
+                     // Never inspect or act on sensitive/typing windows (including hardware keyboards).
+                     if (control.isPassword || (control.isEditable && control.isFocused)) return Match()
+                     val id = control.viewIdResourceName
+@@ -170,10 +176,10 @@
+                     val count = control.childCount
+                     // A partial/invalid tree cannot prove a unique label or absence of conflicting
+                     // surfaces elsewhere. Do not inspect beyond these hard budgets, and do not block.
+-                    if ((depth >= 12 && count != 0) || count > 96 - allocated) return Match()
++                    if ((depth >= 12 && count != 0) || count > 96 - allocated) return null
+                     for (i in 0 until count) {
+                         allocated++
+-                        val child = control.getChild(i) ?: return Match()
++                        val child = control.getChild(i) ?: return null
+                         queue.add(Visit(child, depth + 1, scopedBounds))
+                     }
+                 } finally { control.recycle() }
+--- a/app/src/main/java/com/shaanguard/studyfocus/GuardService.kt
++++ b/app/src/main/java/com/shaanguard/studyfocus/GuardService.kt
+@@ -336,7 +336,7 @@
+         invalidateUsage(); nextScheduleAt = null; delayStarts.clear(); main.removeCallbacks(check); listenGranular(false); dismiss()
+     }
+ 
+-    private data class WindowProof(val rect: Rect, val content: GranularClassifier.Match)
++    private data class WindowProof(val rect: Rect, val content: GranularClassifier.Match, val structureIncomplete: Boolean)
+ 
+     /** Accessibility overlays are not app windows. Do not paint on keyboards, dialogs, other
+      * apps, split-screen or PiP. Bound the surface to the app rect, keeping system controls free. */
+@@ -367,7 +367,7 @@
+                 val r = Rect(); w.getBoundsInScreen(r)
+                 val rr = Rect(); root.getBoundsInScreen(rr)
+                 if (!r.intersect(rr) || r.width() < dp(160) || r.height() < dp(180)) return reject(GuardProbeReason.UNSAFE_BOUNDS)
+-                val content = if(checks.isEmpty()) GranularClassifier.Match() else GranularClassifier.classify(root,r,pkg,checks)
++                val content = if(checks.isEmpty()) GranularClassifier.Match() else GranularClassifier.inspect(root,r,pkg,checks)
+                 // Edge-to-edge apps can report a rect under system bars. Never place our window
+                 // over shade, nav or back-gesture edges, even when those bars are immersive.
+                 val dm = android.util.DisplayMetrics()
+@@ -384,7 +384,7 @@
+                 } else if (dm.widthPixels > dm.heightPixels) { left = dp(48); right = dp(48) }
+                 if (!r.intersect(left,top,dm.widthPixels-right,dm.heightPixels-bottom) ||
+                     r.width() < dp(160) || r.height() < dp(180)) return reject(GuardProbeReason.UNSAFE_BOUNDS)
+-                return WindowProof(r,content)
++                return WindowProof(r,content ?: GranularClassifier.Match(),content == null)
+             } finally { @Suppress("DEPRECATION") root.recycle() }
+         } finally { @Suppress("DEPRECATION") ws.forEach { it.recycle() } }
+     }
+@@ -483,6 +483,7 @@
+                 val reason = when {
+                     active.isEmpty() -> GuardProbeReason.INACTIVE_RULE
+                     checks.isNotEmpty() && !granular -> GuardProbeReason.CONTENT_EVENTS_UNAVAILABLE
++                    checks.isNotEmpty() && window.structureIncomplete -> GuardProbeReason.SELECTIVE_STRUCTURE_INCOMPLETE
+                     checks.isNotEmpty() -> GuardProbeReason.SCREEN_NOT_MATCHED
+                     else -> GuardProbeReason.RULE_NOT_MATCHED
+                 }
+--- a/app/src/main/java/com/shaanguard/studyfocus/GuardDiagnosticProbe.kt
++++ b/app/src/main/java/com/shaanguard/studyfocus/GuardDiagnosticProbe.kt
+@@ -19,6 +19,7 @@
+     INACTIVE_RULE("No rule due for the evaluated app"),
+     CONTENT_EVENTS_UNAVAILABLE("Screen-change event subscription could not be configured"),
+     SELECTIVE_RECHECK_INCONCLUSIVE("Selective recheck could not confirm the app window; transition or departure possible"),
++    SELECTIVE_STRUCTURE_INCOMPLETE("Could not check enough of this screen reliably; selective blocking was skipped for this check"),
+     SCREEN_NOT_MATCHED("This screen check found no selective interruption due"),
+     RULE_NOT_MATCHED("No due condition matched this screen or usage sample"),
+     POLICY_CHANGED("Rule boundary changed during evaluation"),
+--- a/tests/guard-wake/repro.py
++++ b/tests/guard-wake/repro.py
+@@ -99,7 +99,7 @@
+  filter=extract(raw,"val f = IntentFilter().apply")
+  stop=extract(raw,"    private fun stopInternal(")
+  s=s[:start]+'''
+-    private data class WindowProof(val rect:Rect,val content:GranularClassifier.Match)
++    private data class WindowProof(val rect:Rect,val content:GranularClassifier.Match,val structureIncomplete:Boolean=false)
+     private fun proof(pkg:String,checks:List<Rule>,probeEntry:Boolean):WindowProof?{
+         proofs++;SystemClock.now+=proofDelay
+         return if(proofAvailable&&focused==pkg)WindowProof(Rect(),GranularClassifier.Match(clip=dedicated,home=dedicated))
+--- a/tests/repro-guard-probe-proof.py
++++ b/tests/repro-guard-probe-proof.py
+@@ -47,7 +47,7 @@
+ object GranularClassifier{
+     data class Match(val clip:Boolean=false)
+     var calls=0
+-    fun classify(root:Node,r:Rect,pkg:String,checks:List<Rule>):Match {calls++;return Match()}
++    fun inspect(root:Node,r:Rect,pkg:String,checks:List<Rule>):Match? {calls++;return Match()}
+ }
+ object GuardEdges {
+ ''' + edge + r'''
+--- a/tests/theme_baseline_contract.json
++++ b/tests/theme_baseline_contract.json
+@@ -1,11 +1,11 @@
+ {
+   "format": "theme-only-regression-baseline",
+-  "from": "Round04 source-only: current target bounded selective recovery, null-root base route preserves existing lease with absolute deadline; only entry/evaluate/onAccessibilityEvent guarded hashes reviewed, proof/data/manifest/all other pins unchanged.",
++  "from": "Round08 diagnostic-only change from reviewed Round07: pin the three inspected changes (GranularClassifier source, GuardService.proof, GuardService.evaluate). Policy match-only API, whole-app selection, permission gates, lifecycle subscriptions, database, profile and recovery are unchanged.",
+   "sha256": {
+     "app/src/main/java/com/shaanguard/studyfocus/Core.kt": "0418b59e5fbbede2813e4aecfbb9a5d942b3f1c6e6db18e0b87ddc5263956ab2",
+     "app/src/main/java/com/shaanguard/studyfocus/FocusStore.kt": "b425e0acf4ac2973a9c47ed260b0c6a81b70381ccb72f1386c8e8cd404cb8497",
+     "app/src/main/java/com/shaanguard/studyfocus/SessionStore.kt": "aeddb019640dd0b2a2c9e6b2fdcf443e3a7718f0374a25133b91dbbee30d907a",
+-    "app/src/main/java/com/shaanguard/studyfocus/GranularClassifier.kt": "6613e012639bc4bee9284193722ce7c829422b466a9b4b04b9b8733e809e7de2",
++    "app/src/main/java/com/shaanguard/studyfocus/GranularClassifier.kt": "9d4c87c673d7d414fba0e27a1891a17a73a3c624a8c568f670cd82d11e3656c1",
+     "app/src/main/res/xml/guard_service.xml": "163cb95dc8ba575e79fbfed792bab49df01cdcd4120066099bc0005cf90e99ac",
+     "app/src/main/res/xml/device_admin.xml": "f5a322f3e21fc59235c8bd0a1c4f8ccbefb9314e733fd542cda19bb2944858f9",
+     "app/src/main/res/xml/backup_rules.xml": "865cae97840e81b9950d70457a05c5c1125a68364b0a83f44cd3daa030bc7e96",
+@@ -18,8 +18,8 @@
+       "reload": "2f4e0ce57b3fc07ea2d6c1055fdec5563a0fa47d406a959577a5777f84583e99",
+       "enter": "523dfe4bc878d88b7a36125cfe67f1caa1ab459ddf6aaf16922f294d58287b72",
+       "eligible": "3b913ef62dc103cd24c49a19bf8154a76829cbbed022f2e6ede8eeb93c737bcf",
+-      "proof": "bbec7007ba4e14b141e2b9e738def7c09de544c34b67a4873a871539745e5c09",
+-      "evaluate": "ab9162280c3c217a2a0c83c9042eba18c1ea413c0f1165abd580f88bf22e7f95",
++      "proof": "255ca4aa4689511d771b75bfd2a6682dc9d30ba768760ee089e5a1a9c10f02b6",
++      "evaluate": "81a633455e7c4e6873f9853d69fadd52b8eed89d896000e765cc51fbb40817b4",
+       "usage": "69e097f9ea388b236d7bf28c88b9d67e7dd0964e446a174ab31f1f8e9dd471ef",
+       "pause": "fb3b481e827432ad513850e94f1bc63be8029004d64c9c404cc4d53dd63455c3",
+       "dismiss": "d6d1968719dba68be14f730b05f022dba8a6ae8f4cb6f4e3a1c0b51cd7ff8851",
+--- /dev/null
++++ b/tests/qa-round08/diagnostic/REPORT.md
+@@ -0,0 +1,49 @@
++# Student Focus: why an experimental block can be missed
++
++**Status:** A reporting defect was reproduced and corrected on the Round 7 source candidate. It does not establish why any specific Vivo screen stayed open, and the change does not make an additional screen block. The signed Calm Preview .2, Round 7 source and this candidate are three different things. Nothing was installed on the user's phone; no APK was signed or pushed.
++
++## What the installed .2 can actually tell Shaan
++
++Start with **Settings → View protection diagnostics**. The Accessibility, Service, and Rule evidence rows answer different questions. The optional entry test reports one past observation, not what is being blocked now. Returning to diagnostics normally means no interruption is currently verified there.
++
++| What you see | What it establishes | What it does not establish / useful next check |
++|---|---|---|
++| Accessibility Off / Unverified; Service Not seen / Disconnected / Could not load rules | The required authorization, connection, or loaded rules are not established. These are separate rows. | A saved rule, Device Admin, or Usage Access is not a substitute for a connected service. For ordinary/Shorts rules, neither Admin nor Usage Access is the fix. Review the stock Accessibility setting only if desired; do not weaken Android safeguards. |
++| No enabled/due rule in rule evidence; or “No rule due for the evaluated app” | Check for an enabled rule for that app, within its schedule and any work-session condition. A disabled rule isn't a configured target for this test. | An entry with no configured target can leave the test **Waiting** instead of printing a reason. Waiting can also mean no qualifying event, no known foreground, blocked service, etc. Don't translate Waiting into a proven cause. |
++| “Protection is paused” / rule boundary changed | Global pause, or schedule/timer transition caught during evaluation. | Not a classifier miss. Use a single all-day non-focus-only rule for an isolated retry; restore previous setup afterward. |
++| Window list/root unavailable; unexpected window count; not focused; keyboard/system surface; another active overlay; app mismatch; unsafe bounds | The service could not establish a safe, single focused application window. | Full-screen retry without keyboard, PiP, or split-screen; keep system access intact. An absent result on departure is not proof of a bad target window. R7 also distinguishes root/window ID disagreement and an inconclusive target recheck; those labels are NOT in .2. |
++| “Screen-change event subscription could not be configured” | The service could not establish that it can follow the exit from this selective screen, so it does not act on it. | A connected service alone does not establish that this subscription is usable. |
++| “This screen check found no selective interruption due” | No positive selective decision on the sampled screen. | On .2 and R7 this can mean ordinary video/DM, unknown layout, conflicting evidence, conservative privacy exclusion, or incomplete screen information. Not proof of a correctly recognized normal screen, of a missed event, or of a broken service. |
++| “No due condition matched this screen or usage sample” | An evaluated nonselective condition didn't cause a guard. | A quota below threshold, a missing estimate, or elapsed delay can all fit. A plain whole-app block has no quota; isolate that rule first. |
++| “Interruption requested; attachment not yet verified” / “Android interruption display could not be established” | A rule reached the overlay path; attachment is pending or the display path failed. | If several rules coexist it doesn't identify which rule won. A resize failure or exception in display setup can also produce FAILED; this is not a claim Android denied a specific permission. |
++| “An interruption view attached during this test” | Actual attachment was observed during the test. | Not proof it attached for the exact current screen, remained visible, or successfully recognized every screen. A fresh test of one feature prevents many attribution errors. |
++| “Entry test off” after previously starting | The single in-memory observation has been cleared. | Connection, rule, consent, permission or process changes can clear it. There is no activity history to reconstruct. |
++
++### Optional two-minute phone check (run only voluntarily; this is NOT a claimed physical-device result)
++
++1. In the installed copy, note only Accessibility and Service status. If permission or connection isn't established, stop here. No need for Device Admin, battery exemption, private URLs, usage history, login information or a screen recording.
++2. Create or pick **one ordinary, nonessential app** and one enabled, all-day, ordinary Block rule; no pause or focus-only condition. In diagnostics tap **Start local test**. From Home open the app full-screen, then return via Home and read the exact last reason. Stop and clear. Undo the temporary rule. Never use Settings, dialer, or launcher as the control target.
++3. Turn off any whole-app/delay/limit rule for the selective app during this comparison; leave one relevant feature enabled. Fresh test A: open a normal long video (no keyboard); it should remain usable. Fresh test B: open the dedicated Shorts player; pause briefly there, then return via Home. Use **Stop and clear → Start** between A and B. If reporting back, the three reason labels and whether the interruption appeared are enough. Don't send the app content.
++4. Control passes but Shorts doesn't → routes the diagnosis to selective screen/event recognition, not proof of a single cause. Control also fails → use health/rule/window/overlay rows first. If .2 prints the same generic reason twice, that is the limit of its evidence. No need to reinstall, clear data, or lower system protections.
++
++When a user wants to understand a restricted Android setting: [Google's guidance](https://support.google.com/android/answer/12623953). Do not ask the user to bypass it. [Vivo's general manual](https://asia-exstatic-vivofs.vivo.com/PSee2l50xoirPK7y/1727431071157/fb56ca15e5ae5423a2189aeb59ec6359.pdf#page=83) is not proof of a particular Funtouch menu path or a battery-management cause on Shaan's handset.
++
++## Narrow change and limits
++
++The baseline classifier deliberately returns a negative policy result when (a) a declared child is unavailable, (b) the existing 96-node/depth-12 inspection budget is exceeded, or (c) a visible same-app branch belongs to another window. In R7 these results reached the same diagnostic as an ordinary video. The candidate carries one transient “structure incomplete” bit with the already obtained window evidence. For a qualifying entry/target signal, a due selective rule and no selected interruption, it reports: **“Could not check enough of this screen reliably; selective blocking was skipped for this check.”** No node text, identity, cause history, or additional inspection is retained. The older match-only API still returns the same policy value; all three conditions still fail open. Whole-app block still skips content classification. A coincident quota/delay/whole-app interruption still takes precedence rather than being misreported as an incomplete screen. No new window requests, listeners, samples, retries, polling, permissions, dependencies, network calls, storage, delayed work or access to user content. No performance/battery claim.
++
++Normal allowed views cannot generally be certified: a completed negative and unseen UI layout remain indistinguishable. Other intentionally ambiguous/privacy-sensitive views are still summarized generically, not exposed as a proxy for what someone typed or viewed. Verified current intervention remains separate from historic diagnostic observations. This change does not reconstruct .2 events or fix third-party layout drift.
++
++## Evidence
++
++- Signed .2 *source inspected*, not run on a physical phone this round: source ZIP SHA-256 e0f2112690132f038ff3c8da29426f7731daab5d3c3476a25846d6f30adb7710; GuardService.kt (reload/enter/proof/evaluate/show) and MainActivity.kt lines 431–440 expose one optional reason. .2 uses the generic selective no-match. Signed .2 artifact is not the build tested below.
++- Exact R7 source ZIP fd0c2164e8c068c80b20195e63e5a540f5f995484e4d64ad3055e79076a0f8fa, corresponding commit 09e9b1df8d78d58264e217b98b98b74a3ba1cf55. Baseline compiled app.jar matches previously documented R7 dc43404a962f16e5c69cadb77fc5d22b1e723bc7af7db8f28921dece6f4dab48.
++- Candidate app.jar 120431be8b292c6ba2b31ce6a701ab27e2fb2ba6ce048c6970717564e8b7b68d; resources.apk unchanged, 33c54a114da072337dda564cd34b581ae0d688fca6208d0d2c710b98b33ab089. Unsigned compile/package allowlist + ZIP integrity checks passed. Do not install or distribute an unsigned test archive.
++- Compiled Android service evaluate → real window proof → classifier → last-reason path run with **Robolectric API 30 and 35** on both builds. Three synthetic structural cases per API: baseline printed generic no-match; candidate printed incomplete structure. No overlay in either case. Ordinary video and unknown layout retained generic result. Positive player matched in a direct classifier control (no live overlay claim). Verified capture gates for entry/recheck vs departure, prior attachment (injected only for retention), Stop/clear and new test. Separate real UI control flow in this framework simulation: Start local test → actual compiled incomplete-screen result → Refresh → visible reason separate from current status → Stop and clear. Two JUnit test methods per build/API; 14 enumerated scenarios in the first method plus one dialog flow in the second. Real packages, OEM event delivery, permission UI, overlay compositor and physical battery were not tested.
++- Candidate host fixtures: 8 explicit positive/negative/incomplete and null-child checks, with zero new label reads and zero outstanding borrowed nodes. Existing 79 probe state assertions, 17 window-proof cases (142 assertions), six root-origin cases, 34 wake/decision/deadline fixtures and existing classifier suites passed. Standard-library unittest: 96 discovered, 95 passed, one optional skip. Only the reviewed classifier file + GuardService proof/evaluate source pins changed; unrelated protected-method hashes kept unchanged.
++- Known harness limitations: Android objects and accessibility tree inputs are authored fixtures, not actual retail UI. “Incomplete” deliberately does not distinguish the three underlying structural checks. A fixture-injected prior attachment is labelled as such. initial QA-only harness issues (static Android Rect initialized before Robolectric sandbox; reusing already recycled fixture windows) corrected before collecting final evidence. Two old hash-only visual-regression expectations initially flagged the intentional runtime source edit; reviewed and re-pinned the exact three expected hashes, no change to feature or permission assertions. Pytest entry point unavailable; the actual standard-library unittest runner was used.
++- Code: GranularClassifier.kt inspect() nullable structure result and classify() compatibility wrapper; GuardService.kt WindowProof/proof/evaluate; GuardDiagnosticProbe.kt new enum. Existing synthetic proof/wake stubs were adapted to the new evidence field. Old releases, app version and signing untouched.
++
++## Reproduce
++
++From exact R7, apply the supplied patch with git apply. The baseline is the original unpatched source. Use tools/compile-only.sh with the project's pinned toolchain and NEW absolute output directories, not the shipping signer. Keep two output directories. Run the candidate's tests/qa-round08/diagnostic/run.sh against each compiled folder with FOCUS_QA_CANDIDATE=false/true, FOCUS_QA_COMPILE_DIR, FOCUS_ROBO_QA_HOME, FOCUS_TOOLCHAIN and new FOCUS_QA_OUTPUT_DIR. Robolectric requires the project's locally prepared API30 and API35 instrumented jars and dependencies as in prior QA. Run run-host.sh with KOTLIN_CLI_JARS; run python3 -m unittest discover -s tests -p 'test_*.py'. Existing tests/run-granular-fixtures.sh, run-guard-probe-tests.sh, tests/repro-guard-probe-proof.py and tests/guard-wake/repro.py remain useful controls. The bundle includes all changed files and raw sanitized results; excludes APKs, account data, phone data and system logs.
+--- /dev/null
++++ b/tests/qa-round08/diagnostic/SelectiveDiagnosticQA.java
+@@ -0,0 +1,128 @@
++import android.accessibilityservice.AccessibilityService;
++import android.content.Context;
++import android.app.AlertDialog;
++import android.view.View;
++import android.view.ViewGroup;
++import android.widget.TextView;
++import org.robolectric.android.controller.ActivityController;
++import android.graphics.Rect;
++import android.os.Build;
++import android.os.PowerManager;
++import android.view.accessibility.*;
++import com.shaanguard.studyfocus.*;
++import org.junit.Test;
++import org.junit.runner.RunWith;
++import org.robolectric.*;
++import org.robolectric.android.controller.ServiceController;
++import org.robolectric.annotation.Config;
++import org.robolectric.shadows.*;
++import static org.robolectric.Shadows.shadowOf;
++import static org.junit.Assert.*;
++import java.lang.reflect.*;
++import java.util.*;
++
++/** Production evaluate -> proof -> classifier -> latest, using authored accessibility windows.
++ * No live retail apps, service binding, user browsing data or claimed Vivo / compositor behavior. */
++@RunWith(RobolectricTestRunner.class)
++@Config(sdk=30,qualifiers="w360dp-h640dp-port-mdpi")
++public class SelectiveDiagnosticQA {
++ static final String TARGET="com.google.android.youtube";
++ static Rect RECT;
++ static void put(GuardService s,String key,Object v)throws Exception{
++   Field f=GuardService.class.getDeclaredField(key);f.setAccessible(true);f.set(s,v);
++ }
++ static AccessibilityNodeInfo node(String id,int origin,AccessibilityNodeInfo... cs){
++   AccessibilityNodeInfo n=AccessibilityNodeInfo.obtain();
++   n.setPackageName(TARGET);n.setVisibleToUser(true);n.setBoundsInScreen(RECT);
++   if(id!=null)n.setViewIdResourceName(TARGET+":id/"+id);
++   AccessibilityWindowInfo wi=AccessibilityWindowInfo.obtain();shadowOf(wi).setId(origin);shadowOf(n).setAccessibilityWindowInfo(wi);
++   for(AccessibilityNodeInfo c:cs)shadowOf(n).addChild(c);
++   return n;
++ }
++ static AccessibilityWindowInfo win(AccessibilityNodeInfo n){
++   AccessibilityWindowInfo w=AccessibilityWindowInfo.obtain();ShadowAccessibilityWindowInfo sw=shadowOf(w);
++   sw.setId(41);sw.setType(AccessibilityWindowInfo.TYPE_APPLICATION);sw.setActive(true);sw.setFocused(true);sw.setBoundsInScreen(RECT);sw.setRoot(n);return w;
++ }
++ GuardService s;Method eval;int cases=0;boolean candidate=Boolean.parseBoolean(System.getProperty("round08.candidate","true"));
++ Rule clip=new Rule(1,TARGET,"Synthetic","SHORTS",30,10,0,0,127,true,false,"");
++ GuardDiagnosticProbe probe=GuardDiagnosticProbe.INSTANCE;
++ void sample(String name,AccessibilityNodeInfo root,boolean entry,boolean targetSignal,boolean probeOn,String expected)throws Exception{
++   probe.clear();if(probeOn)probe.begin();
++   ((ShadowAccessibilityService)shadowOf(s)).setWindows(Collections.singletonList(win(root)));
++   put(s,"observed",TARGET);put(s,"byPkg",Collections.singletonMap(TARGET,Collections.singletonList(clip)));
++   put(s,"subscriptionKnown",true);put(s,"granularListening",true);
++   eval.invoke(s,false,entry,targetSignal,false);
++   String actual=probe.getLatest()==null?"OFF":probe.getLatest().name();
++   assertEquals(name,expected,actual);
++   Field f=GuardService.class.getDeclaredField("view");f.setAccessible(true);assertNull(name+" must stay open",f.get(s));
++   System.out.println("PASS API"+Build.VERSION.SDK_INT+" "+name+" reason="+actual+" view=null");cases++;
++ }
++ static View text(View v,String label){
++   if(v.getVisibility()!=View.VISIBLE)return null;
++   if(v instanceof TextView && label.contentEquals(((TextView)v).getText()))return v;
++   if(v instanceof ViewGroup){ViewGroup g=(ViewGroup)v;for(int i=0;i<g.getChildCount();i++){View c=text(g.getChildAt(i),label);if(c!=null)return c;}}
++   return null;
++ }
++ @Test public void actualDiagnosticControls()throws Exception{
++   RECT=new Rect(0,0,360,600);probe.clear();
++   ActivityController<MainActivity> ac=Robolectric.buildActivity(MainActivity.class).setup();
++   ServiceController<GuardService> ctrl=Robolectric.buildService(GuardService.class).create();s=ctrl.get();
++   AlertDialog d=null;
++   try {
++     FocusStore.Companion.get(s).getPrefs().edit().putBoolean("consented",true).putBoolean("protection_enabled",true).commit();
++     ac.get().showProtectionDiagnostics();d=ShadowAlertDialog.getLatestAlertDialog();assertNotNull(d);View dialog=d.getWindow().getDecorView();
++     View start=text(dialog,"Start local test");assertNotNull(start);assertTrue(start.performClick());assertSame(GuardProbeReason.WAITING,probe.getLatest());
++     shadowOf(s.getSystemService(PowerManager.class)).setIsInteractive(true);put(null,"current",s);put(null,"connected",true);
++     put(s,"observed",TARGET);put(s,"byPkg",Collections.singletonMap(TARGET,Collections.singletonList(clip)));put(s,"subscriptionKnown",true);put(s,"granularListening",true);
++     ((ShadowAccessibilityService)shadowOf(s)).setWindows(Collections.singletonList(win(node(null,41,node("reel_watch_player",41),node(null,98)))));
++     Method eval=GuardService.class.getDeclaredMethod("evaluate",boolean.class,boolean.class,boolean.class,boolean.class);eval.setAccessible(true);eval.invoke(s,false,true,false,false);
++     String reason=candidate?"SELECTIVE_STRUCTURE_INCOMPLETE":"SCREEN_NOT_MATCHED";assertEquals(reason,probe.getLatest().name());
++     d.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
++     assertNotNull(text(dialog,"Last test result"));assertNotNull(text(dialog,probe.getLatest().getMessage()));
++     assertNotNull(text(dialog,"No current interruption is verified. Rules may act only when reliable window evidence is available."));
++     View stop=text(dialog,"Stop and clear test");assertNotNull(stop);assertTrue(stop.performClick());assertNull(probe.getLatest());
++     assertNotNull(text(dialog,"Entry test off"));assertNull(text(dialog,"Last test result"));
++     System.out.println("PASS API"+Build.VERSION.SDK_INT+" real diagnostic controls: Start -> compiled incomplete screen -> Refresh/result, independent live status -> Stop and clear");
++   }finally{if(d!=null)d.dismiss();probe.clear();put(null,"current",null);put(null,"connected",false);ctrl.destroy();ac.pause().stop().destroy();}
++ }
++ @Test public void compiledDecisions()throws Exception{
++   RECT=new Rect(0,0,360,600);
++   ServiceController<GuardService> ctrl=Robolectric.buildService(GuardService.class).create();s=ctrl.get();
++   try {
++     FocusStore.Companion.get(s).getPrefs().edit().putBoolean("consented",true).putBoolean("protection_enabled",true).commit();
++     shadowOf(s.getSystemService(PowerManager.class)).setIsInteractive(true);
++     put(null,"connected",true);put(null,"current",s);
++     eval=GuardService.class.getDeclaredMethod("evaluate",boolean.class,boolean.class,boolean.class,boolean.class);eval.setAccessible(true);
++     String incomplete=candidate?"SELECTIVE_STRUCTURE_INCOMPLETE":"SCREEN_NOT_MATCHED";
++     sample("ordinary long video",node(null,41,node("watch_player",41)),true,false,true,"SCREEN_NOT_MATCHED");
++     sample("unrecognized complete screen is NOT an affirmative allowed view",node(null,41,node("unknown_fixture",41)),true,false,true,"SCREEN_NOT_MATCHED");
++     sample("incomplete mixed window, apparent player present",node(null,41,node("reel_watch_player",41),node(null,98)),true,false,true,incomplete);
++     AccessibilityNodeInfo[] cs=new AccessibilityNodeInfo[96];for(int i=0;i<cs.length;i++)cs[i]=node(null,41);
++     sample("declared tree exceeds node bound",node(null,41,cs),true,false,true,incomplete);
++     AccessibilityNodeInfo deep=node(null,41);for(int i=0;i<13;i++)deep=node(null,41,deep);
++     sample("tree exceeds depth bound",deep,false,true,true,incomplete);
++     sample("departure/non-entry cannot overwrite remembered result",node(null,41,node(null,98)),false,false,true,"WAITING");
++     sample("probe off remains empty even for incomplete tree",node(null,41,node(null,98)),true,false,false,"OFF");
++     sample("fresh normal control after incomplete screen",node(null,41,node("watch_player",41)),false,true,true,"SCREEN_NOT_MATCHED");
++     sample("wrong root/window is a separate failure",node(null,98),true,false,true,"WINDOW_ID_MISMATCH");
++     // Seed a historical positive only to test evidence retention (not a real overlay attachment).
++     probe.begin();probe.record(GuardProbeReason.OVERLAY_ATTACHED,true);
++     ((ShadowAccessibilityService)shadowOf(s)).setWindows(Collections.singletonList(win(node(null,41,node(null,98)))));
++     put(s,"observed",TARGET);put(s,"subscriptionKnown",true);put(s,"granularListening",true);
++     eval.invoke(s,false,false,false,false);
++     assertSame("non-entry partial sample cannot overwrite prior attachment",GuardProbeReason.OVERLAY_ATTACHED,probe.getLatest());
++     probe.inconclusiveSelectiveRecheck();
++     assertSame("unproven later window cannot erase prior attachment",GuardProbeReason.OVERLAY_ATTACHED,probe.getLatest());
++     ((ShadowAccessibilityService)shadowOf(s)).setWindows(Collections.singletonList(win(node(null,41,node(null,98)))));
++     put(s,"observed",TARGET);put(s,"subscriptionKnown",true);put(s,"granularListening",true);
++     eval.invoke(s,false,false,true,false);
++     assertEquals("proven new window with incomplete content IS a new result",incomplete,probe.getLatest().name());
++     probe.clear();assertNull(probe.getLatest());probe.begin();assertSame(GuardProbeReason.WAITING,probe.getLatest());probe.clear();
++     cases+=4;System.out.println("PASS API"+Build.VERSION.SDK_INT+" historical attached (injected) survives nonentry and uncertain departure; new target signal replaces it; clear/restart resets");
++     AccessibilityNodeInfo player=node("reel_watch_player",41);
++     assertTrue("positive policy unchanged",GranularClassifier.INSTANCE.classify(node(null,41,player),RECT,TARGET,Collections.singletonList(clip)).getClip());
++     System.out.println("PASS API"+Build.VERSION.SDK_INT+" positive same-window player matched in direct classifier control; no overlay claim");
++     System.out.println("CASES "+(cases+1)+" synthetic checks");
++   }finally{probe.clear();put(null,"connected",false);put(null,"current",null);ctrl.destroy();}
++ }
++}
+--- /dev/null
++++ b/tests/qa-round08/diagnostic/StructureReadQA.kt
+@@ -0,0 +1,32 @@
++package com.shaanguard.studyfocus
++import android.graphics.Rect
++import android.view.accessibility.AccessibilityNodeInfo as N
++
++/** Run on the precise classifier with instrumented synthetic nodes, no Android or retail data. */
++private val full=Rect(0,0,500,900)
++private val p=GranularClassifier.YOUTUBE
++private val rules=listOf(Rule(id=1L,packageName=p,mode="SHORTS"))
++private fun n(id:String?=null,children:List<N?> = emptyList(),w:Int=41)=
++    N(p,id?.let{"$p:id/$it"},full,children,windowId=w,raw="should-not-be-read")
++fun main(){
++ var cases=0
++ fun checkTree(label:String, tree:N, incomplete:Boolean, positive:Boolean, childBudget:Int?=null) {
++   N.reads=0
++   val before=tree.childRequests
++   val scan=GranularClassifier.inspect(tree,full,p,rules)
++   check((scan==null)==incomplete && (scan?.clip==true)==positive && N.borrowed==0 && N.reads==0){label}
++   if(childBudget!=null)check(tree.childRequests-before==childBudget){label}
++   val match=GranularClassifier.classify(tree,full,p,rules)
++   check(match.clip==positive&&!match.home&&match.rule==null&&N.borrowed==0&&N.reads==0){label}
++   println("PASS $label: incomplete=$incomplete block=$positive unexpectedLabelReads=0 outstandingReferences=0");cases++
++ }
++ checkTree("inaccessible declared child; preceding player must not win",n(children=listOf(n("reel_watch_player"),null)),true,false,2)
++ checkTree("missing first child stops before later marker",n(children=listOf(null,n("reel_watch_player"))),true,false,1)
++ checkTree("wide tree stops before fetching children",n(children=List(96){n()}),true,false,0)
++ var chain=n("reel_watch_player");repeat(13){chain=n(children=listOf(chain))};checkTree("deep sample exceeds existing bound",chain,true,false)
++ checkTree("current dedicated player with mixed origin elsewhere",n(children=listOf(n("reel_watch_player"),n(w=56))),true,false)
++ checkTree("ordinary long video",n(children=listOf(n("watch_player"))),false,false)
++ checkTree("unknown blank surface remains no positive match",n(),false,false)
++ checkTree("consistent dedicated player",n(children=listOf(n("reel_watch_player"))),false,true)
++ println("TOTAL $cases synthetic classifier privacy/cleanup cases")
++}
+--- /dev/null
++++ b/tests/qa-round08/diagnostic/run-host.sh
+@@ -0,0 +1,9 @@
++#!/usr/bin/env bash
++set -eu
++d="$(cd "$(dirname "$0")" && pwd)";r="$(realpath "$d/../../..")"
++s="$r/app/src/main/java/com/shaanguard/studyfocus"
++k="${KOTLIN_CLI_JARS:?pinned Kotlin/stdlib directory}"
++lib="$(find "$k" -maxdepth 1 -name 'kotlin-stdlib-[0-9]*.jar' | head -1)"
++o="$(mktemp -d)";trap 'rm -f "$o/fixture.jar"; rmdir "$o"' EXIT
++java -XX:ActiveProcessorCount=2 -Xmx450m -cp "$k/*" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -no-reflect -no-stdlib -jvm-target 1.8 -classpath "$lib" -d "$o/fixture.jar" "$s/Core.kt" "$s/GranularClassifier.kt" "$r/tests/granular-fixtures/"{Node,Rect,Span,SpanColor}.kt "$d/StructureReadQA.kt"
++java -cp "$o/fixture.jar:$lib" com.shaanguard.studyfocus.StructureReadQAKt
+--- /dev/null
++++ b/tests/qa-round08/diagnostic/run.sh
+@@ -0,0 +1,18 @@
++#!/usr/bin/env bash
++set -eu -o pipefail
++here="$(cd "$(dirname "$0")" && pwd)"
++i="$(realpath "${FOCUS_QA_COMPILE_DIR:?absolute unsigned compiled dir}")"
++q="$(realpath "${FOCUS_ROBO_QA_HOME:?Robolectric deps and android dir}")"
++t="$(realpath "${FOCUS_TOOLCHAIN:?pinned Android and Kotlin tools}")"
++o="${FOCUS_QA_OUTPUT_DIR:?new output dir}"
++[[ "$o" = /* && ! -e "$o" ]] || exit 2
++mkdir "$o"
++cp="$(printf '%s:' "$q"/deps/*.jar)$t/kotlin/kotlin-stdlib-2.1.20.jar:$i/app.jar:$t/sdk/platforms/android-35/android.jar"
++[ "$#" -gt 0 ] || set -- 30 35
++for api in "$@"; do
++ w="$o/api-$api";mkdir -p "$w/src" "$w/classes/com/android/tools"
++ sed "s/sdk=30,/sdk=$api,/" "$here/SelectiveDiagnosticQA.java" >"$w/src/SelectiveDiagnosticQA.java"
++ printf '%s\n' "android_merged_manifest=$i/staged/AndroidManifest.xml" "android_merged_resources=$i/staged/res" "android_merged_assets=$i/staged/assets" "android_resource_apk=$i/resources.apk" "android_custom_package=com.shaanguard.studyfocus.calm.preview.lab" >"$w/classes/com/android/tools/test_config.properties"
++ java -m jdk.compiler/com.sun.tools.javac.Main -proc:none -cp "$cp" -d "$w/classes" "$w/src/SelectiveDiagnosticQA.java"
++ java -XX:ActiveProcessorCount=2 -Xmx780m -Djava.awt.headless=true -Drobolectric.offline=true -Drobolectric.dependency.dir="$q/android" -Dround08.candidate="${FOCUS_QA_CANDIDATE:-true}" -cp "$w/classes:$cp" org.junit.runner.JUnitCore SelectiveDiagnosticQA | tee "$w/junit.txt"
++done

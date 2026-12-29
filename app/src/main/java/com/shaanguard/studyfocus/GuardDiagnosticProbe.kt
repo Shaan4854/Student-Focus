@@ -19,6 +19,7 @@ internal enum class GuardProbeReason(val message: String) {
     INACTIVE_RULE("No rule due for the evaluated app"),
     CONTENT_EVENTS_UNAVAILABLE("Screen-change event subscription could not be configured"),
     SELECTIVE_RECHECK_INCONCLUSIVE("Selective recheck could not confirm the app window; transition or departure possible"),
+    SELECTIVE_STRUCTURE_INCOMPLETE("Could not check enough of this screen reliably; selective blocking was skipped for this check"),
     SCREEN_NOT_MATCHED("This screen check found no selective interruption due"),
     RULE_NOT_MATCHED("No due condition matched this screen or usage sample"),
     POLICY_CHANGED("Rule boundary changed during evaluation"),
