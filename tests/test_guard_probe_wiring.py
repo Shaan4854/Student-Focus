@@ -35,7 +35,7 @@ class ProbeWiring(unittest.TestCase):
 
     def test_all_failure_predicates_fail_open(self):
         proof=between("private fun proof(", "private fun evaluate(")
-        for token in ("NO_WINDOWS","WINDOW_COUNT","FOREIGN_OVERLAY","SYSTEM_OR_KEYBOARD","NOT_FOCUSED","ROOT_UNAVAILABLE","PACKAGE_MISMATCH","UNSAFE_BOUNDS"):
+        for token in ("NO_WINDOWS","WINDOW_COUNT","FOREIGN_OVERLAY","SYSTEM_OR_KEYBOARD","NOT_FOCUSED","ROOT_UNAVAILABLE","PACKAGE_MISMATCH","WINDOW_ID_MISMATCH","UNSAFE_BOUNDS"):
             self.assertIn("return reject(GuardProbeReason."+token+")",proof)
         self.assertIn("GuardDiagnosticProbe.record(reason,probeEntry); return null",proof)
         self.assertRegex(G,r"if \(window == null\) \{[\s\S]*?inconclusiveSelectiveRecheck\(\)\s*forget\(\)\s*if \(allowRecovery\) retryWindowOnce\(pkg, awaitSignal = targetSignal && granular\)\s*return")

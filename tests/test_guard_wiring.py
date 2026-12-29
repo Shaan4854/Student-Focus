@@ -13,6 +13,18 @@ class GuardWiring(unittest.TestCase):
         self.assertEqual(X.get(A+'notificationTimeout'),'0')
         self.assertNotIn(A+'canPerformGestures',X.attrib)
         self.assertNotIn(A+'canTakeScreenshot',X.attrib)
+    def test_wake_and_required_callback_failure_are_fail_open(self):
+        gate=S[S.index("private fun allowed()"):S.index("private fun reload()")]
+        self.assertIn('private fun allowed() = try {',gate)
+        self.assertIn('store.prefs.getBoolean("consented",false) && store.prefs.getBoolean("protection_enabled",false)',gate)
+        self.assertEqual(gate.count('catch (_: RuntimeException) { false }'),2)
+        self.assertIn('addAction(Intent.ACTION_SCREEN_ON)',S)
+        self.assertIn('if (!connected || current?.receiver !== this) return',S)
+        self.assertIn('if (!main.postDelayed(check,1L)) forget()',S)
+        self.assertIn('if (next != Long.MAX_VALUE && !main.postDelayed(check,',S)
+        self.assertIn('if (!runCatching { main.postDelayed(inspect,',S)
+        stop=S[S.index('private fun stopInternal()'):S.index('private fun healthChanged()')]
+        self.assertLess(stop.index('forget(); main.removeCallbacksAndMessages(null)'),stop.index('healthChanged()'))
     def test_no_injected_actions_or_private_text(self):
         for token in ['dispatchGesture','performGlobalAction','performAction(','event.source','event.text','e.text','n.text','n.contentDescription','takeScreenshot','WakeLock','FLAG_KEEP_SCREEN_ON']:
             self.assertNotIn(token,S+'\n'+G)
@@ -26,7 +38,7 @@ class GuardWiring(unittest.TestCase):
         self.assertIn('!r.intersect(left,top,dm.widthPixels-right,dm.heightPixels-bottom)',S)
     def test_system_surfaces_exit(self):
         self.assertIn('it.type == Win.TYPE_INPUT_METHOD',S)
-        self.assertIn('getSystemService(KeyguardManager::class.java).isKeyguardLocked',S)
+        self.assertIn('getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == false',S)
         self.assertIn('if (intent?.action == Intent.ACTION_SCREEN_OFF) forget()',S)
         self.assertIn('GuardEdges.candidate(apps.size,w.isFocused,w.isInPictureInPictureMode)',S)
     def test_stale_touch_fallback(self):
@@ -55,7 +67,7 @@ class GuardWiring(unittest.TestCase):
         self.assertEqual(S.count('SessionStore.snapshot(this)'),1)
         self.assertNotIn('SessionStore.active(this)',S)
         self.assertNotIn('SessionStore.nextBoundaryMs(this)',S)
-        self.assertIn('spent >= next',S); self.assertIn('dismiss(); main.postDelayed(check,1L); return',S)
+        self.assertIn('spent >= next',S); self.assertIn('dismiss(); if (!main.postDelayed(check,1L)) forget(); return',S)
     def test_strict_work_phase_stays_opt_in_and_uses_existing_deadline(self):
         self.assertIn('store.prefs.getBoolean(StrictFocus.PREF, false)',S)
         self.assertIn('if (focusScoped || strictRequested) SessionStore.snapshot(this)',S)

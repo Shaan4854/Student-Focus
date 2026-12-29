@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
 # Build fresh unsigned package, then sign using a private local key (not included in source).
 set -eu -o pipefail
+# This source-only branch contains an unshipped one-way ledger migration.
+# Historical version metadata and signing checks below are not a release authorization.
+echo 'Source-only candidate: signing is disabled. Use tools/compile-only.sh for internal QA; a reviewed successor version and migration gate are required.' >&2
+exit 78
+
 P="$(cd "$(dirname "$0")/.." && pwd)"; T="${FOCUS_TOOLCHAIN:-$(dirname "$P")/studyfocus-toolchain}"
 S="${ANDROID_SDK_ROOT:-$T/sdk}"; B="$S/build-tools/35.0.0"; A="$S/platforms/android-35/android.jar"; K="${KOTLIN_LIB_DIR:-$T/kotlin}"
 O="$P/build"; W="$(mktemp -d "$P/.focus-build.XXXXXX")"; trap 'rm -rf -- "$W"' EXIT

@@ -66,23 +66,30 @@ class ReleaseVariants(unittest.TestCase):
                         self.assertEqual(labels.find(".//string[@name='app_name']").text,"Student Focus Lab RC")
                         self.assertTrue(identity.endswith(".lab"))
 
-    def test_missing_signing_material_is_not_recreated(self):
-        # This isolated harness has neither a source tree nor signing material. The
-        # default build must fail before staging or attempting to generate a new key.
+    def test_source_only_build_never_reaches_signing_preparation(self):
+        # This branch changes the same on-device ledger schema and inherits old
+        # release identities. Every legacy variant must refuse BEFORE writing,
+        # checking key custody, or invoking compiler/staging commands.
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp)
             tools=root/"tools"
             tools.mkdir()
             shutil.copyfile(ROOT/"tools/build.sh",tools/"build.sh")
-            env={k:v for k,v in os.environ.items() if not k.startswith("FOCUS_KEY")}
-            for variant,reason in [("lab-candidate","Existing Lab RC signer unavailable"),("calm-preview","Calm Preview signer unavailable")]:
-                env.update(FOCUS_VARIANT=variant,FOCUS_TOOLCHAIN=str(root/"absent-toolchain"))
-                result=subprocess.run(["bash",str(tools/"build.sh")],capture_output=True,text=True,env=env)
-                with self.subTest(variant=variant):
-                    self.assertNotEqual(result.returncode,0)
-                    self.assertIn(reason,result.stderr)
-                    self.assertFalse((root/"absent-toolchain").exists())
-                    self.assertFalse(list((root/"build").rglob("*.apk")))
+            base={k:v for k,v in os.environ.items()
+                  if not k.startswith("FOCUS_KEY") and k!="FOCUS_VARIANT"}
+            for variant in [None, *PACKAGES]:
+                for sentinel in [None, str(root/"nonexistent-key.p12")]:
+                    env={**base, "FOCUS_TOOLCHAIN": str(root/"absent-toolchain")}
+                    if variant is not None:
+                        env["FOCUS_VARIANT"]=variant
+                    if sentinel is not None:
+                        env["FOCUS_KEYSTORE"]=sentinel
+                    with self.subTest(variant=variant, supplied=sentinel is not None):
+                        result=subprocess.run(["bash",str(tools/"build.sh")],
+                            capture_output=True,text=True,env=env)
+                        self.assertEqual(result.returncode,78)
+                        self.assertIn("Source-only candidate: signing is disabled",result.stderr)
+                        self.assertEqual({p.name for p in root.iterdir()},{"tools"})
 
     def test_source_export_keeps_every_scene_and_feature_map(self):
         with tempfile.TemporaryDirectory() as tmp:

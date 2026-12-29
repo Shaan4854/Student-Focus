@@ -3,8 +3,8 @@
 These are host stubs, not Android compositor calls. No live OEM/package evidence."""
 from pathlib import Path
 import argparse,re,tempfile,subprocess
-p=argparse.ArgumentParser();p.add_argument("--kotlin",type=Path,required=True);a=p.parse_args()
-root=Path(__file__).resolve().parents[1]/"app/src/main/java/com/shaanguard/studyfocus"
+p=argparse.ArgumentParser();p.add_argument("--kotlin",type=Path,required=True);p.add_argument("--source",type=Path,default=Path(__file__).resolve().parents[1]);a=p.parse_args()
+root=a.source/"app/src/main/java/com/shaanguard/studyfocus"
 s=(root/"GuardService.kt").read_text()
 fn=s[s.index("    private data class WindowProof"):s.index("    private fun evaluate(")]
 edge=(root/"GranularClassifier.kt").read_text()
@@ -24,7 +24,7 @@ class Rect(var left:Int=0,var top:Int=0,var right:Int=0,var bottom:Int=0) {
 }
 const val TARGET="fixture.target"
 const val OWN="fixture.own"
-class Node(val packageName:String?,val bounds:Rect=Rect(0,0,900,1600)){
+class Node(val packageName:String?,val bounds:Rect=Rect(0,0,900,1600),val windowId:Int=1){
     var recycles=0
     fun recycle(){recycles++}
     fun getBoundsInScreen(r:Rect){r.assign(bounds)}
@@ -32,7 +32,7 @@ class Node(val packageName:String?,val bounds:Rect=Rect(0,0,900,1600)){
 class Win(
     val type:Int=TYPE_APPLICATION,val isFocused:Boolean=true,val isActive:Boolean=true,
     val isInPictureInPictureMode:Boolean=false,val root:Node?=Node(TARGET),
-    val bounds:Rect=Rect(0,0,900,1600)
+    val bounds:Rect=Rect(0,0,900,1600),val id:Int=1
 ){
     companion object {const val TYPE_APPLICATION=1;const val TYPE_INPUT_METHOD=2;const val TYPE_ACCESSIBILITY_OVERLAY=4}
     var recycles=0
@@ -46,7 +46,8 @@ class Manager {val defaultDisplay=Display();val maximumWindowMetrics=Metrics()}
 class Rule
 object GranularClassifier{
     data class Match(val clip:Boolean=false)
-    fun classify(root:Node,r:Rect,pkg:String,checks:List<Rule>)=Match()
+    var calls=0
+    fun classify(root:Node,r:Rect,pkg:String,checks:List<Rule>):Match {calls++;return Match()}
 }
 object GuardEdges {
 ''' + edge + r'''
@@ -57,7 +58,7 @@ class Harness {
     var windows:List<Win>?=null
     fun dp(n:Int)=n
 ''' + fn + r'''
-    fun prove(capture:Boolean):Boolean = proof(TARGET,emptyList(),capture)!=null
+    fun prove(capture:Boolean,selective:Boolean=false):Boolean = proof(TARGET,if(selective) listOf(Rule()) else emptyList(),capture)!=null
 }
 fun main(){
     var count=0
@@ -94,6 +95,26 @@ fun main(){
     t(listOf(Win(),Win(type=Win.TYPE_ACCESSIBILITY_OVERLAY,root=Node(OWN))),true,null)
     t(listOf(Win(),Win(type=Win.TYPE_ACCESSIBILITY_OVERLAY,isFocused=false,isActive=false,root=Node("fixture.other"))),true,null)
     println("Exact production proof routing with synthetic windows: 17 cases, $count assertions passed (not device QA)")
+    var originPassed=0;var originFailed=0
+    fun origin(rootId:Int,wId:Int,selective:Boolean,shouldProve:Boolean) {
+        val node=Node(TARGET,windowId=rootId);val w=Win(root=node,id=wId)
+        val h=Harness();h.windows=listOf(w);GranularClassifier.calls=0
+        GuardDiagnosticProbe.begin()
+        val result=h.prove(true,selective)
+        val reason=GuardDiagnosticProbe.latest?.name
+        val calls=if(shouldProve&&selective)1 else 0
+        val ok=result==shouldProve&&reason==(if(shouldProve)"WAITING" else "WINDOW_ID_MISMATCH")&&
+            GranularClassifier.calls==calls&&node.recycles==1&&w.recycles==1
+        if(ok)originPassed++ else originFailed++
+        println("${if(ok)"PASS" else "FAIL"} root/window origin root=$rootId window=$wId selective=$selective proved=$result reason=$reason classifierCalls=${GranularClassifier.calls}")
+    }
+    for(selective in listOf(false,true)){
+        origin(31,31,selective,true)
+        origin(32,31,selective,false)
+        origin(-1,31,selective,false)
+    }
+    println("ROOT WINDOW ORIGIN: pass=$originPassed fail=$originFailed; exact production proof, synthetic window inputs")
+    check(originFailed==0)
 }
 '''
 with tempfile.TemporaryDirectory() as d:

@@ -61,7 +61,7 @@ class Queue {
     val work=ArrayDeque<()->Unit>()
     fun execute(f:()->Unit){ work.addLast(f) }
     fun post(f:()->Unit){ work.addLast(f) }
-    fun postDelayed(f:()->Unit,ms:Long) { /* Fixture does not need the delayed resume callback. */ }
+    fun postDelayed(f:()->Unit,ms:Long):Boolean { /* Fixture does not need the delayed resume callback. */ return true }
     fun drain(){while(work.isNotEmpty()) work.removeFirst().invoke()}
 }
 class Harness {
@@ -72,6 +72,7 @@ class Harness {
     val delayStarts=mutableMapOf<Long,Long>()
     val check = { }
     fun dismiss(){}
+    fun forget(){invalidateUsage();dismiss()}
     fun listenGranular(enable:Boolean){}
     fun evaluate(){}
 """

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Narrow v3 migration source gate; older v1/v2 fixtures and non-DDL code remain frozen."""
+"""Narrow v3 migration source gate; fixtures and non-export, non-DDL code remain frozen."""
 import hashlib,re,sqlite3,sys
 from pathlib import Path
 root=Path(sys.argv[1])
@@ -8,7 +8,11 @@ s=(root/'app/src/main/java/com/shaanguard/studyfocus/SessionStore.kt').read_text
 prefix=s.index('    private class Ledger(')
 suffix=s.index('    private var ledger:Ledger?',prefix)
 outside=s[:prefix]+s[suffix:]
-assert hashlib.sha256(outside.encode()).hexdigest()=='4cbdff40f0c6212546eff94e2ac9547e37a31398f484579b90b5420993966a60', 'unreviewed behavioral source outside the approved Ledger schema change'
+# Round06 separately reviewed the archive recovery tail; the original
+# non-DDL prefix is byte-identical to the Round05 predecessor.
+export_mark=outside.index('    /** Export completed timer records and plans; deliberately no system app usage or app rules. */')
+assert hashlib.sha256(outside[:export_mark].encode()).hexdigest()=='c9824a6e6e482ad7312493a9594c429c2a257f607ed8ad5cdd35974a0040478d', 'unreviewed behavior outside Ledger and approved archive tail'
+assert hashlib.sha256(outside[export_mark:].encode()).hexdigest()=='e78775d523176d1c14322de9d107cb1c6fa9ced2ea59635c2104595c6530bd1d', 'unreviewed archive tail change'
 assert 'SQLiteOpenHelper(c,"study_ledger_v1.db",null,3)' in s
 old_v1=(here/'legacy-ledger-v1.sql').read_text()
 old_v2=(here/'legacy-ledger-v2.sql').read_text()
@@ -40,4 +44,4 @@ expected_migration=[
 ]
 actual_migration=re.findall(r'db.execSQL\("((?:ALTER|INSERT|DROP) [^"]+)"\)',s[prefix:suffix])
 assert actual_migration==expected_migration
-print('Narrow source gate passed: v3 only changes planner ID allocation and explicit migration; no other SessionStore code or v1/v2 fixtures changed.')
+print('Narrow source gate passed: v3 planner identity/migration and separately reviewed Round06 archive tail only; all other SessionStore code and v1/v2 fixtures remain frozen.')

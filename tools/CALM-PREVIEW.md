@@ -1,5 +1,7 @@
 # Student Focus Calm Preview
 
+> **Source-only branch: the historical .2 identity below is only a reference to the delivered APK. The current code changes the ledger schema and cannot be rebuilt as .2; all signed variants are disabled.** See [compile-only and forward recovery gate](SOURCE-ONLY-QA.md).
+
 This is an independent, offline sideload build for trying the calmer Today screen. The **Lab RC** package and certificate cannot be replaced by this track. It is not a Play Store build, official Regain client or claim of physical-device qualification.
 
 | Field | Calm Preview |
@@ -23,9 +25,9 @@ The test signing key is private, is not bundled here, and is distinct from the L
 
 The existing Lab RC study export is a readable partial journal, not an importable system backup. Never depend on a different package having your old data. No planned migration or in-place Lab RC upgrade is implied.
 
-## Build and check the package
+## Historical delivered .2 package build/check (not a current release instruction)
 
-Use the pinned SDK/Kotlin bootstrap described in [BUILD.md](BUILD.md). On the authorized build host containing the matching preview key, set `FOCUS_TOOLCHAIN` and run:
+Use the pinned SDK/Kotlin bootstrap described in [BUILD.md](BUILD.md). The earlier .2 release procedure on an authorized host is reproduced as a historical reference only. Do not execute it on this source-only branch:
 
 ```sh
 FOCUS_VARIANT=calm-preview bash tools/build.sh

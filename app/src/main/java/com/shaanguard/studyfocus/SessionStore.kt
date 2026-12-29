@@ -472,7 +472,11 @@ object SessionStore {
         loaded=true;cached=null;notifyChange(c)
     }
     /** Export completed timer records and plans; deliberately no system app usage or app rules. */
-    @Synchronized fun exportJson(c:Context):String {
+    @Synchronized fun exportJson(c:Context):String = exportRecords(c).json
+
+    internal data class ExportedRecords(val json:String,val hasWarnings:Boolean)
+    /** Recovery must not depend on parsing an otherwise readable stored date. */
+    @Synchronized internal fun exportRecords(c:Context):ExportedRecords {
         snapshot(c)
         val j=JSONArray()
         db(c).rawQuery("SELECT start,ended,day,subject,mode,study,result FROM journal ORDER BY ended,rowid",null).use{
@@ -481,9 +485,25 @@ object SessionStore {
                 .put("work_timer_ms",it.getLong(5)).put("result",it.getString(6)))
         }
         val p=JSONArray()
-        plans(c).forEach{p.put(JSONObject().put("subject",it.subject).put("exam_day",it.day.toString()).put("study_block_minutes",it.goalMinutes))}
+        var invalidExamDays=0
+        // The legacy schema accepts non-null date TEXT. Validate for a warning,
+        // but keep the exact recorded value even when it cannot form a LocalDate.
+        // Do not rewrite/drop a stored plan or hide unreadable database errors.
+        db(c).rawQuery("SELECT subject,day,goal FROM plans ORDER BY day,id",null).use {
+            while(it.moveToNext()){
+                val day=it.getString(1)
+                try{LocalDate.parse(day)}catch(_:java.time.format.DateTimeParseException){invalidExamDays++}
+                p.put(JSONObject().put("subject",it.getString(0)).put("exam_day",day).put("study_block_minutes",it.getInt(2)))
+            }
+        }
         val w=JSONArray()
         timetable(c).forEach{w.put(JSONObject().put("subject",it.subject).put("iso_weekday",it.weekday).put("start_local_minute",it.atMinute).put("duration_minutes",it.length))}
-        return JSONObject().put("weekly_blocks",w).put("format","study-focus-ledger-v2").put("exported_at",Instant.now().toString()).put("sessions",j).put("exam_plans",p).toString(2)
+        val archive=JSONObject().put("weekly_blocks",w).put("format","study-focus-ledger-v2").put("exported_at",Instant.now().toString()).put("sessions",j).put("exam_plans",p)
+        // The usual v2 payload is unchanged. Add recovery information only
+        // for abnormal, readable values; no record identifiers or private text.
+        if(invalidExamDays>0)archive.put("warnings",JSONArray().put(JSONObject()
+            .put("code","invalid_exam_day").put("count",invalidExamDays)
+            .put("message","Some stored exam dates are invalid. Original values were kept.")))
+        return ExportedRecords(archive.toString(2),invalidExamDays>0)
     }
 }

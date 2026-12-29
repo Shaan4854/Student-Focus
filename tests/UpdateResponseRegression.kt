@@ -55,6 +55,16 @@ fun main() {
     available(feed(item("0.9.2",preview,state="new")),preview,null,"incomplete asset upload")
     available(feed(item("0.9.2",preview,size=0)),preview,null,"empty asset")
     available(feed(item("0.9.2",preview,size=-1)),preview,null,"negative size asset")
+    // Release metadata must be typed, not coerced from strings or fractions.
+    available(item("0.9.2",original).put("draft","false").toString(),original,null,"draft string rejected")
+    available(item("0.9.2",original).put("prerelease","false").toString(),original,null,"prerelease string rejected")
+    available(feed(item("0.9.2",preview).apply{remove("prerelease")}),preview,null,"preview requires prerelease boolean")
+    fun malformedSize(value:Any)=item("0.9.2",preview).apply{getJSONArray("assets").getJSONObject(0).put("size",value)}
+    available(feed(malformedSize("1")),preview,null,"size string rejected")
+    available(feed(malformedSize(1.5)),preview,null,"fractional size rejected")
+    available(feed(malformedSize(true)),preview,null,"boolean size rejected")
+    available(feed(item("0.3.1",preview,size=2147483648L)),preview,"0.3.1","positive long accepted")
+    available(feed(item("0.4.0",preview).put("draft","false"),item("0.3.9",preview)),preview,"0.3.9","invalid higher release not selected")
     available("[]",preview,null,"empty repo releases")
     available(feed(JSONObject().put("tag_name","v999.0.0")),preview,null,"missing metadata defaults closed")
     for(bad in listOf("", "{", "<html>gateway error</html>", "{}")) {

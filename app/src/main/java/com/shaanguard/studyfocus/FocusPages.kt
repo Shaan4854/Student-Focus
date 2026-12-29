@@ -191,7 +191,9 @@ object FocusPages {
             appliedThrough=if(pickedPeriod==0)null else today
             page(0)
         })
-        if(SessionStore.retentionDeferred(a)||FocusStore.get(a).retentionDeferred())body.addView(u.text("Automatic expiry is deferred while device time is uncertain. Export or delete records yourself.",13,u.muted))
+        val protectionRetention=runCatching{FocusStore.get(a).retentionDeferred()}.getOrNull()
+        if(SessionStore.retentionDeferred(a)||protectionRetention==true)body.addView(u.text("Automatic expiry is deferred while device time is uncertain. Export or delete records yourself.",13,u.muted))
+        if(protectionRetention==null)body.addView(u.text("Intervention retention status unavailable. Study records are separate.",13,u.muted))
         u.gap(body,6);body.addView(label);body.addView(list);body.addView(focusActions(u,newer,older))
         page(0)
         AlertDialog.Builder(a).setTitle("Study history").setView(scroll).setPositiveButton("Close",null).show()
@@ -1380,11 +1382,14 @@ object FocusPages {
             body.addView(selectPeriod)
         }else body.addView(segmented(u,listOf("Today","7 days","Month"),1){breakdown(it)})
         body.addView(summary);breakdown(1)
-        val activeDays=daily.values.count{it>0L};val interv=FocusStore.get(a).interventionCountToday()
+        val activeDays=daily.values.count{it>0L}
+        val interv=runCatching{FocusStore.get(a).interventionCountToday()}.getOrNull()
         u.gap(body,9)
         val meter=panel(u);u.material(meter,u.lime,u.skinRound,specular=.78f,grain=.47f);meter.addView(u.text("$activeDays / 7",26,u.deep,750))
         meter.addView(u.text("Days with logged work",13,u.deep,550))
-        val stops=panel(u);u.material(stops,u.peach,u.skinRound,specular=.75f,grain=.43f);stops.addView(u.text("$interv",26,u.deep,750))
+        val stops=panel(u);u.material(stops,u.peach,u.skinRound,specular=.75f,grain=.43f)
+        if(interv!=null)stops.addView(u.text("$interv",26,u.deep,750))
+        else stops.addView(u.text("Unavailable",19,u.deep,700))
         stops.addView(u.text("Interventions today",13,u.deep,550))
         body.addView(focusActions(u,meter,stops))
         u.gap(body,10)
@@ -1396,7 +1401,7 @@ object FocusPages {
         if(total==0L){u.gap(reward,8);reward.addView(u.action("Start a focus block",false){a.navigate("focus")})}
         body.addView(reward)
         u.gap(body,9)
-        body.addView(focusActions(u,u.action("History",false){history(a)},u.action("Badges",false){a.badges(daily,FocusStore.get(a).rules())}))
+        body.addView(focusActions(u,u.action("History",false){history(a)},u.action("Badges",false){a.badges(daily,runCatching{FocusStore.get(a).rules()}.getOrNull())}))
         u.section(body,"Recent sessions")
         if(journal.isEmpty()){u.gap(body,9);body.addView(u.text("No finished sessions yet. Start a session in Focus; it appears here when it ends.",15,u.muted))}
         val tf=DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT)
@@ -1404,12 +1409,15 @@ object FocusPages {
             u.lineItem(body,e.subject,"${e.day} · ${tm.format(tf)} · ${e.mode} · ${amount(e.study)} work · ${e.result}"+if(e.clockChanged)" · device time changed" else "")
         }
         u.section(body,"Distraction pauses")
-        val counts=FocusStore.get(a).interventionHistory()
-        val values=daily.keys.map{(counts[it]?:0).toLong()}
-        body.addView(WeekSparks(a,values,u.accent,u.soft).apply{
-            contentDescription=daily.keys.zip(values).joinToString{(day,count)->"$day, $count"}
-        },LinearLayout.LayoutParams(W,u.dp(54)))
-        body.addView(u.text("${values.sum()} interventions in 7 days · oldest to newest. Not linked to particular study sessions.",14,u.muted))
+        val counts=runCatching{FocusStore.get(a).interventionHistory()}.getOrNull()
+        if(counts==null)body.addView(u.text("Intervention history unavailable. Study records are separate.",14,u.muted))
+        else{
+            val values=daily.keys.map{(counts[it]?:0).toLong()}
+            body.addView(WeekSparks(a,values,u.accent,u.soft).apply{
+                contentDescription=daily.keys.zip(values).joinToString{(day,count)->"$day, $count"}
+            },LinearLayout.LayoutParams(W,u.dp(54)))
+            body.addView(u.text("${values.sum()} interventions in 7 days · oldest to newest. Not linked to particular study sessions.",14,u.muted))
+        }
         u.section(body,"App usage today")
         val usageBody=u.column();body.addView(usageBody)
         u.gap(usageBody,8)
@@ -1467,12 +1475,18 @@ object FocusPages {
         if(uri.scheme!="content"){notice(a,"Choose a file via Android’s document picker.");return true}
         val ctx=a.applicationContext
         Thread({
-            val ok=runCatching{
-                val bytes=SessionStore.exportJson(ctx).toByteArray(Charsets.UTF_8)
+            val exported=runCatching{
+                val archive=SessionStore.exportRecords(ctx)
+                val bytes=archive.json.toByteArray(Charsets.UTF_8)
                 val stream=ctx.contentResolver.openOutputStream(uri,"wt")?:error("No output stream")
                 stream.use{it.write(bytes);it.flush()}
-            }.isSuccess
-            Handler(Looper.getMainLooper()).post{Toast.makeText(ctx,if(ok)"Study records exported." else "Export failed. Choose another location and try again.",Toast.LENGTH_LONG).show()}
+                archive
+            }.getOrNull()
+            Handler(Looper.getMainLooper()).post{Toast.makeText(ctx,when{
+                exported==null->"Export failed. Choose another location and try again."
+                exported.hasWarnings->"Study records exported with warnings. Check the saved file."
+                else->"Study records exported."
+            },Toast.LENGTH_LONG).show()}
         },"focus-record-export").start()
         return true
     }

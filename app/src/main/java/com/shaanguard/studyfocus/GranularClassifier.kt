@@ -98,6 +98,7 @@ internal object GranularClassifier {
         if (!clipRequested && !homeRequested && fields.isEmpty()) return Match()
         val fieldId = if (fields.isEmpty()) null else if (bar != null) "$pkg:id/$bar" else "$YOUTUBE:id/channel_handle"
         val prefix = "$pkg:id/"
+        val rootWindowId = root.windowId
         val queue = ArrayDeque<Visit>()
         queue.add(Visit(Node.obtain(root), 0, null))
         var allocated = 1
@@ -117,6 +118,12 @@ internal object GranularClassifier {
                 val (control, depth, trustedLabelBounds) = queue.removeFirst()
                 try {
                     if (control.packageName?.toString() != pkg || !control.isVisibleToUser) continue
+                    // A same-target node must originate in this window. A stale/mixed
+                    // visible branch may hide contradictory context or contain an old
+                    // marker/label. Never consult its fields or descendants; the
+                    // selective proof is incomplete. Hidden/foreign branches remain
+                    // excluded, not traversed or treated as positive evidence.
+                    if (control.windowId != rootWindowId) return Match()
                     // Never inspect or act on sensitive/typing windows (including hardware keyboards).
                     if (control.isPassword || (control.isEditable && control.isFocused)) return Match()
                     val id = control.viewIdResourceName

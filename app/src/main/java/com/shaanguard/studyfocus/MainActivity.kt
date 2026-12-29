@@ -26,6 +26,10 @@ import java.util.concurrent.Executors
 class MainActivity : Activity() {
     private val store by lazy { FocusStore.get(this) }
     private val workers=Executors.newSingleThreadExecutor()
+    // Dialog identities are local to this Activity. A delayed callback from a
+    // dismissed/replaced editor must never write a different or duplicate rule.
+    private var activeRuleEditor:AlertDialog?=null
+    private var activeRuleConfirmation:AlertDialog?=null
     private var tab="today"
     private val tabs=listOf("today","rules","focus","plan","insights")
     private val pages=tabs+"settings"
@@ -528,8 +532,8 @@ class MainActivity : Activity() {
         }
         return b
     }
-    fun badges(week:Map<LocalDate,Long>,allRules:List<Rule>){
-        val minutesDone=week.values.sum()>=60_000;val days=week.values.count{it>=60_000};val enabled=allRules.count{it.enabled}
+    fun badges(week:Map<LocalDate,Long>,allRules:List<Rule>?){
+        val minutesDone=week.values.sum()>=60_000;val days=week.values.count{it>=60_000};val enabled=allRules?.count{it.enabled}
         val body=ui.column();ui.pad(body,18,5,18,14)
         fun badge(icon:String,name:String,info:String,earned:Boolean){
             val r=ui.horizontal();ui.pad(r,1,8);r.addView(ui.symbol(icon,ui.deep,if(earned)ui.lime else ui.lavender,42),LinearLayout.LayoutParams(ui.dp(42),ui.dp(42)))
@@ -537,7 +541,7 @@ class MainActivity : Activity() {
         }
         badge("spark","Ignition","File one minute of study this week.",minutesDone)
         badge("orbit","Constellation","Log a minute on three of the last seven days (${days.coerceAtMost(3)}/3).",days>=3)
-        badge("shield","Boundary keeper","Enable an app rule ($enabled enabled).",enabled>0)
+        badge("shield","Boundary keeper",if(enabled==null)"Saved rule status unavailable." else "Enable an app rule ($enabled enabled).",enabled!=null&&enabled>0)
         AlertDialog.Builder(this).setTitle("Weekly badges").setView(ui.scroll(body)).setPositiveButton("Got it",null).show()
     }
     private fun todayPage():View=studyTodayPage()
@@ -820,10 +824,18 @@ class MainActivity : Activity() {
     private fun savedRuleStillMatches(rule:Rule):Boolean =
         runCatching{store.rules().firstOrNull{it.id==rule.id}==rule}.getOrDefault(false)
     private fun confirmRuleDeletion(rule:Rule,onSuccess:()->Unit,onFailure:()->Unit){
-        AlertDialog.Builder(this).setTitle("Delete this rule?").setMessage("Other rules for ${label(rule)} will not change.")
-            .setNegativeButton("Keep",null).setPositiveButton("Delete"){_,_->
+        val confirmation=AlertDialog.Builder(this).setTitle("Delete this rule?").setMessage("Other rules for ${label(rule)} will not change.")
+            .setNegativeButton("Keep",null).setPositiveButton("Delete"){dialog,_->
+                val current=dialog as? AlertDialog ?:return@setPositiveButton
+                if(activeRuleConfirmation!==current||!current.isShowing||isFinishing||isDestroyed)return@setPositiveButton
+                // The positive choice consumes this confirmation; a fresh
+                // explicit confirmation can still retry a failed operation.
+                activeRuleConfirmation=null
                 runCatching{check(savedRuleStillMatches(rule));store.deleteRule(rule.id)}.onSuccess{onSuccess()}.onFailure{onFailure()}
-            }.show()
+            }.create()
+        activeRuleConfirmation=confirmation
+        confirmation.setOnDismissListener{if(activeRuleConfirmation===confirmation)activeRuleConfirmation=null}
+        confirmation.show()
     }
     private fun ruleEditor(pkg:String,name:String,r:Rule?,initialMode:String="BLOCK",preset:BoundaryPresets.Template?=null){
         val body=ui.column();ui.pad(body,20,7,20,18)
@@ -960,8 +972,12 @@ class MainActivity : Activity() {
         val scroll=ui.scroll(body)
         val b=AlertDialog.Builder(this).setTitle(if(r==null)"New rule" else "Edit rule").setView(scroll).setNegativeButton("Cancel",null).setPositiveButton("Save",null)
         if(r!=null)b.setNeutralButton("Delete",null)
-        val d=b.create();d.show()
+        val d=b.create()
+        activeRuleEditor=d
+        d.setOnDismissListener{if(activeRuleEditor===d)activeRuleEditor=null}
+        d.show()
         if(r!=null)d.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener{
+            if(activeRuleEditor!==d||!d.isShowing||isFinishing||isDestroyed)return@setOnClickListener
             confirmRuleDeletion(r,{d.dismiss();ruleChanged()},{issue.text="Couldn't delete this rule."})
         }
         ruleEnabled.setOnCheckedChangeListener{_,_->
@@ -974,12 +990,13 @@ class MainActivity : Activity() {
             updatePreview()
         }
         d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener{
+            if(activeRuleEditor!==d||!d.isShowing||isFinishing||isDestroyed)return@setOnClickListener
             if(r!=null&&!savedRuleStillMatches(r)){issue.text="Rule changed or unavailable. Close and reopen it before saving. You can pause protection in Settings.";return@setOnClickListener}
             if(r!=null && disablingSavedField()){
                 // Revoking this one rule never requires permission to inspect its target.
                 // Copy the last saved version; do not silently apply unconfirmed field edits.
                 runCatching{check(store.turnOffSavedRule(r))}
-                    .onSuccess{d.dismiss();ruleChanged();toast("Rule turned off")}
+                    .onSuccess{if(activeRuleEditor===d)activeRuleEditor=null;d.dismiss();ruleChanged();toast("Rule turned off")}
                     .onFailure{issue.text="Rule changed or unavailable. Close and reopen it before saving. You can pause protection in Settings.";scroll.post{scroll.fullScroll(View.FOCUS_DOWN)}}
                 return@setOnClickListener
             }
@@ -998,6 +1015,7 @@ class MainActivity : Activity() {
                 targets.error=if(mode in ContentRules.websites)"Use plain domains like school.edu, not page links; up to 20, separated by commas." else "Use exact @handles, not display names or links: Latin A–Z or Devanagari, up to 20 separated by commas.";targets.requestFocus();return@setOnClickListener
             }
             runCatching{store.saveRule(updated)}.onSuccess{
+                if(activeRuleEditor===d)activeRuleEditor=null
                 d.dismiss();ruleChanged()
                 toast(if(updated.enabled&&!consented())"Rule saved. Set up protection when ready." else "Rule saved")
             }.onFailure{issue.text=it.message?.take(120)?:"Couldn't save this rule.";scroll.post{scroll.fullScroll(View.FOCUS_DOWN)}}
@@ -1098,16 +1116,29 @@ class MainActivity : Activity() {
         ui.gap(c,8)
         // Grant and master control are separate. Android settings always remain reachable.
         if(!consented())c.addView(ui.action("Set up app protection (optional)"){disclosure()}) else{
-            c.addView(ui.action(if(enabled())"Turn protection off" else "Turn protection on",false){
-                setPrefs{putBoolean("protection_enabled",!enabled());putLong("pause_until_wall",0L)};refresh()
-            })
+            val renderedEnabled=enabled()
+            var masterActionUsed=false
+            lateinit var master:Button
+            master=ui.action(if(renderedEnabled)"Turn protection off" else "Turn protection on",false){
+                if(masterActionUsed||!master.isAttachedToWindow||tab!="settings"||isFinishing||isDestroyed||!consented())return@action
+                if(enabled()!=renderedEnabled){refresh();return@action}
+                masterActionUsed=true
+                setPrefs{putBoolean("protection_enabled",!renderedEnabled);putLong("pause_until_wall",0L)};refresh()
+            }
+            c.addView(master)
         }
         var pauseRow:TrustRow?=null
+        var renderedPaused:Boolean?=null
         if(consented()&&enabled()){
             val holder=ui.column()
+            var pauseActionUsed=false
             pauseRow=trustRow(holder,"",""){
-                val paused=pauseUntil()>System.currentTimeMillis()
-                setPrefs{putLong("pause_until_wall",if(paused)0L else System.currentTimeMillis()+15*60*1000L)};refresh()
+                val expected=renderedPaused?:return@trustRow
+                val now=System.currentTimeMillis()
+                if(pauseActionUsed||!holder.isAttachedToWindow||tab!="settings"||isFinishing||isDestroyed||!consented()||!enabled())return@trustRow
+                if((pauseUntil()>now)!=expected){refresh();return@trustRow}
+                pauseActionUsed=true
+                setPrefs{putLong("pause_until_wall",if(expected)0L else now+15*60*1000L)};refresh()
             }
             c.addView(holder)
         }
@@ -1143,6 +1174,7 @@ class MainActivity : Activity() {
             // Pause is local recovery and must remain reachable when OS permission evidence is unavailable.
             pauseRow?.let{
                 val paused=(s.pausedUntilMillis?:0L)>System.currentTimeMillis()
+                renderedPaused=paused
                 applyText(it.heading,if(paused)"Resume now" else "Pause for 15 minutes")
                 applyText(it.detail,if(paused)"Resume saved boundaries whenever you choose." else "Temporarily suspend all interventions.")
             }

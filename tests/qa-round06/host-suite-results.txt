@@ -1,0 +1,39 @@
+PASS python
+PASS sql
+PASS storage-audio
+PASS query
+PASS core
+PASS focus
+PASS guard
+PASS theme
+PASS update
+PASS update-response
+PASS focus-audio
+PASS quiet
+PASS schedule-stress
+PASS rule-time-label
+PASS protection-state
+PASS motion
+PASS boundary-preset
+PASS study-launch-plan
+PASS session-storage
+PASS guard-probe
+PASS existing-granular
+PASS short-form
+PASS study-browser
+PASS usage-lifecycle
+PASS event-routing
+PASS window-proof
+PASS eligibility
+PASS usage-evidence
+PASS quota-schedule
+PASS planned-study
+FAIL planner-migration
+PASS quiet-port
+PASS selective-recovery
+PASS bounded-lease
+PASS admin-platform
+PASS wake-recovery
+Historical planner-migration pin failed initial run: separately approved archive-tail change.
+Narrow source gate passed: v3 planner identity/migration and separately reviewed Round06 archive tail only; all other SessionStore code and v1/v2 fixtures remain frozen.
+PASS planner-migration (exact source, split previous unchanged prefix and reviewed archive tail pins; final gate rerun)

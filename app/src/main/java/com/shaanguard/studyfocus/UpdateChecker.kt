@@ -137,8 +137,10 @@ object UpdateChecker {
         var newest: UpdateRelease? = null
         for(i in 0 until minOf(releases.length(),10)) {
             val item = releases.optJSONObject(i) ?: continue
-            if(item.optBoolean("draft",true)) continue
-            if(!preview && item.optBoolean("prerelease",true)) continue
+            // Published-release flags must be actual JSON booleans.
+            if(item.opt("draft") != false) continue
+            val prerelease = item.opt("prerelease") as? Boolean ?: continue
+            if(!preview && prerelease) continue
             val version=PublicReleasePolicy.version(item.optString("tag_name")) ?: continue
             val releaseUrl=PublicReleasePolicy.releaseUrl(version)
             if(item.optString("html_url")!=releaseUrl) continue
@@ -148,7 +150,13 @@ object UpdateChecker {
             var matched=false
             for(j in 0 until minOf(assets.length(),100)) {
                 val asset=assets.optJSONObject(j) ?: continue
-                if(asset.optString("state")=="uploaded" && asset.optString("name")==expectedName && asset.optLong("size",0L)>0 &&
+                // Reject quoted, fractional and overflowing size values rather than coercing them.
+                val hasSize = when(val size=asset.opt("size")) {
+                    is Int -> size>0
+                    is Long -> size>0L
+                    else -> false
+                }
+                if(asset.optString("state")=="uploaded" && asset.optString("name")==expectedName && hasSize &&
                     asset.optString("browser_download_url")==expectedUrl) { matched=true; break }
             }
             if(!matched) continue

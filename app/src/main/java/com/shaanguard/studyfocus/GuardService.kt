@@ -92,8 +92,10 @@ class GuardService : AccessibilityService(), SharedPreferences.OnSharedPreferenc
     private val opsListener = AppOpsManager.OnOpChangedListener { _, pkg ->
         if (pkg == packageName) main.post { if (current === this) { GuardDiagnosticProbe.clear(); invalidateUsage(); evaluate(); ProtectionRuntime.signal() } }
     }
-    private val receiver = object : BroadcastReceiver() {
+    private val receiver: BroadcastReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
+            // A retired receiver may have been queued before unbind; it owns no new work.
+            if (!connected || current?.receiver !== this) return
             if (intent?.action == Intent.ACTION_SCREEN_OFF) forget()
             else { invalidateUsage(); nextScheduleAt = null; if (observed == null) discover() else evaluate() }
             ProtectionRuntime.signal()
@@ -109,7 +111,7 @@ class GuardService : AccessibilityService(), SharedPreferences.OnSharedPreferenc
         store.prefs.registerOnSharedPreferenceChangeListener(this)
         if (!receiverRegistered) {
             val f = IntentFilter().apply {
-                addAction(Intent.ACTION_SCREEN_OFF); addAction(Intent.ACTION_USER_PRESENT)
+                addAction(Intent.ACTION_SCREEN_OFF); addAction(Intent.ACTION_SCREEN_ON); addAction(Intent.ACTION_USER_PRESENT)
                 addAction(Intent.ACTION_DATE_CHANGED); addAction(Intent.ACTION_TIME_CHANGED); addAction(Intent.ACTION_TIMEZONE_CHANGED)
             }
             receiverRegistered = runCatching {
@@ -135,10 +137,16 @@ class GuardService : AccessibilityService(), SharedPreferences.OnSharedPreferenc
         }
     }
 
-    private fun allowed() = connected && current === this &&
-        store.prefs.getBoolean("consented",false) && store.prefs.getBoolean("protection_enabled",false)
-    private fun interactive() = getSystemService(PowerManager::class.java).isInteractive &&
-        !getSystemService(KeyguardManager::class.java).isKeyguardLocked
+    private fun allowed() = try {
+        // These gates run before evaluation's main try block, including on wake
+        // and events. Missing or failed Android/local evidence must clear, not crash.
+        connected && current === this &&
+            store.prefs.getBoolean("consented",false) && store.prefs.getBoolean("protection_enabled",false)
+    } catch (_: RuntimeException) { false }
+    private fun interactive() = try {
+        getSystemService(PowerManager::class.java)?.isInteractive == true &&
+            getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == false
+    } catch (_: RuntimeException) { false }
 
     private fun reload() {
         GuardDiagnosticProbe.clear()
@@ -216,8 +224,12 @@ class GuardService : AccessibilityService(), SharedPreferences.OnSharedPreferenc
                 return
             }
             if (granularListening && observed != null && pkg == observed && !examinerPending) {
+                val powerSave = runCatching { getSystemService(PowerManager::class.java)?.isPowerSaveMode }.getOrNull()
+                if (powerSave == null) { forget(); return }
                 examinerPending = true
-                main.postDelayed(inspect, if (getSystemService(PowerManager::class.java).isPowerSaveMode) 450L else 200L)
+                // If the Handler rejects the one queued inspection, we cannot confirm
+                // the current selective screen. Release old evidence and touch now.
+                if (!runCatching { main.postDelayed(inspect, if (powerSave) 450L else 200L) }.getOrDefault(false)) forget()
             }
             return
         }
@@ -349,6 +361,9 @@ class GuardService : AccessibilityService(), SharedPreferences.OnSharedPreferenc
             val root = w.root ?: return reject(GuardProbeReason.ROOT_UNAVAILABLE)
             try {
                 if (!GuardEdges.sameWindow(root.packageName?.toString(),pkg)) return reject(GuardProbeReason.PACKAGE_MISMATCH)
+                // Same package alone cannot establish that this root belongs to
+                // the selected focused window. Stale window-node mismatch fails open.
+                if (root.windowId != w.id) return reject(GuardProbeReason.WINDOW_ID_MISMATCH)
                 val r = Rect(); w.getBoundsInScreen(r)
                 val rr = Rect(); root.getBoundsInScreen(rr)
                 if (!r.intersect(rr) || r.width() < dp(160) || r.height() < dp(180)) return reject(GuardProbeReason.UNSAFE_BOUNDS)
@@ -392,7 +407,8 @@ class GuardService : AccessibilityService(), SharedPreferences.OnSharedPreferenc
                 // foreground extrapolation cannot bridge this unobserved interval.
                 invalidateUsage()
                 dismiss(); listenGranular(false); delayStarts.clear()
-                main.postDelayed(check,paused.coerceAtMost(86_400_000L)); return
+                if (!main.postDelayed(check,paused.coerceAtMost(86_400_000L))) forget()
+                return
             }
             val focusScoped = all.any { it.duringFocus }
             val strictRequested = store.prefs.getBoolean(StrictFocus.PREF, false)
@@ -458,7 +474,7 @@ class GuardService : AccessibilityService(), SharedPreferences.OnSharedPreferenc
             if (next != Long.MAX_VALUE && spent >= next) {
                 // The phase/schedule/limit changed while proving the window: never paint stale policy.
                 GuardDiagnosticProbe.record(GuardProbeReason.POLICY_CHANGED,probeEntry)
-                dismiss(); main.postDelayed(check,1L); return
+                dismiss(); if (!main.postDelayed(check,1L)) forget(); return
             }
             if (selected == null) {
                 // Only update the optional test for an entry, or an in-app navigation signal
@@ -473,8 +489,10 @@ class GuardService : AccessibilityService(), SharedPreferences.OnSharedPreferenc
                 GuardDiagnosticProbe.record(reason,probeEntry || targetSignal)
                 dismiss()
             } else { provingOverlay = true; show(pkg,selected,window.rect,strictWork) }
-            if (next != Long.MAX_VALUE) main.postDelayed(check,
-                (next - (SystemClock.elapsedRealtime() - nowMono)).coerceAtLeast(1L))
+            // A rejected deadline cannot safely retain a currently displayed timed
+            // interruption: its end condition would not be rechecked.
+            if (next != Long.MAX_VALUE && !main.postDelayed(check,
+                (next - (SystemClock.elapsedRealtime() - nowMono)).coerceAtLeast(1L))) forget()
         } catch (_: Exception) {
             GuardDiagnosticProbe.record(if (provingOverlay) GuardProbeReason.OVERLAY_FAILED else GuardProbeReason.EVALUATION_FAILED, probeEntry || provingOverlay)
             forget()
@@ -679,12 +697,17 @@ class GuardService : AccessibilityService(), SharedPreferences.OnSharedPreferenc
     override fun onUnbind(intent: Intent?):Boolean { stopInternal(); return super.onUnbind(intent) }
     private fun stopInternal() {
         val wasCurrent = current === this
-        if (wasCurrent) { GuardDiagnosticProbe.clear(); current=null; connected=false; healthChanged() }
-        store.prefs.unregisterOnSharedPreferenceChangeListener(this)
+        if (wasCurrent) { GuardDiagnosticProbe.clear(); current=null; connected=false }
+        // Release the old intervention and every queued deadline before optional
+        // preference/reporting cleanup, especially during system permission revocation.
+        forget(); main.removeCallbacksAndMessages(null)
+        if (wasCurrent) {
+            ProtectionRuntime.disconnect(protectionToken)
+            runCatching { healthChanged() }
+        }
+        runCatching { store.prefs.unregisterOnSharedPreferenceChangeListener(this) }
         if(receiverRegistered) { runCatching { unregisterReceiver(receiver) }; receiverRegistered=false }
         if(watchingOps) { runCatching { getSystemService(AppOpsManager::class.java).stopWatchingMode(opsListener) }; watchingOps=false }
-        forget(); main.removeCallbacksAndMessages(null)
-        if (wasCurrent) ProtectionRuntime.disconnect(protectionToken)
     }
     private fun healthChanged() {
         store.prefs.edit().putLong("guard_health_changed",SystemClock.elapsedRealtimeNanos()).apply()

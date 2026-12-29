@@ -1,5 +1,7 @@
 # Student Focus — simplified Today (unreleased source candidate)
 
+> **Round 06 source-only: signing is intentionally disabled in this branch. Do not run historical signed build instructions below; use the internal compile-only QA path.** See [compile-only and forward recovery gate](tools/SOURCE-ONLY-QA.md).
+
 > **Round 05 source-only candidate:** optional permission recovery, large-text layout and bounded rendering-resource fixes. Inherits proposed ledger schema v3. No signed update, no release version change; keep the installed signed Calm Preview .2 and its data. Physical migration and Vivo/retail-app enforcement still pending. See tests/qa-round05/ROUND-05.md.
 
 > **Round 04 source-only reliability candidate:** adds narrowly bounded same-app selective recovery and honest per-screen diagnostic sampling to Round 03. Still experimental and unsigned; do not install or publish under the earlier signed `.2` version. See tests/qa-round04/ROUND-04.md. Physical Vivo / data upgrade remains pending.
@@ -17,7 +19,7 @@ A genuinely native, independently written Kotlin app for studying with fewer dis
 
 ## Lab preview
 
-See the [feature inventory, tradeoffs and remaining work](FEATURE_MAP.md). Run `python3 tools/bootstrap.py` then `FOCUS_VARIANT=lab-candidate bash tools/build.sh` for an offline Lab RC APK with no Internet permission. It uses the same install ID com.shaanguard.studyfocus.hardened.lab and signer as 0.4.1, 0.4.2, 0.4.3 and 0.4.4; eligible upgrades preserve Android app data. It does not replace the older 0.4.0 Lab, Themes or original app. Lab starts in Paper Skies. Change the design in Settings → Choose a visual theme. Daylight and Midnight are independent of the design. Choose High Quality, Balanced or Light Rendering; system saver/low RAM can reduce detail. Reduce Motion and haptic feedback are independent preferences.
+See the [feature inventory, tradeoffs and remaining work](FEATURE_MAP.md). The previously released offline Lab RC APK had no Internet permission. This source candidate cannot sign a successor; use tools/compile-only.sh for QA only. It uses the same install ID com.shaanguard.studyfocus.hardened.lab and signer as 0.4.1, 0.4.2, 0.4.3 and 0.4.4; eligible upgrades preserve Android app data. It does not replace the older 0.4.0 Lab, Themes or original app. Lab starts in Paper Skies. Change the design in Settings → Choose a visual theme. Daylight and Midnight are independent of the design. Choose High Quality, Balanced or Light Rendering; system saver/low RAM can reduce detail. Reduce Motion and haptic feedback are independent preferences.
 
 ## Install and start
 - Intended platform: Android 8.0+ (API 26); built against SDK 35. See QA report for actually tested OS/device versions.

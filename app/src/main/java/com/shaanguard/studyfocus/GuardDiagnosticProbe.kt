@@ -14,6 +14,7 @@ internal enum class GuardProbeReason(val message: String) {
     NOT_FOCUSED("Single focused full application window not established"),
     ROOT_UNAVAILABLE("Application window root unavailable"),
     PACKAGE_MISMATCH("Window package did not match configured target"),
+    WINDOW_ID_MISMATCH("Application root did not match the selected window"),
     UNSAFE_BOUNDS("Safe application-only display bounds unavailable"),
     INACTIVE_RULE("No rule due for the evaluated app"),
     CONTENT_EVENTS_UNAVAILABLE("Screen-change event subscription could not be configured"),

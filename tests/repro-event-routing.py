@@ -40,7 +40,7 @@ class Event(val eventType:Int,val packageName:CharSequence?,val windowChanges:In
 object Build { object VERSION { const val SDK_INT=35 } }
 class PowerManager(val isPowerSaveMode:Boolean=false)
 class Node(val packageName:CharSequence?) { fun recycle(){} }
-class Queue { var delayed=0;fun postDelayed(r:Runnable,ms:Long){delayed++} }
+class Queue { var delayed=0;fun postDelayed(r:Runnable,ms:Long):Boolean{delayed++;return true} }
 open class Base { open fun onAccessibilityEvent(event:Event?) {} }
 const val TARGET="com.example.distraction"
 const val OTHER="com.example.second"
