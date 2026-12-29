@@ -38,7 +38,7 @@ class ProbeWiring(unittest.TestCase):
         for token in ("NO_WINDOWS","WINDOW_COUNT","FOREIGN_OVERLAY","SYSTEM_OR_KEYBOARD","NOT_FOCUSED","ROOT_UNAVAILABLE","PACKAGE_MISMATCH","UNSAFE_BOUNDS"):
             self.assertIn("return reject(GuardProbeReason."+token+")",proof)
         self.assertIn("GuardDiagnosticProbe.record(reason,probeEntry); return null",proof)
-        self.assertRegex(G,r"if \(window == null\) \{\s*forget\(\)\s*if \(allowRecovery\) retryWindowOnce\(pkg\)\s*return")
+        self.assertRegex(G,r"if \(window == null\) \{[\s\S]*?inconclusiveSelectiveRecheck\(\)\s*forget\(\)\s*if \(allowRecovery\) retryWindowOnce\(pkg, awaitSignal = targetSignal && granular\)\s*return")
     def test_lifecycle_clear(self):
         for method,end in (("private fun reload()", "/** Root package metadata"),("override fun onServiceConnected()", "override fun onSharedPreferenceChanged("),("override fun onInterrupt()", "private fun healthChanged(")):
             self.assertIn("GuardDiagnosticProbe.clear()",between(method,end))

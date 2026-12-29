@@ -22,7 +22,7 @@ class GuardWiring(unittest.TestCase):
         self.assertIn('depth >= 12 && count != 0',G); self.assertIn('96 - allocated',G)
     def test_role_or_window_uncertain_is_open(self):
         self.assertIn('if (excluded == null || Rules.isEssential(pkg,own)',S)
-        self.assertRegex(S, r'if \(window == null\) \{\s*forget\(\)\s*if \(allowRecovery\) retryWindowOnce\(pkg\)\s*return')
+        self.assertRegex(S, r'if \(window == null\) \{[\s\S]*?inconclusiveSelectiveRecheck\(\)\s*forget\(\)\s*if \(allowRecovery\) retryWindowOnce\(pkg, awaitSignal = targetSignal && granular\)\s*return')
         self.assertIn('!r.intersect(left,top,dm.widthPixels-right,dm.heightPixels-bottom)',S)
     def test_system_surfaces_exit(self):
         self.assertIn('it.type == Win.TYPE_INPUT_METHOD',S)
@@ -48,7 +48,7 @@ class GuardWiring(unittest.TestCase):
         retry=S[S.index('private fun retryWindowOnce('):S.index('private fun invalidateUsage()')]
         self.assertIn('discover(allowRecovery = false)',retry)
         self.assertIn('postDelayed(task, 240L)',retry)
-        self.assertIn('if (allowRecovery) retryWindowOnce(pkg)',S)
+        self.assertIn('if (allowRecovery) retryWindowOnce(pkg, awaitSignal = targetSignal && granular)',S)
         self.assertIn('granularListening = enable && applied',S)
         self.assertIn('proof(pkg, if (granular) checks else emptyList(), probeEntry)',S)
     def test_single_phase_snapshot_and_barrier(self):

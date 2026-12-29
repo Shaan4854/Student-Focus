@@ -17,6 +17,7 @@ internal enum class GuardProbeReason(val message: String) {
     UNSAFE_BOUNDS("Safe application-only display bounds unavailable"),
     INACTIVE_RULE("No rule due for the evaluated app"),
     CONTENT_EVENTS_UNAVAILABLE("Screen-change event subscription could not be configured"),
+    SELECTIVE_RECHECK_INCONCLUSIVE("Selective recheck could not confirm the app window; transition or departure possible"),
     SCREEN_NOT_MATCHED("This screen check found no selective interruption due"),
     RULE_NOT_MATCHED("No due condition matched this screen or usage sample"),
     POLICY_CHANGED("Rule boundary changed during evaluation"),
@@ -32,6 +33,12 @@ internal object GuardDiagnosticProbe {
         private set
     fun begin() { latest = GuardProbeReason.WAITING }
     fun clear() { latest = null }
+    fun inconclusiveSelectiveRecheck() {
+        // Preserve prior proven attachment and specific failure evidence.
+        // A previous negative screen result alone would be misleading here.
+        if (latest == GuardProbeReason.WAITING || latest == GuardProbeReason.SCREEN_NOT_MATCHED)
+            latest = GuardProbeReason.SELECTIVE_RECHECK_INCONCLUSIVE
+    }
     fun record(reason: GuardProbeReason, capture: Boolean = true) {
         if (capture && latest != null) latest = reason
     }

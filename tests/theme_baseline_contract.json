@@ -1,6 +1,6 @@
 {
   "format": "theme-only-regression-baseline",
-  "from": "Round03 source-only: FocusStore exact enabled-field rule release CAS added to Round02 reviewed quota and planner changes. Remaining fingerprints pinned. No new grants or policy bypass; no physical upgrade claim.",
+  "from": "Round04 source-only: current target bounded selective recovery, null-root base route preserves existing lease with absolute deadline; only entry/evaluate/onAccessibilityEvent guarded hashes reviewed, proof/data/manifest/all other pins unchanged.",
   "sha256": {
     "app/src/main/java/com/shaanguard/studyfocus/Core.kt": "0418b59e5fbbede2813e4aecfbb9a5d942b3f1c6e6db18e0b87ddc5263956ab2",
     "app/src/main/java/com/shaanguard/studyfocus/FocusStore.kt": "b425e0acf4ac2973a9c47ed260b0c6a81b70381ccb72f1386c8e8cd404cb8497",
@@ -16,15 +16,15 @@
     "app/src/main/java/com/shaanguard/studyfocus/GuardService.kt": {
       "allowed": "f309867aad1e2464ea900079add895c252c3bf406c63cca0ada2260bd375618d",
       "reload": "2f4e0ce57b3fc07ea2d6c1055fdec5563a0fa47d406a959577a5777f84583e99",
-      "enter": "c4cd0a9b3e8551a6df26aef82b96951b2531085d39d2158523647f3f8e357d03",
+      "enter": "523dfe4bc878d88b7a36125cfe67f1caa1ab459ddf6aaf16922f294d58287b72",
       "eligible": "3b913ef62dc103cd24c49a19bf8154a76829cbbed022f2e6ede8eeb93c737bcf",
       "proof": "2e0568c55d401ad12fa3d343290596223e19d2794e8c4a4e2d78168758650901",
-      "evaluate": "cddd8a705dcad92a0f30ffe9d5738be6e2b7e03af12199ed507c98392a0ca3de",
+      "evaluate": "27122ce497921b4b8842e43c1a2e937d6acf9c246de8755c81e0d71aa03363e5",
       "usage": "69e097f9ea388b236d7bf28c88b9d67e7dd0964e446a174ab31f1f8e9dd471ef",
       "pause": "fb3b481e827432ad513850e94f1bc63be8029004d64c9c404cc4d53dd63455c3",
       "dismiss": "d6d1968719dba68be14f730b05f022dba8a6ae8f4cb6f4e3a1c0b51cd7ff8851",
       "stopInternal": "1c011c6ac53cd7251082b4bebab7992b5819986328af45033cb6986dfb2c164e",
-      "onAccessibilityEvent": "6730b83935baa8282162d45e9cc393f33c4fa8733e2197decbef003176671f6e",
+      "onAccessibilityEvent": "9ce20c670c5e3df642b0eb36854b916b573b7ab76c4ff78a329e170f39e0f853",
       "onServiceConnected": "ff2be392fe3137f748df441403855ea0d939d0dcc92c84d9a6a363715494de3e",
       "onSharedPreferenceChanged": "a04b5a3e476ffab464860fbcd9e83f9a94669b18e7a599ed7080f33c1927c144",
       "show": "383b6419588daf04aabbe01ef1e0935e0f67bb74fbf682ffb60051057cff044e",

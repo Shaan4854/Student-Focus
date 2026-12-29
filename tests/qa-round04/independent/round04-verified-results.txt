@@ -1,0 +1,114 @@
+=== compiled-lease.log ===
+COMPILED-LEASE PASS API30 fixture policy and interactive predicates established
+COMPILED-LEASE PASS API30 actual Android-framework simulation has unknown active root
+COMPILED-LEASE OBSERVED API30 kind=32 retained=true
+COMPILED-LEASE PASS API30 inconclusive BASE never establishes a live overlay or selected foreground
+COMPILED-LEASE PASS API30 leased target cue with unknown window consumes lease and establishes neither overlay nor renewed retry
+COMPILED-LEASE PASS API30 fixture policy and interactive predicates established
+COMPILED-LEASE PASS API30 actual Android-framework simulation has unknown active root
+COMPILED-LEASE OBSERVED API30 kind=4194304 retained=true
+COMPILED-LEASE PASS API30 inconclusive BASE never establishes a live overlay or selected foreground
+COMPILED-LEASE PASS API30 leased target cue with unknown window consumes lease and establishes neither overlay nor renewed retry
+COMPILED-LEASE PASS API35 fixture policy and interactive predicates established
+COMPILED-LEASE PASS API35 actual Android-framework simulation has unknown active root
+COMPILED-LEASE OBSERVED API35 kind=32 retained=true
+COMPILED-LEASE PASS API35 inconclusive BASE never establishes a live overlay or selected foreground
+COMPILED-LEASE PASS API35 leased target cue with unknown window consumes lease and establishes neither overlay nor renewed retry
+COMPILED-LEASE PASS API35 fixture policy and interactive predicates established
+COMPILED-LEASE PASS API35 actual Android-framework simulation has unknown active root
+COMPILED-LEASE OBSERVED API35 kind=4194304 retained=true
+COMPILED-LEASE PASS API35 inconclusive BASE never establishes a live overlay or selected foreground
+COMPILED-LEASE PASS API35 leased target cue with unknown window consumes lease and establishes neither overlay nor renewed retry
+OK (4 tests)
+
+=== diag-api-30.log ===
+DIAG-SAMPLE API30 PASS synthetic selected rule saved
+DIAG-SAMPLE API30 PASS configured rule without OS grant never establishes current enforcement
+DIAG-SAMPLE API30 PASS optional test off until fresh explicit action
+DIAG-SAMPLE API30 PASS dialog instructs fresh per-screen test and labels stale result honestly
+DIAG-SAMPLE API30 PASS scope makes only a privacy-preserving reason available
+DIAG-SAMPLE API30 PASS actual Start creates one waiting result
+DIAG-SAMPLE API30 PASS actual production proof rejects missing-window fixture
+DIAG-SAMPLE API30 PASS only real diagnostic rejection reason, not an attachment
+DIAG-SAMPLE API30 PASS previous no-match reason visible
+DIAG-SAMPLE API30 PASS later unknown window remains no proof
+DIAG-SAMPLE API30 PASS inconclusive selective recheck replaces misleading earlier no-match reason
+DIAG-SAMPLE API30 PASS unknown later window still fails proof even after injected historical attachment
+DIAG-SAMPLE API30 PASS previous historical attachment retained but explicitly not current enforcement
+DIAG-SAMPLE API30 PASS Stop clears only remembered result
+DIAG-SAMPLE API30 PASS disabled probe does not record later result
+DIAG-SAMPLE API30 PASS fresh test cannot inherit preceding screen result
+DIAG-SAMPLE API30 PASS sample and recovery never modify configured rule
+CHECKS 1 FAILURES 0
+
+=== diag-api-35.log ===
+DIAG-SAMPLE API35 PASS synthetic selected rule saved
+DIAG-SAMPLE API35 PASS configured rule without OS grant never establishes current enforcement
+DIAG-SAMPLE API35 PASS optional test off until fresh explicit action
+DIAG-SAMPLE API35 PASS dialog instructs fresh per-screen test and labels stale result honestly
+DIAG-SAMPLE API35 PASS scope makes only a privacy-preserving reason available
+DIAG-SAMPLE API35 PASS actual Start creates one waiting result
+DIAG-SAMPLE API35 PASS actual production proof rejects missing-window fixture
+DIAG-SAMPLE API35 PASS only real diagnostic rejection reason, not an attachment
+DIAG-SAMPLE API35 PASS previous no-match reason visible
+DIAG-SAMPLE API35 PASS later unknown window remains no proof
+DIAG-SAMPLE API35 PASS inconclusive selective recheck replaces misleading earlier no-match reason
+DIAG-SAMPLE API35 PASS unknown later window still fails proof even after injected historical attachment
+DIAG-SAMPLE API35 PASS previous historical attachment retained but explicitly not current enforcement
+DIAG-SAMPLE API35 PASS Stop clears only remembered result
+DIAG-SAMPLE API35 PASS disabled probe does not record later result
+DIAG-SAMPLE API35 PASS fresh test cannot inherit preceding screen result
+DIAG-SAMPLE API35 PASS sample and recovery never modify configured rule
+CHECKS 1 FAILURES 0
+
+=== framework-proof.log ===
+PLATFORM-PROOF PASS api=30 single-window dedicated player
+PLATFORM-PROOF PASS api=30 ordinary watch untouched
+PLATFORM-PROOF PASS api=30 native visible display URL
+PLATFORM-PROOF PASS api=30 Firefox native two-span shown host
+PLATFORM-PROOF PASS api=30 Firefox undecorated URL-shaped text fails open
+PLATFORM-PROOF PASS api=30 page text is not URL
+PLATFORM-PROOF PASS api=30 focused editor untouched
+PLATFORM-PROOF PASS api=30 IME veto even with target player
+PLATFORM-PROOF PASS api=30 picture-in-picture veto
+PLATFORM-PROOF PASS api=30 multi-window veto
+PLATFORM-PROOF PASS api=30 foreground package mismatch
+PLATFORM-PROOF PASS api=30 unavailable/empty window proof
+PLATFORM-PROOF PASS api=30 direct classifier: narrow selected player plus genuine owner
+PLATFORM-PROOF PASS api=30 direct classifier: narrow player contradicts normal watch
+PLATFORM-PROOF PASS api=30 direct classifier: two selected destinations cannot establish owner
+PLATFORM-PROOF PASS api=35 single-window dedicated player
+PLATFORM-PROOF PASS api=35 ordinary watch untouched
+PLATFORM-PROOF PASS api=35 native visible display URL
+PLATFORM-PROOF PASS api=35 Firefox native two-span shown host
+PLATFORM-PROOF PASS api=35 Firefox undecorated URL-shaped text fails open
+PLATFORM-PROOF PASS api=35 page text is not URL
+PLATFORM-PROOF PASS api=35 focused editor untouched
+PLATFORM-PROOF PASS api=35 IME veto even with target player
+PLATFORM-PROOF PASS api=35 picture-in-picture veto
+PLATFORM-PROOF PASS api=35 multi-window veto
+PLATFORM-PROOF PASS api=35 foreground package mismatch
+PLATFORM-PROOF PASS api=35 unavailable/empty window proof
+PLATFORM-PROOF PASS api=35 direct classifier: narrow selected player plus genuine owner
+PLATFORM-PROOF PASS api=35 direct classifier: narrow player contradicts normal watch
+PLATFORM-PROOF PASS api=35 direct classifier: two selected destinations cannot establish owner
+OK (2 tests)
+
+=== compiled-lease-provisional-browser.log ===
+COMPILED-LEASE PASS API30 fixture policy and interactive predicates established
+COMPILED-LEASE PASS API30 actual Android-framework simulation has unknown active root
+COMPILED-LEASE OBSERVED API30 kind=32 retained=false
+COMPILED-LEASE PASS API30 inconclusive BASE never establishes a live overlay or selected foreground
+COMPILED-LEASE PASS API30 fixture policy and interactive predicates established
+COMPILED-LEASE PASS API30 actual Android-framework simulation has unknown active root
+COMPILED-LEASE OBSERVED API30 kind=4194304 retained=false
+COMPILED-LEASE PASS API30 inconclusive BASE never establishes a live overlay or selected foreground
+COMPILED-LEASE PASS API35 fixture policy and interactive predicates established
+COMPILED-LEASE PASS API35 actual Android-framework simulation has unknown active root
+COMPILED-LEASE OBSERVED API35 kind=32 retained=false
+COMPILED-LEASE PASS API35 inconclusive BASE never establishes a live overlay or selected foreground
+COMPILED-LEASE PASS API35 fixture policy and interactive predicates established
+COMPILED-LEASE PASS API35 actual Android-framework simulation has unknown active root
+COMPILED-LEASE OBSERVED API35 kind=4194304 retained=false
+COMPILED-LEASE PASS API35 inconclusive BASE never establishes a live overlay or selected foreground
+OK (4 tests)

@@ -82,6 +82,9 @@ class GuardService : AccessibilityService(), SharedPreferences.OnSharedPreferenc
     // All other modes remain active. Never an app-wide or persisted exception.
     private var youtubeHomeGraceUntil = 0L
     private var recovery: Runnable? = null
+    private var recoveryTarget: String? = null
+    private var recoverySignalDeadline = 0L
+    private var recoveryExpiry: Runnable? = null
     private var receiverRegistered = false
     private var watchingOps = false
     private val check = Runnable { evaluate() }
@@ -159,25 +162,34 @@ class GuardService : AccessibilityService(), SharedPreferences.OnSharedPreferenc
     }
 
     /** Root package metadata only; no node contents are read here. */
-    private fun discover(allowRecovery: Boolean = true, skipPkg: String? = null) {
-        if (!allowed() || byPkg.isEmpty() || !interactive()) { forget(); return }
+    private fun discover(allowRecovery: Boolean = true, skipPkg: String? = null,
+                         preserveUnknownLease: Boolean = false): String? {
+        if (!allowed() || byPkg.isEmpty() || !interactive()) { forget(); return null }
         val pkg = runCatching {
             val n = rootInActiveWindow ?: return@runCatching null
             try { n.packageName?.toString() } finally { @Suppress("DEPRECATION") n.recycle() }
         }.getOrNull()
-        if (skipPkg != null && (pkg == null || pkg == skipPkg)) return
+        if (skipPkg != null && (pkg == null || pkg == skipPkg)) return null
+        // An unrelated base window cue can arrive before the active root settles.
+        // A null root does not prove departure: retain only the existing unexpired
+        // one-shot lease, with the same callback/deadline and no further proof attempt.
+        if (preserveUnknownLease && pkg == null && observed == null && granularListening &&
+            recoveryTarget?.let { it in byPkg } == true &&
+            SystemClock.elapsedRealtime() < recoverySignalDeadline) return null
         enter(pkg, allowRecovery)
+        return pkg
     }
 
-    private fun enter(pkg: String?, allowRecovery: Boolean = true) {
+    private fun enter(pkg: String?, allowRecovery: Boolean = true, signalRetry: Boolean = false) {
         if (pkg == null || byPkg[pkg].isNullOrEmpty()) { forget(); return }
         if (observed != pkg) {
             forget()
-            if (!eligible(pkg)) { GuardDiagnosticProbe.record(GuardProbeReason.INELIGIBLE); return }
+            if (!eligible(pkg)) { GuardDiagnosticProbe.record(GuardProbeReason.INELIGIBLE,!signalRetry); return }
             observed = pkg
         }
         // Diagnose only configured entries/discovery, not the prior target when leaving it.
-        evaluate(allowRecovery, probeEntry = true)
+        if (signalRetry) evaluate(allowRecovery = false, targetSignal = true)
+        else evaluate(allowRecovery, probeEntry = true)
     }
 
     private fun eligible(pkg: String): Boolean = try {
@@ -194,6 +206,15 @@ class GuardService : AccessibilityService(), SharedPreferences.OnSharedPreferenc
         // inspecting windows or consulting power/keyguard services. The queued evaluation
         // rechecks consent, lock state, package, rules and the currently focused window.
         if (e.eventType == CONTENT || e.eventType == Event.TYPE_VIEW_SELECTED) {
+            // A prior, proven selective target may briefly lose window proof during
+            // navigation. One exact-package event can re-try proof within a short
+            // recovery lease. Consume the lease even if proof fails or is too late.
+            if (granularListening && observed == null && pkg != null && pkg == recoveryTarget) {
+                val timely = SystemClock.elapsedRealtime() < recoverySignalDeadline
+                forget()
+                if (timely && allowed() && interactive()) enter(pkg, allowRecovery = false, signalRetry = true)
+                return
+            }
             if (granularListening && observed != null && pkg == observed && !examinerPending) {
                 examinerPending = true
                 main.postDelayed(inspect, if (getSystemService(PowerManager::class.java).isPowerSaveMode) 450L else 200L)
@@ -212,7 +233,7 @@ class GuardService : AccessibilityService(), SharedPreferences.OnSharedPreferenc
                     // from the current active root if the old observation is no longer valid.
                     val prior = observed
                     if (prior != null) evaluate()
-                    if (observed == null) discover(skipPkg = prior)
+                    if (observed == null) discover(skipPkg = prior, preserveUnknownLease = true)
                 }
             }
             Event.TYPE_WINDOWS_CHANGED -> {
@@ -226,7 +247,7 @@ class GuardService : AccessibilityService(), SharedPreferences.OnSharedPreferenc
                      Event.WINDOWS_CHANGE_FOCUSED or Event.WINDOWS_CHANGE_BOUNDS or Event.WINDOWS_CHANGE_PIP) != 0)) {
                     // A switch can consist of just this event. If old proof failed, inspect the
                     // newly active package, not the old target twice. Never trust event package alone.
-                    discover(skipPkg = prior)
+                    discover(skipPkg = prior, preserveUnknownLease = true)
                 }
             }
         }
@@ -250,21 +271,54 @@ class GuardService : AccessibilityService(), SharedPreferences.OnSharedPreferenc
         return applied
     }
 
-    /** Only one delayed retry after a target window briefly has no usable proof. No polling. */
-    private fun retryWindowOnce(pkg: String) {
+    /** One delayed discovery, as before. A failed in-app selective recheck may also
+     * admit exactly one same-package content/selection cue in the remaining part of
+     * its original 240+800ms elapsed window. Handler delays never extend that window.
+     * The lease expiry neither discovers nor queries anything. */
+    private fun retryWindowOnce(pkg: String, awaitSignal: Boolean = false) {
         recovery?.let { main.removeCallbacks(it) }
-        val task = Runnable {
+        val deadline = SystemClock.elapsedRealtime() + 1_040L
+        lateinit var task: Runnable
+        task = Runnable {
+            if (recovery !== task) return@Runnable
             recovery = null
-            if (current === this && observed == null && allowed() && interactive() && pkg in byPkg)
-                discover(allowRecovery = false)
+            // Keep the baseline ordinary recovery path. An overdue temporary selective
+            // recovery owes neither a fresh discovery nor a fresh monitoring window.
+            if (awaitSignal && SystemClock.elapsedRealtime() >= deadline) return@Runnable
+            if (current === this && observed == null && allowed() && interactive() && pkg in byPkg) {
+                val activeRootPkg = discover(allowRecovery = false)
+                // No lease after a known departure, successful recovery, changed
+                // consent, lock or failed eligibility. Null root is inconclusive.
+                if (awaitSignal && observed == null && (activeRootPkg == null || activeRootPkg == pkg) &&
+                    SystemClock.elapsedRealtime() < deadline &&
+                    allowed() && interactive() && pkg in byPkg && eligible(pkg)) awaitTargetSignalOnce(pkg, deadline)
+            }
         }
         recovery = task
-        main.postDelayed(task, 240L)
+        if (!main.postDelayed(task, 240L) && recovery === task) recovery = null
+    }
+
+    private fun awaitTargetSignalOnce(pkg: String, deadline: Long) {
+        if (SystemClock.elapsedRealtime() >= deadline || !listenGranular(true)) { forget(); return }
+        val remaining = deadline - SystemClock.elapsedRealtime()
+        if (remaining <= 0) { forget(); return }
+        recoveryTarget = pkg
+        recoverySignalDeadline = deadline
+        lateinit var expiry: Runnable
+        expiry = Runnable {
+            if (recoveryExpiry !== expiry) return@Runnable
+            recoveryExpiry = null
+            if (observed == null && recoveryTarget == pkg) forget()
+        }
+        recoveryExpiry = expiry
+        if (!main.postDelayed(expiry,remaining)) forget()
     }
 
     private fun invalidateUsage() { usageState.invalidate() }
     private fun forget() {
         recovery?.let { main.removeCallbacks(it) }; recovery = null
+        recoveryExpiry?.let { main.removeCallbacks(it) }; recoveryExpiry = null
+        recoveryTarget = null; recoverySignalDeadline = 0L
         youtubeHomeGraceUntil = 0L
         observed = null
         invalidateUsage(); nextScheduleAt = null; delayStarts.clear(); main.removeCallbacks(check); listenGranular(false); dismiss()
@@ -359,8 +413,11 @@ class GuardService : AccessibilityService(), SharedPreferences.OnSharedPreferenc
                 else { listenGranular(false); false }
             val window = proof(pkg, if (granular) checks else emptyList(), probeEntry)
             if (window == null) {
+                // A queued same-target signal without current proof is inconclusive,
+                // not a matched/not-matched classification or a proven departure.
+                if (targetSignal) GuardDiagnosticProbe.inconclusiveSelectiveRecheck()
                 forget()
-                if (allowRecovery) retryWindowOnce(pkg)
+                if (allowRecovery) retryWindowOnce(pkg, awaitSignal = targetSignal && granular)
                 return
             }
             var next = Long.MAX_VALUE

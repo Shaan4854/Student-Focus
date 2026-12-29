@@ -434,7 +434,7 @@ class MainActivity : Activity() {
             ui.section(box,"Optional blocking test")
             val probe=GuardDiagnosticProbe.latest
             trustRow(box,if(probe==null)"Entry test off" else "Last test result",probe?.message ?: "This optional test only remembers one reason from a configured-app entry or an attached interruption, until you stop it or protection changes.")
-            box.addView(ui.text("Start the test, close diagnostics, open one configured app from Home, then return here. This test records no app names, content, timestamps or history. This is not live blocking status.",14,ui.muted))
+            box.addView(ui.text("Start a fresh test for each screen. Open one configured app from Home, visit the screen you want to test, wait two seconds, then return here. The last result may refer to an earlier screen. This test records no app names, content, timestamps or history. This is not live blocking status.",14,ui.muted))
             ui.gap(box,6)
             box.addView(ui.action(if(probe==null)"Start local test" else "Stop and clear test",false){
                 if(probe!=null) GuardDiagnosticProbe.clear() else GuardDiagnosticProbe.begin()
