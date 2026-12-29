@@ -1,4 +1,6 @@
 # Offline Android build
+
+**Separate Calm Preview:** build and verify the standalone `calm-preview` track using [Calm Preview instructions](CALM-PREVIEW.md). The original and Lab RC signer checks below are unchanged.
 For **Student Focus Lab RC**, run `FOCUS_VARIANT=lab-candidate bash tools/build.sh` after bootstrap (also the default). Use FOCUS_TOOLCHAIN to point at the toolchain containing the existing Lab RC signer, or provide the matching owner-controlled key as described below. Output is `build/outputs/apk/Student-Focus-Lab-RC-v0.4.5.apk`, version 0.4.5 / code 11, install ID `com.shaanguard.studyfocus.hardened.lab`. It has no Internet permission and no release checks. Verify using `python3 tests/verify_packaged_platform.py --lab-candidate ../studyfocus-toolchain/sdk/build-tools/35.0.0/aapt2 build/outputs/apk/Student-Focus-Lab-RC-v0.4.5.apk`. Original, Themes and prior Lab installs are different signing tracks. Building those tracks requires the matching private owner-controlled signer; the script refuses a mismatched certificate.
 
 Native Android SDK app, minSdk 26 (Android 8), targetSdk 35 (Android 15). No game client/APK materials are used. Released package contains Kotlin stdlib; no third-party UI or analytics SDKs. Host tools and signing credentials stay outside the source directory.

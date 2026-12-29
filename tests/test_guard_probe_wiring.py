@@ -21,6 +21,18 @@ class ProbeWiring(unittest.TestCase):
         self.assertEqual(G.count("probeEntry = true"),1)
         self.assertIn("probeEntry: Boolean = false",G)
         self.assertIn("if (capture && latest != null) latest = reason",P)
+    def test_in_app_signal_separates_subscription_failure_from_no_interruption(self):
+        ev=between("private fun evaluate(", "private fun usage(")
+        self.assertIn("evaluate(targetSignal = true)",G)
+        self.assertIn("checks.isNotEmpty() && !granular -> GuardProbeReason.CONTENT_EVENTS_UNAVAILABLE",ev)
+        self.assertIn("checks.isNotEmpty() -> GuardProbeReason.SCREEN_NOT_MATCHED",ev)
+        self.assertLess(ev.index("if (window == null)"),ev.index("record(reason,probeEntry || targetSignal)"))
+        self.assertIn("proof(pkg, if (granular) checks else emptyList(), probeEntry)",ev)
+        self.assertNotIn("proof(pkg, if (granular) checks else emptyList(), probeEntry || targetSignal)",ev)
+        self.assertIn("(CONTENT or Event.TYPE_VIEW_SELECTED)",G)
+        self.assertNotIn("Event.TYPE_VIEW_SCROLLED",G)
+        self.assertNotIn("Event.TYPE_VIEW_TEXT_CHANGED",G)
+
     def test_all_failure_predicates_fail_open(self):
         proof=between("private fun proof(", "private fun evaluate(")
         for token in ("NO_WINDOWS","WINDOW_COUNT","FOREIGN_OVERLAY","SYSTEM_OR_KEYBOARD","NOT_FOCUSED","ROOT_UNAVAILABLE","PACKAGE_MISMATCH","UNSAFE_BOUNDS"):

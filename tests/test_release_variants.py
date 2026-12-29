@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 A = "{http://schemas.android.com/apk/res/android}"
 BASE = "com.shaanguard.studyfocus"
 PACKAGES = {"original": BASE, "themes": BASE+".themes", "lab": BASE+".lab",
-            "lab-candidate": BASE+".hardened.lab"}
+            "lab-candidate": BASE+".hardened.lab", "calm-preview": BASE+".calm.preview.lab"}
 EXPECTED = {"activity": {"MainActivity": ("true",None)},
             "receiver": {"FocusAdminReceiver": ("true","android.permission.BIND_DEVICE_ADMIN"),
                          "FocusWidgetProvider": ("false",None), "QuietExpiryReceiver": ("false",None)},
@@ -54,6 +54,13 @@ class ReleaseVariants(unittest.TestCase):
                         self.assertIn(f'packageName == "{sibling}"',predicate)
                     if variant!="original":
                         self.assertIn('context.packageName + ".OPEN_FOCUS"',(kt/"Platform.kt").read_text())
+                    if variant=="calm-preview":
+                        self.assertIn("Apps → ${getString(R.string.app_name)} → App info", (kt/"MainActivity.kt").read_text())
+                        labels=ET.parse(stage/"res/values/strings.xml")
+                        self.assertEqual(labels.find(".//string[@name='app_name']").text,"Student Focus Calm Preview")
+                        self.assertIn("Calm Preview",labels.find(".//string[@name='guard_name']").text)
+                        self.assertIn("Calm Preview",labels.find(".//string[@name='admin_label']").text)
+                        self.assertTrue(identity.endswith(".lab"))
                     if variant=="lab-candidate":
                         labels=ET.parse(stage/"res/values/strings.xml")
                         self.assertEqual(labels.find(".//string[@name='app_name']").text,"Student Focus Lab RC")
@@ -68,12 +75,14 @@ class ReleaseVariants(unittest.TestCase):
             tools.mkdir()
             shutil.copyfile(ROOT/"tools/build.sh",tools/"build.sh")
             env={k:v for k,v in os.environ.items() if not k.startswith("FOCUS_KEY")}
-            env.update(FOCUS_VARIANT="lab-candidate",FOCUS_TOOLCHAIN=str(root/"absent-toolchain"))
-            result=subprocess.run(["bash",str(tools/"build.sh")],capture_output=True,text=True,env=env)
-            self.assertNotEqual(result.returncode,0)
-            self.assertIn("Existing Lab RC signer unavailable",result.stderr)
-            self.assertFalse((root/"absent-toolchain").exists())
-            self.assertFalse(list((root/"build").rglob("*.apk")))
+            for variant,reason in [("lab-candidate","Existing Lab RC signer unavailable"),("calm-preview","Calm Preview signer unavailable")]:
+                env.update(FOCUS_VARIANT=variant,FOCUS_TOOLCHAIN=str(root/"absent-toolchain"))
+                result=subprocess.run(["bash",str(tools/"build.sh")],capture_output=True,text=True,env=env)
+                with self.subTest(variant=variant):
+                    self.assertNotEqual(result.returncode,0)
+                    self.assertIn(reason,result.stderr)
+                    self.assertFalse((root/"absent-toolchain").exists())
+                    self.assertFalse(list((root/"build").rglob("*.apk")))
 
     def test_source_export_keeps_every_scene_and_feature_map(self):
         with tempfile.TemporaryDirectory() as tmp:

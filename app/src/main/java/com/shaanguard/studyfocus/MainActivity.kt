@@ -812,9 +812,10 @@ class MainActivity : Activity() {
             consent.visibility=if(field&&!disablingSavedField())View.VISIBLE else View.GONE;consent.isChecked=false
             consent.text=if(web)"Allow local comparison of the visible address bar for this rule" else "Allow local comparison of the visible creator handle for this rule"
             detail.text=when(mode){
-                in ContentRules.fields-> (if(web)"Enter up to 20 domains, including subdomains automatically. " else "Enter up to 20 exact @handles. ")+
+                in ContentRules.fields-> (if(web)"Enter up to 20 domains, including subdomains automatically. " else "Enter up to 20 exact @handles (Latin A–Z or Devanagari). ")+
                     (if(mode.endsWith("_ALLOW"))"Only listed matches are allowed when recognized. Active study lists combine. " else "Listed matches trigger a pause. ")+
-                    "Separate entries with commas. Only your list is saved. Unknown layouts stay open."
+                    "Separate entries with commas. Only your list is saved. Unknown layouts stay open."+
+                    (if(web && pkg=="org.mozilla.firefox")" Firefox needs a marked domain in the address bar; plain search or address labels stay open." else "")
                 "CLIPS","YT_HOME"->"Checks visible control IDs. Unsupported layouts stay open. Compatibility is unverified."
                 "LIMIT"->"Uses Android's daily usage estimate if Usage Access is available. Without it, this rule cannot enforce the budget."
                 "DELAY"->"Adds a deliberate pause before opening the selected app."
@@ -935,7 +936,7 @@ class MainActivity : Activity() {
             if(!schedule.valid){issue.text="Check weekdays and time window.";return@setOnClickListener}
             val updated=schedule.apply(Rule(id=r?.id?:0L,packageName=pkg,label=name.take(250),mode=mode,minutes=if(mode=="LIMIT")n!! else r?.minutes?:30,delaySeconds=if(mode=="DELAY")n!! else r?.delaySeconds?:10,enabled=ruleEnabled.isChecked,target=if(mode in ContentRules.fields)targets.text.toString().trim() else ""))
             if(mode in ContentRules.fields&&!ContentRules.valid(updated)){
-                targets.error="Use comma-separated domains or @handles as shown, up to 20 entries.";targets.requestFocus();return@setOnClickListener
+                targets.error=if(mode in ContentRules.websites)"Use plain domains like school.edu, not page links; up to 20, separated by commas." else "Use exact @handles, not display names or links: Latin A–Z or Devanagari, up to 20 separated by commas.";targets.requestFocus();return@setOnClickListener
             }
             runCatching{store.saveRule(updated)}.onSuccess{
                 d.dismiss();ruleChanged()

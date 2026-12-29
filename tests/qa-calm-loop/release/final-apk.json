@@ -1,0 +1,15 @@
+{
+  "package": "com.shaanguard.studyfocus.calm.preview.lab",
+  "version": "0.4.5-calm.2",
+  "code": "2",
+  "sha256": "d01f4a5ae27cc6f2014742c862a4065c0a2b9b4308b14c54092d86c8793fbab0",
+  "bytes": 2731723,
+  "minSdk": 26,
+  "targetSdk": 35,
+  "signing": "APK v2+v3, one pinned Calm Preview signer",
+  "network": false,
+  "components": 6,
+  "zipCRC": "pass",
+  "zipalign": "pass",
+  "nativeLibs": 0
+}

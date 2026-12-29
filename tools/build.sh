@@ -8,8 +8,10 @@ mkdir -p "$O/outputs/apk" "$W/gen" "$W/rclasses" "$W/classes" "$W/dex"
 # By default update the existing offline Lab RC. Other install tracks remain separate.
 # Every track requires its own verified signer; never recreate a missing signing key.
 VARIANT="${FOCUS_VARIANT:-lab-candidate}"
-VERSION='0.4.5'; VERSION_CODE=11; EXPECTED_CERT=
+VERSION='0.4.5'; VERSION_CODE=11; EXPECTED_CERT=; LOCAL_PREVIEW_SIGNER=0
 case "$VARIANT" in
+ calm-preview)   VERSION='0.4.5-calm.2'; VERSION_CODE=2; DEST=Student-Focus-Calm-Preview-${VERSION}.apk
+                 EXPECTED_CERT=8f6e72ca84708f0f217a449604f9f142562b5e9339a7d307b8d5936c796f7410 ;;
  lab-candidate) DEST=Student-Focus-Lab-RC-v${VERSION}.apk
                 EXPECTED_CERT=64afe994d86b79267516fd67d2081ea531a6ab9895459c65d66c0eba274e2df6 ;;
  lab) DEST=Student-Focus-Lab-v${VERSION}.apk
@@ -18,9 +20,14 @@ case "$VARIANT" in
          EXPECTED_CERT=d968844d17f886ba7369306c179c88834e4da786a595ab779580ea6416fde894 ;;
  original) DEST=Student-Focus-v${VERSION}.apk
            EXPECTED_CERT=e1a892d8d73b0bb349867e8ac735e54f7619424759edc14916e7a84dc72f217c ;;
- *) echo 'FOCUS_VARIANT must be lab-candidate, lab, themes or original' >&2; exit 2 ;;
+ *) echo 'FOCUS_VARIANT must be lab-candidate, calm-preview, lab, themes or original' >&2; exit 2 ;;
 esac
-if [ "$VARIANT" != lab-candidate ]; then
+if [ "$VARIANT" = calm-preview ] && [ -z "${FOCUS_KEYSTORE:-}" ]; then
+ # The new install ID is independent. Never generate a replacement for its pinned test signer.
+ LOCAL_PREVIEW_SIGNER=1; KEY_HOME="$T/private/calm-preview"
+ [ -s "$KEY_HOME/preview-test.p12" ] && [ -s "$KEY_HOME/preview.pass" ] || {
+    echo 'Calm Preview signer unavailable; restore the matching preview key before building.' >&2; exit 1; }
+elif [ "$VARIANT" != lab-candidate ]; then
  : "${FOCUS_KEYSTORE:?Existing install track: supply its matching owner-controlled signing key.}"
 elif [ -z "${FOCUS_KEYSTORE:-}" ]; then
  # Retain the already-issued 0.4.1 candidate identity, never generate another.
@@ -49,13 +56,21 @@ java -XX:ActiveProcessorCount=3 -Xmx1200m -cp "$T/r8/r8-8.9.35.jar" com.android.
 "$B/zipalign" -P 16 -f 4 "$W/base.apk" "$W/aligned.apk"
 if [ -n "${FOCUS_KEYSTORE:-}" ]; then
  : "${FOCUS_KEY_PASS:?Supply FOCUS_KEY_PASS for your existing key}"; : "${FOCUS_KEY_ALIAS:?Supply FOCUS_KEY_ALIAS}"
+elif [ "$VARIANT" = calm-preview ]; then
+ FOCUS_KEYSTORE="$KEY_HOME/preview-test.p12"; FOCUS_KEY_ALIAS=calm-preview
 else
  # Only reached for Lab RC when the previously issued signing files exist.
  FOCUS_KEYSTORE="$KEY_HOME/candidate-test.p12"; FOCUS_KEY_ALIAS=focus
  FOCUS_KEY_PASS="$(cat "$KEY_HOME/test-sign-pass")"
 fi
-export FOCUS_KEY_PASS
-"$B/apksigner" sign --ks "$FOCUS_KEYSTORE" --ks-key-alias "$FOCUS_KEY_ALIAS" --ks-pass env:FOCUS_KEY_PASS --key-pass env:FOCUS_KEY_PASS --v4-signing-enabled false --out "$W/signed.apk" "$W/aligned.apk"
+if [ "$LOCAL_PREVIEW_SIGNER" = 1 ]; then
+ # PKCS12 uses the same password; apksigner tries the store password for the key.
+ PASS_ARGS=(--ks-pass "file:$KEY_HOME/preview.pass")
+else
+ export FOCUS_KEY_PASS
+ PASS_ARGS=(--ks-pass env:FOCUS_KEY_PASS --key-pass env:FOCUS_KEY_PASS)
+fi
+"$B/apksigner" sign --ks "$FOCUS_KEYSTORE" --ks-key-alias "$FOCUS_KEY_ALIAS" "${PASS_ARGS[@]}" --v4-signing-enabled false --out "$W/signed.apk" "$W/aligned.apk"
 "$B/apksigner" verify --verbose --print-certs "$W/signed.apk" | tee "$W/signing-report.txt"
 if [ -n "$EXPECTED_CERT" ]; then
   grep -Fqx "Number of signers: 1" "$W/signing-report.txt" || {

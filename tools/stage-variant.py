@@ -11,9 +11,10 @@ IDENTITIES = {
     "themes": ORIGINAL + ".themes",
     "lab": ORIGINAL + ".lab",
     "lab-candidate": ORIGINAL + ".hardened.lab",
+    "calm-preview": ORIGINAL + ".calm.preview.lab",
 }
-LABELS = {"themes": "Themes", "lab": "Lab", "lab-candidate": "Lab RC"}
-OFFLINE = {"lab", "lab-candidate"}
+LABELS = {"themes": "Themes", "lab": "Lab", "lab-candidate": "Lab RC", "calm-preview": "Calm Preview"}
+OFFLINE = {"lab", "lab-candidate", "calm-preview"}
 A = "{http://schemas.android.com/apk/res/android}"
 
 
@@ -58,6 +59,11 @@ def stage(source, dest, variant):
             raise ValueError("Review offline variant network policy")
         root.remove(network[0])
     doc.write(manifest, encoding="utf-8", xml_declaration=True)
+    if variant == "calm-preview":
+        # If the stock App Info intent fails, refer to this install, not the older RC.
+        replace_once(java / "MainActivity.kt",
+                     "Open Android Settings → Apps → Student Focus Lab RC → App info.",
+                     "Open Android Settings → Apps → ${getString(R.string.app_name)} → App info.")
     role = LABELS[variant]
     labels = {
         "app_name": "Student Focus " + role,

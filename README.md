@@ -69,3 +69,7 @@ The source is an independently written app for its owner. No additional redistri
 
 ## Final bounded runtime verification
 See [exact native runtime QA and remaining acceptance scope](tests/qa-045/EXACT-NATIVE-RUNTIME.md). Exact 0.4.5 passed normal same-signer update, four matched compact Focus cases, configured timer launch and user-controlled proof diagnostic on disposable AOSP Android 11. The real vivo Android15 issue, retail layouts, full nonlinear 200% accessibility, performance and battery have not been confirmed.
+
+## Install the independently packaged Calm Preview
+
+The Calm Today layout has a separate, offline `Student Focus Calm Preview` install track. It does **not** replace Lab RC or inherit its local data and settings. See [preview identity, build and verification](tools/CALM-PREVIEW.md). No matching Lab RC private key was available for this build.

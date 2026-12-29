@@ -39,7 +39,9 @@ class StudyControls(unittest.TestCase):
     def test_no_general_accessibility_text_capture(self):
         g=(SRC/'GranularClassifier.kt').read_text()
         s=(SRC/'GuardService.kt').read_text()
-        self.assertEqual(len(re.findall(r'\.text\b',g)),1)
+        # Package imports such as android.text.Spanned are not accessibility value reads.
+        statements='\n'.join(line for line in g.splitlines() if not line.startswith('import '))
+        self.assertEqual(len(re.findall(r'\.text\b',statements)),1)
         self.assertNotIn('contentDescription',g)
         self.assertNotIn('getText(',g)
         for boundary in ('it.mode in ContentRules.websites','it.mode in ContentRules.creators',

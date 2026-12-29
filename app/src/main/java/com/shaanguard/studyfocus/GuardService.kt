@@ -85,7 +85,7 @@ class GuardService : AccessibilityService(), SharedPreferences.OnSharedPreferenc
     private var receiverRegistered = false
     private var watchingOps = false
     private val check = Runnable { evaluate() }
-    private val inspect = Runnable { examinerPending = false; evaluate() }
+    private val inspect = Runnable { examinerPending = false; evaluate(targetSignal = true) }
     private val opsListener = AppOpsManager.OnOpChangedListener { _, pkg ->
         if (pkg == packageName) main.post { if (current === this) { GuardDiagnosticProbe.clear(); invalidateUsage(); evaluate(); ProtectionRuntime.signal() } }
     }
@@ -189,10 +189,11 @@ class GuardService : AccessibilityService(), SharedPreferences.OnSharedPreferenc
         if (byPkg.isEmpty()) return
         val e = event ?: run { forget(); return }
         val pkg = e.packageName?.toString()
-        // CONTENT is globally subscribed by Android. Ignore unrelated/burst events before
+        // Content/selected-item signals are globally delivered only while a granular target is watched.
+        // Never read event text/source; ignore unrelated/burst events before
         // inspecting windows or consulting power/keyguard services. The queued evaluation
         // rechecks consent, lock state, package, rules and the currently focused window.
-        if (e.eventType == CONTENT) {
+        if (e.eventType == CONTENT || e.eventType == Event.TYPE_VIEW_SELECTED) {
             if (granularListening && observed != null && pkg == observed && !examinerPending) {
                 examinerPending = true
                 main.postDelayed(inspect, if (getSystemService(PowerManager::class.java).isPowerSaveMode) 450L else 200L)
@@ -219,7 +220,7 @@ class GuardService : AccessibilityService(), SharedPreferences.OnSharedPreferenc
                 if (prior != null) evaluate()
                 if (observed == null && (Build.VERSION.SDK_INT < 28 || e.windowChanges == 0 || e.windowChanges and
                     (Event.WINDOWS_CHANGE_ADDED or Event.WINDOWS_CHANGE_REMOVED or Event.WINDOWS_CHANGE_ACTIVE or
-                     Event.WINDOWS_CHANGE_FOCUSED or Event.WINDOWS_CHANGE_BOUNDS) != 0)) {
+                     Event.WINDOWS_CHANGE_FOCUSED or Event.WINDOWS_CHANGE_BOUNDS or Event.WINDOWS_CHANGE_PIP) != 0)) {
                     // A switch can consist of just this event. If old proof failed, inspect the
                     // newly active package, not the old target twice. Never trust event package alone.
                     discover(skipPkg = prior)
@@ -231,7 +232,9 @@ class GuardService : AccessibilityService(), SharedPreferences.OnSharedPreferenc
     private fun listenGranular(enable: Boolean): Boolean {
         if (subscriptionKnown && granularListening == enable) return true
         if (!enable) { main.removeCallbacks(inspect); examinerPending = false }
-        val types = BASE or (if (enable) CONTENT else 0)
+        // Some pagers announce selection without a content or window-state change. Both
+        // signal types share one pending timer. Avoid broad scroll/text/touch subscriptions.
+        val types = BASE or (if (enable) (CONTENT or Event.TYPE_VIEW_SELECTED) else 0)
         val applied = runCatching {
             val info = serviceInfo ?: return@runCatching false
             if (info.eventTypes != types) { info.eventTypes = types; serviceInfo = info }
@@ -314,7 +317,7 @@ class GuardService : AccessibilityService(), SharedPreferences.OnSharedPreferenc
         } finally { @Suppress("DEPRECATION") ws.forEach { it.recycle() } }
     }
 
-    private fun evaluate(allowRecovery: Boolean = true, probeEntry: Boolean = false) {
+    private fun evaluate(allowRecovery: Boolean = true, probeEntry: Boolean = false, targetSignal: Boolean = false) {
         main.removeCallbacks(check)
         val pkg = observed ?: return
         if (!allowed() || !interactive()) { forget(); return }
@@ -396,8 +399,16 @@ class GuardService : AccessibilityService(), SharedPreferences.OnSharedPreferenc
                 dismiss(); main.postDelayed(check,1L); return
             }
             if (selected == null) {
-                GuardDiagnosticProbe.record(if (active.isEmpty()) GuardProbeReason.INACTIVE_RULE
-                    else GuardProbeReason.RULE_NOT_MATCHED,probeEntry)
+                // Only update the optional test for an entry, or an in-app navigation signal
+                // *after* proof established the same configured full-screen app. A delayed
+                // evaluation on departure must not replace the prior result with a mismatch.
+                val reason = when {
+                    active.isEmpty() -> GuardProbeReason.INACTIVE_RULE
+                    checks.isNotEmpty() && !granular -> GuardProbeReason.CONTENT_EVENTS_UNAVAILABLE
+                    checks.isNotEmpty() -> GuardProbeReason.SCREEN_NOT_MATCHED
+                    else -> GuardProbeReason.RULE_NOT_MATCHED
+                }
+                GuardDiagnosticProbe.record(reason,probeEntry || targetSignal)
                 dismiss()
             } else { provingOverlay = true; show(pkg,selected,window.rect,strictWork) }
             if (next != Long.MAX_VALUE) main.postDelayed(check,
@@ -622,7 +633,12 @@ class GuardService : AccessibilityService(), SharedPreferences.OnSharedPreferenc
 /** Shared picker/service safety floor. Resolve device roles once per picker snapshot and again
  * when enforcing a new app entry. Missing PackageManager evidence must fail open. */
 object GuardEligibility {
-    private val consumerSystem = setOf("com.google.android.youtube","com.android.chrome","com.google.android.apps.youtube.music")
+    // Some vendors preload ordinary user-facing apps. Keep this an EXACT, deliberately
+    // reviewed allowlist, not a name prefix, wildcard, or blanket system-app exception.
+    // A low UID, unknown/protected role, disabled package, or essential app still fails open.
+    private val consumerSystem = setOf("com.google.android.youtube", "com.google.android.apps.youtube.music",
+        "com.android.chrome", "com.microsoft.emmx", "org.mozilla.firefox",
+        "com.instagram.android", "com.facebook.katana", "com.snapchat.android")
     fun protectedRoles(c: Context): Set<String>? = try {
         val roles = mutableSetOf<String>()
         val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)

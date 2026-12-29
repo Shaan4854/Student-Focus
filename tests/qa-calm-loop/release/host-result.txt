@@ -1,0 +1,33 @@
+QA-FLOW PASS restored current draft visible
+QA-FLOW PASS secondary features absent on Today
+QA-FLOW PASS Repeat last exposes different saved plan
+QA-FLOW PASS Repeat last action
+QA-FLOW PASS exact alternate plan starts
+QA-FLOW PASS pause commits
+QA-FLOW PASS paused Today has no competing start
+QA-FLOW PASS resume after Activity recreation preserves same ID
+QA-FLOW PASS running Today offers Open only
+QA-FLOW PASS Open does not start another session
+QA-FLOW PASS saved exactly one history row
+QA-FLOW PASS Plan owns seeded exam and block
+QA-FLOW PASS Hide preference persists; Plan suggestion disappears
+QA-FLOW PASS Settings reflects Hide
+QA-FLOW PASS Settings can re-enable
+QA-FLOW PASS Use suggestion edits draft only and returns Today
+QA-FLOW PASS voluntary ungranted protection never prevents starting
+QA-FLOW PASS no unsupported claim when ungranted: Protection · Not set up
+QA-FLOW PASS diagnostic probe still reachable
+QA-FLOW PASS one-tap starts precise 40 minute promoted draft
+QA-FLOW PASS Insights retains totals/history/badges
+QA-FLOW PASS archive visible in actual History dialog
+CHECKS 1 FAILURES 0
+QA-NEGATIVE future schema: disabled Start; no false idle; recoverable timer screen; unknown schema and record preserved.
+CHECKS 1 FAILURES 0
+QA-NEGATIVE voluntary opt-in without Android service: Protection · Permission unverified; Start unaffected; Settings diagnostics reachable.
+CHECKS 1 FAILURES 0
+JUnit version 4.13.2
+....
+Time: 7.389
+
+OK (4 tests)
+

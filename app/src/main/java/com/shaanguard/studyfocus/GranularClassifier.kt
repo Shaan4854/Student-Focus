@@ -1,6 +1,8 @@
 package com.shaanguard.studyfocus
 
 import android.graphics.Rect
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
 import android.view.accessibility.AccessibilityNodeInfo as Node
 import java.util.ArrayDeque
 
@@ -35,6 +37,52 @@ internal object GranularClassifier {
         r.contains(area.centerX(), area.centerY()) &&
         GuardEdges.largePlayer(r.width(), r.height(), area.width(), area.height())
 
+    // In landscape a vertical player can be deliberately pillarboxed. The narrower
+    // geometry is never evidence by itself: it requires an exact native YouTube
+    // player ID AND a separately proven, selected native Shorts navigation target.
+    private fun pillarboxed(area: Rect, r: Rect): Boolean {
+        if (!framed(area, r) || !r.contains(area.centerX(), area.centerY())) return false
+        val w = area.width().toLong(); val h = area.height().toLong()
+        val pw = r.width().toLong(); val ph = r.height().toLong()
+        return w * 10 >= h * 11 && ph * 100 >= h * 82 &&
+            pw * 100 in (ph * 42)..(ph * 80) &&
+            kotlin.math.abs(r.centerX().toLong() - area.centerX()) * 100 <= w * 5
+    }
+    private fun navTarget(area: Rect, r: Rect): Boolean {
+        if (!framed(area, r)) return false
+        val w = area.width().toLong(); val h = area.height().toLong()
+        val rw = r.width().toLong(); val rh = r.height().toLong()
+        // Exclude a sliver, an oversized pane or a central piece of content.
+        if (rw * 100 < w * 2 || rh * 100 < h * 2) return false
+        val cx = r.centerX().toLong() - area.left; val cy = r.centerY().toLong() - area.top
+        val bottom = cy * 3 >= h * 2 && rw * 100 <= w * 40 && rh * 4 <= h
+        val side = (cx * 4 <= w || cx * 4 >= w * 3) && rw * 4 <= w && rh * 100 <= h * 40
+        return bottom || side
+    }
+
+    // Mozilla can put a plain search query in the same read-only label as the URL.
+    // Its colored URL renderer marks both the whole address and a suffix of the actual
+    // host. Android may strip that formatting; missing or ambiguous proof stays open.
+    // Inspect only range positions on the one already-consented field, never other text.
+    private fun firefoxDisplayHost(value: CharSequence?, raw: String): String? {
+        val host = ContentRules.hostname(raw) ?: return null
+        if(value !is Spanned) return null
+        val spans = value.getSpans(0, raw.length, ForegroundColorSpan::class.java)
+        if(spans.size != 2) return null
+        val start = if(raw.startsWith("https:", true) || raw.startsWith("http:", true)) raw.indexOf(':') + 3 else 0
+        val end = start + host.length
+        if(end > raw.length || !raw.regionMatches(start,host,0,host.length,true)) return null
+        for(i in spans.indices){
+            val whole = spans[i]
+            val domain = spans[1-i]
+            val left = value.getSpanStart(domain)
+            if(value.getSpanStart(whole)==0 && value.getSpanEnd(whole)==raw.length &&
+                value.getSpanEnd(domain)==end && left in start until end &&
+                (left==start || raw[left-1]=='.') && raw.substring(left,end).contains('.')) return host
+        }
+        return null
+    }
+
     @Suppress("DEPRECATION")
     fun classify(root: Node, area: Rect, pkg: String, rules: List<Rule>): Match {
         if (root.packageName?.toString() != pkg || area.isEmpty) return Match()
@@ -45,7 +93,7 @@ internal object GranularClassifier {
         val homeRequested = pkg == YOUTUBE && relevant.any { it.mode == "YT_HOME" }
         val bar = ContentRules.addressBars[pkg]
         val fields = relevant.filter {
-            (bar != null && it.mode in ContentRules.websites) || (pkg == YOUTUBE && it.mode in ContentRules.creators)
+            ((bar != null && it.mode in ContentRules.websites) || (pkg == YOUTUBE && it.mode in ContentRules.creators)) && ContentRules.valid(it)
         }
         if (!clipRequested && !homeRequested && fields.isEmpty()) return Match()
         val fieldId = if (fields.isEmpty()) null else if (bar != null) "$pkg:id/$bar" else "$YOUTUBE:id/channel_handle"
@@ -55,6 +103,8 @@ internal object GranularClassifier {
         var allocated = 1
         val rect = Rect()
         var clip = false
+        var pillarbox = false
+        var selectedShortsTargets = 0
         var homeTabs = 0
         var nonHomeTabSelected = false
         var nonShortsTabSelected = false
@@ -72,7 +122,8 @@ internal object GranularClassifier {
                     val id = control.viewIdResourceName
                     val local = if (id != null && id.startsWith(prefix)) id.substring(prefix.length) else ""
                     // Web page descendants are untrusted content, not a native browser toolbar.
-                    if (control.className?.toString() == "android.webkit.WebView") {
+                    val klass = control.className?.toString()
+                    if (klass == "android.webkit.WebView" || (pkg=="org.mozilla.firefox" && klass=="org.mozilla.geckoview.GeckoView")) {
                         // The focused opaque page subtree may own a hardware-keyboard editor.
                         // Do not inspect page text or travel into that subtree to guess.
                         if (control.isFocused) return Match()
@@ -92,12 +143,18 @@ internal object GranularClassifier {
                     if (pkg == YOUTUBE && onScreen && control.isSelected && local.endsWith("_tab")) {
                         if (local == "home_tab" && framed(area, rect) &&
                             rect.centerY() >= area.top + area.height() / 2) homeTabs++
+                        if (local == "shorts_tab" && navTarget(area, rect)) selectedShortsTargets++
                         if (local != "shorts_tab") nonShortsTabSelected = true
                         if (local != "home_tab") nonHomeTabSelected = true
                     }
-                    if (player(pkg, id) && dominant(area, rect)) clip = true
-                    // Selected chrome alone is not evidence of a Home feed on a watch/detail page.
-                    if (homeRequested && local == "body_feed" && control.isScrollable && dominant(area, rect)) feedViewport = true
+                    if (player(pkg, id)) {
+                        // Check the unmodified bounds before dominant() clips its scratch Rect.
+                        if (pkg == YOUTUBE && pillarboxed(area, rect)) pillarbox = true
+                        if (dominant(area, rect)) clip = true
+                    }
+                    // A dominant native Home feed and a dominant Shorts viewer are
+                    // contradictory during transitions, even if Home blocking is OFF.
+                    if (pkg == YOUTUBE && local == "body_feed" && control.isScrollable && dominant(area, rect)) feedViewport = true
                     val isLabelParent = onScreen &&
                         ((bar != null && local in browserToolbars) || (pkg == YOUTUBE && local in ownerContainers))
                     val scopedBounds = if (isLabelParent) Rect(rect).takeIf { b ->
@@ -115,14 +172,23 @@ internal object GranularClassifier {
                 } finally { control.recycle() }
             }
             // Only read the specific opt-in value after proving uniqueness, scope and completeness.
-            val fieldRule = if (seen == 1 && label != null) {
+            // An owner-shaped card on a proven Home listing is not evidence of the
+            // current video's author. It also must not consume the opted-in label read.
+            val viewer = clip || (pillarbox && selectedShortsTargets == 1)
+            val ambiguousOwnerListing = bar == null && (feedViewport || (viewer && (regularWatch || nonShortsTabSelected)) ||
+                (nonHomeTabSelected && !regularWatch && !viewer))
+            val fieldRule = if (!ambiguousOwnerListing && seen == 1 && label != null) {
                 val value = label.text
                 val maxLength = if (bar == null) 31 else 2048
                 val raw = if (value != null && value.length in 4..maxLength) value.toString() else ""
-                ContentRules.matchingId(fields, if (bar != null) ContentRules.hostname(raw) else ContentRules.creator(raw))
+                ContentRules.matchingId(fields, when {
+                    bar == null -> ContentRules.creator(raw)
+                    pkg == "org.mozilla.firefox" -> firefoxDisplayHost(value,raw)
+                    else -> ContentRules.hostname(raw)
+                })
             } else null
-            return Match(clipRequested && clip && !regularWatch && !nonShortsTabSelected,
-                homeRequested && homeTabs == 1 && !nonHomeTabSelected && feedViewport && !regularWatch && !clip, fieldRule)
+            return Match(clipRequested && viewer && !feedViewport && !regularWatch && !nonShortsTabSelected,
+                homeRequested && homeTabs == 1 && !nonHomeTabSelected && feedViewport && !regularWatch && !viewer, fieldRule)
         } finally {
             label?.recycle()
             while (queue.isNotEmpty()) queue.removeFirst().node.recycle()

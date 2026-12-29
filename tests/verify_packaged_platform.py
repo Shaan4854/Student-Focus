@@ -21,17 +21,23 @@ def main():
     group=p.add_mutually_exclusive_group()
     group.add_argument("--lab", action="store_true",help="Existing offline Lab install track")
     group.add_argument("--lab-candidate", action="store_true",help="0.4.5 offline Lab RC update")
+    group.add_argument("--calm-preview", action="store_true",help="Independent offline Calm Preview install")
     a=p.parse_args()
     def tree(path): return run(a.aapt2,["dump","xmltree",a.apk,"--file",path])
     privs=run(a.aapt2,["dump","permissions",a.apk])
     expected={"android.permission.PACKAGE_USAGE_STATS", "android.permission.ACCESS_NOTIFICATION_POLICY"}
-    if not (a.lab or a.lab_candidate):expected.add("android.permission.INTERNET")
+    if not (a.lab or a.lab_candidate or a.calm_preview):expected.add("android.permission.INTERNET")
     else:
         badging=run(a.aapt2,["dump","badging",a.apk])
         pkg="com.shaanguard.studyfocus.hardened.lab" if a.lab_candidate else "com.shaanguard.studyfocus.lab"
+        if a.calm_preview:pkg="com.shaanguard.studyfocus.calm.preview.lab"
         require(re.search(r"^package: name='"+re.escape(pkg)+r"'",badging,re.M),"Unexpected offline install identity")
+        if a.calm_preview:
+            require(re.search(r"^package: [^\n]*versionCode='2' [^\n]*versionName='0\.4\.5-calm\.2'",badging,re.M),"Wrong preview version")
+            require(re.search(r"^application-label:'Student Focus Calm Preview'$",badging,re.M),"Ambiguous preview launcher label")
         if a.lab_candidate:
             require(re.search(r"^package: [^\n]*versionCode='11' [^\n]*versionName='0\.4\.5'",badging,re.M),"Wrong candidate version")
+        if a.lab_candidate or a.calm_preview:
             require(re.search(r"^(?:minSdkVersion|sdkVersion):'26'$",badging,re.M) and re.search(r"^targetSdkVersion:'35'$",badging,re.M),"Unexpected SDK compatibility range")
     require(set(re.findall(r"uses-permission(?:-sdk-\d+)?: name='([^']+)'",privs))==expected,"Unexpected manifest permission set")
     man=tree("AndroidManifest.xml")

@@ -171,25 +171,67 @@ object ContentRules {
     }
     private val host=Regex("""(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?[.])+[a-z]{2,63}""")
     private val absoluteScheme=Regex("""^[A-Za-z][A-Za-z0-9+.-]*://""")
-    private val handle=Regex("@[a-z0-9_.-]{3,30}")
-    fun entries(target:String)=target.split(',').map{it.trim().lowercase(java.util.Locale.ROOT)}
+    // A deliberately modest subset of published handle scripts. Never transliterate or
+    // collapse visually similar characters into an allowlisted identity.
+    private val separators = "_-.·"
+    private val devanagariMarks = setOf(CharCategory.NON_SPACING_MARK, CharCategory.COMBINING_SPACING_MARK, CharCategory.ENCLOSING_MARK)
+    private fun targetEntries(rule: Rule): List<String>? {
+        if(rule.target.length > 512) return null
+        val parts=rule.target.split(',')
+        if(parts.size !in 1..20)return null
+        return parts.map { part ->
+            val token=part.trim()
+            if(rule.mode in websites){
+                if(token.length !in 4..253 || token.any { it.code>127 }) return null
+                token.lowercase(java.util.Locale.ROOT).takeIf(host::matches) ?: return null
+            }else creator(token) ?: return null
+        }
+    }
     fun valid(rule:Rule):Boolean{
         if(rule.target.length>512 || choices(rule.packageName).none{it.first==rule.mode})return false
         if(rule.mode !in fields)return rule.target.isEmpty()
-        val pattern=if(rule.mode in websites)host else handle
-        val targets=entries(rule.target)
-        return targets.size<=20 && targets.all{it.length<=253&&pattern.matches(it)}
+        return targetEntries(rule)!=null
     }
     fun hostname(raw:String):String?{
         if(raw.length !in 4..2048 || raw.any{it.isWhitespace()||it=='\\'||it.isISOControl()})return null
         // Browsers may omit the page's scheme, even when a query or fragment contains
         // a second URL. Only the leading authority describes the currently shown host.
-        val uri=try{java.net.URI(if(absoluteScheme.containsMatchIn(raw))raw else "//$raw")}catch(_:java.net.URISyntaxException){return null}
-        if(uri.scheme!=null&&uri.scheme.lowercase(java.util.Locale.ROOT) !in listOf("http","https"))return null
+        val scheme=absoluteScheme.find(raw)
+        if(scheme!=null && scheme.value.substringBefore(':').lowercase(java.util.Locale.ROOT) !in listOf("http","https"))return null
+        val start=scheme?.range?.last?.plus(1) ?: 0
+        val stop=raw.indexOfAny(charArrayOf('/','?','#'),start).let{if(it<0)raw.length else it}
+        val authority=raw.substring(start, stop)
+        // Parse the authority only, not a displayed/decoded page path or query. Never
+        // infer a host from a query, credentials, invalid port, or non-HTTP(S) scheme.
+        if(authority.isEmpty() || authority.endsWith(':') || authority.any{it.code>127 || it=='@'})return null
+        val uri=try{java.net.URI("//"+authority)}catch(_:java.net.URISyntaxException){return null}
         if(uri.rawUserInfo!=null||uri.port !in -1..65535)return null
         return uri.host?.lowercase(java.util.Locale.ROOT)?.removeSuffix(".")?.takeIf{it.length<=253&&host.matches(it)}
     }
-    fun creator(raw:String)=raw.lowercase(java.util.Locale.ROOT).takeIf{handle.matches(it)}
+    fun creator(raw: String): String? {
+        if(raw.length !in 4..31 || raw[0]!='@') return null
+        val body=raw.substring(1)
+        if(body.first() in separators || body.last() in separators)return null
+        val ascii=body.all{it in 'A'..'Z'||it in 'a'..'z'||it in '0'..'9'||it in separators}
+        if(ascii)return raw.lowercase(java.util.Locale.ROOT)
+        // Bounded Devanagari-only names plus digits and internal separators. NFC is
+        // canonical equivalence, not NFKC/case folding between different scripts.
+        // No format controls, spaces, unknown scripts or joiners are accepted.
+        val n=java.text.Normalizer.normalize(body,java.text.Normalizer.Form.NFC)
+        if(n.length !in 3..30 || !(n.first().isLetterOrDigit()) || n.none{it in '\u0900'..'\u097F'&&it.isLetter()})return null
+        var afterBase=false
+        for(c in n) {
+            when {
+                c in separators -> afterBase=false
+                c in '0'..'9' -> afterBase=true
+                c !in '\u0900'..'\u097F' -> return null
+                c.isLetterOrDigit() -> afterBase=true
+                c.category in devanagariMarks && afterBase -> Unit
+                else -> return null
+            }
+        }
+        return "@"+n
+    }
     /** Union simultaneous allow lists. A separate explicit denial always wins. */
     fun matchingId(rules:List<Rule>,value:String?):Long?{
         if(value==null)return null
@@ -197,7 +239,8 @@ object ContentRules {
         var permitted=false
         for(rule in rules){
             if(rule.mode !in fields)continue
-            val matches=entries(rule.target).any{value==it || (rule.mode in websites && value.endsWith(".$it"))}
+            val targets=targetEntries(rule) ?: continue
+            val matches=targets.any{value==it || (rule.mode in websites && value.endsWith(".$it"))}
             if(rule.mode.endsWith("_DENY")){if(matches)return rule.id}
             else {restricted=rule.id;permitted=permitted||matches}
         }

@@ -25,6 +25,7 @@ def code(source):
 import java.util.ArrayDeque
 class Event(val eventType:Int,val packageName:CharSequence?,val windowChanges:Int=0) {
     companion object {
+      const val TYPE_VIEW_SELECTED=4
       const val TYPE_WINDOW_STATE_CHANGED=32
       const val TYPE_WINDOWS_CHANGED=4194304
       const val WINDOWS_CHANGE_ADDED=1
@@ -32,6 +33,7 @@ class Event(val eventType:Int,val packageName:CharSequence?,val windowChanges:In
       const val WINDOWS_CHANGE_ACTIVE=32
       const val WINDOWS_CHANGE_FOCUSED=64
       const val WINDOWS_CHANGE_BOUNDS=8
+      const val WINDOWS_CHANGE_PIP=1024
     }
 }
 object Build { object VERSION { const val SDK_INT=35 } }
@@ -153,6 +155,29 @@ fun main(){
     h=live();h.granularListening=true
     repeat(50){h.content(TARGET)}
     t("Existing granular event coalescing retained",h.main.delayed==1)
+    h=live();h.pip=true;h.window(SYSTEM)
+    t("A PiP screen itself must still clear the overlay",h.observed==null&&h.shown==null)
+    h.pip=false;h.current(TARGET)
+    h.onAccessibilityEvent(Event(Event.TYPE_WINDOWS_CHANGED,SYSTEM,Event.WINDOWS_CHANGE_PIP))
+    t("Lone PiP-exit change must rediscover the now-proven full target",h.observed==TARGET&&h.shown==TARGET)
+    h=Harness().apply{current(TARGET);pip=true}
+    h.onAccessibilityEvent(Event(Event.TYPE_WINDOWS_CHANGED,SYSTEM,Event.WINDOWS_CHANGE_PIP))
+    t("Lone PiP-enter change must NOT establish an overlay",h.shown==null)
+    h=Harness().apply{current(SETTINGS)}
+    h.onAccessibilityEvent(Event(Event.TYPE_WINDOWS_CHANGED,TARGET,Event.WINDOWS_CHANGE_PIP))
+    t("PiP event target tag cannot establish proof on Settings",h.shown==null)
+    h=live();h.granularListening=true
+    h.onAccessibilityEvent(Event(Event.TYPE_VIEW_SELECTED,TARGET))
+    t("A selected-item-only change in a watched app must schedule re-evaluation",h.main.delayed==1)
+    h=live();h.granularListening=true
+    val reads=h.rootReads;val evals=h.evaluates
+    repeat(500){h.onAccessibilityEvent(Event(Event.TYPE_VIEW_SELECTED,SYSTEM))}
+    t("Foreign selection changes must not fetch nodes or schedule work",h.main.delayed==0&&h.rootReads==reads&&h.evaluates==evals)
+    h=live();h.granularListening=true
+    repeat(500){h.content(TARGET);h.onAccessibilityEvent(Event(Event.TYPE_VIEW_SELECTED,TARGET))}
+    t("Selection and content signals share one bounded queue slot",h.main.delayed==1)
+    h=live();h.onAccessibilityEvent(Event(Event.TYPE_VIEW_SELECTED,TARGET))
+    t("Whole-app rule does not subscribe to selection changes",h.main.delayed==0)
     println("SUMMARY: ${n-fail}/$n host routing/proof-gate fixtures; failures=$fail")
     check(fail==0){"$fail fixture failures"}
 }

@@ -16,6 +16,8 @@ internal enum class GuardProbeReason(val message: String) {
     PACKAGE_MISMATCH("Window package did not match configured target"),
     UNSAFE_BOUNDS("Safe application-only display bounds unavailable"),
     INACTIVE_RULE("No rule due for the evaluated app"),
+    CONTENT_EVENTS_UNAVAILABLE("Screen-change event subscription could not be configured"),
+    SCREEN_NOT_MATCHED("This screen check found no selective interruption due"),
     RULE_NOT_MATCHED("No due condition matched this screen or usage sample"),
     POLICY_CHANGED("Rule boundary changed during evaluation"),
     OVERLAY_ATTACHED("An interruption view attached during this test"),
