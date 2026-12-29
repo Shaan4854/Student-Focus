@@ -1,0 +1,7 @@
+Compile-only QA; no signing, no install, no APK distributed.
+Kotlin 2.1.20 / android-35 / D8 8.9.35 / min API 26.
+AAPT2 compilation/link, Kotlin+Java class build, D8 dex, APK alignment, manifest allowlist/platform checks, ZIP integrity and production-byte freeze check passed.
+fbb63907ad1ed1b340b5660e52987f75166468e3814aad594975333ac7a8d337  app.jar
+33c54a114da072337dda564cd34b581ae0d688fca6208d0d2c710b98b33ab089  resources.apk
+cd943553692008f50c619a903a9ed81fdd8249af4483cb66f2ffe64938f8947c  classes.dex
+a0f2cd11ca06d666f42b6967ae0e282abc1672f62fc4d1a31e2d57c6ff430272  INTERNAL-UNSIGNED-DO-NOT-INSTALL.apk

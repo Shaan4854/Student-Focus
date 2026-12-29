@@ -189,7 +189,9 @@ internal object GranularClassifier {
             // current video's author. It also must not consume the opted-in label read.
             val viewer = clip || (pillarbox && selectedShortsTargets == 1)
             val ambiguousOwnerListing = bar == null && (feedViewport || (viewer && (regularWatch || nonShortsTabSelected)) ||
-                (nonHomeTabSelected && !regularWatch && !viewer))
+                // Any selected listing tab, including Home, makes an owner-shaped card
+                // ambiguous without a watch/player surface. Reuse metadata already read.
+                ((nonHomeTabSelected || nonShortsTabSelected) && !regularWatch && !viewer))
             val fieldRule = if (!ambiguousOwnerListing && seen == 1 && label != null) {
                 val value = label.text
                 val maxLength = if (bar == null) 31 else 2048

@@ -1,5 +1,7 @@
 # Student Focus — simplified Today (unreleased source candidate)
 
+> **Round 09 source-only: avoid treating a YouTube Home recommendation as the current video owner.** An explicitly selected listing with no recognized watch/player surface stays open rather than applying creator rules to a card. [Matched regression and remaining limitations](tests/qa-round09/ROUND-09.md). No signed update; keep your existing installation and data.
+
 > **Round 08 source-only: clearer selective-blocking evidence.** Reports incomplete structural samples separately from a generic no-match, without changing enforcement. See [Round 08 diagnostic QA](tests/qa-round08/diagnostic/REPORT.md). No installable update; preserve the existing signed app and its data.
 
 > **Round 07 source-only: compact accessible tab names, safe legacy exam recovery and nested rule editor ownership.** See [Round 07 QA](tests/qa-round07/ROUND-07.md). Keep the existing signed Calm Preview .2 installed; this candidate is not an update APK. Physical Vivo testing and forward same-signer migration remain pending.

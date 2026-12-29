@@ -1,0 +1,27 @@
+MISMATCH listing-absent-deny | actual=Match(clip=false, home=false, rule=509) reads=1 borrowed=0 expected=Match(clip=false, home=false, rule=null)/0
+MISMATCH listing-absent-allow | actual=Match(clip=false, home=false, rule=510) reads=1 borrowed=0 expected=Match(clip=false, home=false, rule=null)/0
+MISMATCH listing-compact-deny | actual=Match(clip=false, home=false, rule=509) reads=1 borrowed=0 expected=Match(clip=false, home=false, rule=null)/0
+MISMATCH listing-compact-allow | actual=Match(clip=false, home=false, rule=510) reads=1 borrowed=0 expected=Match(clip=false, home=false, rule=null)/0
+MISMATCH listing-nonscrollable-deny | actual=Match(clip=false, home=false, rule=509) reads=1 borrowed=0 expected=Match(clip=false, home=false, rule=null)/0
+MISMATCH listing-nonscrollable-allow | actual=Match(clip=false, home=false, rule=510) reads=1 borrowed=0 expected=Match(clip=false, home=false, rule=null)/0
+MISMATCH allowed-label-still-not-read-on-listing | actual=Match(clip=false, home=false, rule=null) reads=1 borrowed=0 expected=Match(clip=false, home=false, rule=null)/0
+MISMATCH combined-creator-and-home-without-full-feed-neither | actual=Match(clip=false, home=false, rule=510) reads=1 borrowed=0 expected=Match(clip=false, home=false, rule=null)/0
+MISMATCH visible-selected-side-rail-without-watch | actual=Match(clip=false, home=false, rule=509) reads=1 borrowed=0 expected=Match(clip=false, home=false, rule=null)/0
+MATCH home-and-dominant-feed-home-only | actual=Match(clip=false, home=true, rule=null) reads=0 borrowed=0 expected=Match(clip=false, home=true, rule=null)/0
+MATCH dominant-feed-without-tab | actual=Match(clip=false, home=false, rule=null) reads=0 borrowed=0 expected=Match(clip=false, home=false, rule=null)/0
+MATCH other-selected-listing-tab | actual=Match(clip=false, home=false, rule=null) reads=0 borrowed=0 expected=Match(clip=false, home=false, rule=null)/0
+MATCH watch-plus-selected-home-can-still-deny | actual=Match(clip=false, home=false, rule=509) reads=1 borrowed=0 expected=Match(clip=false, home=false, rule=509)/1
+MATCH watch-plus-selected-home-can-still-allow | actual=Match(clip=false, home=false, rule=null) reads=1 borrowed=0 expected=Match(clip=false, home=false, rule=null)/1
+MATCH watch-plus-selected-home-can-still-restrict | actual=Match(clip=false, home=false, rule=510) reads=1 borrowed=0 expected=Match(clip=false, home=false, rule=510)/1
+MATCH owner-on-regular-watch-no-nav | actual=Match(clip=false, home=false, rule=509) reads=1 borrowed=0 expected=Match(clip=false, home=false, rule=509)/1
+MATCH recognized-owner-container-alone-contract | actual=Match(clip=false, home=false, rule=509) reads=1 borrowed=0 expected=Match(clip=false, home=false, rule=509)/1
+MATCH hidden-tab-not-evidence | actual=Match(clip=false, home=false, rule=509) reads=1 borrowed=0 expected=Match(clip=false, home=false, rule=509)/1
+MATCH offscreen-tab-not-evidence | actual=Match(clip=false, home=false, rule=509) reads=1 borrowed=0 expected=Match(clip=false, home=false, rule=509)/1
+MATCH unselected-tab-not-evidence | actual=Match(clip=false, home=false, rule=509) reads=1 borrowed=0 expected=Match(clip=false, home=false, rule=509)/1
+MATCH conflicting-short-player-and-home | actual=Match(clip=false, home=false, rule=null) reads=0 borrowed=0 expected=Match(clip=false, home=false, rule=null)/0
+MATCH shorts-and-owner-with-selected-shorts | actual=Match(clip=true, home=false, rule=509) reads=1 borrowed=0 expected=Match(clip=true, home=false, rule=509)/1
+MATCH shorts-without-creator-does-not-read | actual=Match(clip=true, home=false, rule=null) reads=0 borrowed=0 expected=Match(clip=true, home=false, rule=null)/0
+MATCH home-with-watch-still-not-home | actual=Match(clip=false, home=false, rule=null) reads=0 borrowed=0 expected=Match(clip=false, home=false, rule=null)/0
+MATCH disabled-creator-no-label-access | actual=Match(clip=false, home=false, rule=null) reads=0 borrowed=0 expected=Match(clip=false, home=false, rule=null)/0
+MATCH browser-unrelated-native-url-unchanged | actual=Match(clip=false, home=false, rule=99) reads=1 borrowed=0 expected=Match(clip=false, home=false, rule=99)/1
+SUMMARY effective=17/26 mismatches=9 unexpected=0 mode=R08
