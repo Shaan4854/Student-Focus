@@ -1,0 +1,14 @@
+Final separate-JVM stages and retained R15 controls.
+API 30 write: OK (1 test)
+API 30 rest: OK (1 test)
+API 30 expired: OK (1 test)
+API 30 again: OK (1 test)
+API 30 reboot: OK (1 test)
+API 35 write: OK (1 test)
+API 35 rest: OK (1 test)
+API 35 expired: OK (1 test)
+API 35 again: OK (1 test)
+API 35 reboot: OK (1 test)
+API 30 R15 regression: OK (9 tests)
+API 35 R15 regression: OK (9 tests)
+The writer checkpoint on both SDKs was 15015 ms. Two writers + eight recovery checks, not ten independent device tests.
