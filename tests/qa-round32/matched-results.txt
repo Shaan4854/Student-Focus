@@ -1,0 +1,49 @@
+Matched R31 · API 30: Tests run: 8,  Failures: 7
+  1) epochDoesNotGuessAMissingOrMalformedDay(JournalRecoveryQA)
+    org.json.JSONException: No value for warnings
+  2) periodTotalsAndAllHistoryRespectDifferentPromises(JournalRecoveryQA)
+    java.lang.AssertionError: expected:<1> but was:<2>
+  3) obsoleteValidDatesExpireButUnparseableOnesAreNotDestroyed(JournalRecoveryQA)
+    java.lang.AssertionError: expected:<1> but was:<0>
+  4) missingDayDoesNotTakeDownRecentOrHistory(JournalRecoveryQA)
+    java.lang.NullPointerException: getString(...) must not be null
+  5) insightsHistoryAndPickerUseRealControls(JournalRecoveryQA)
+    java.time.format.DateTimeParseException: Text '2026-12-29?unassigned' could not be parsed, unparsed text found at index 10
+  6) sevenRealDaysNeverAssignAFalseDay(JournalRecoveryQA)
+    java.time.format.DateTimeParseException: Text '2026-12-29?unassigned' could not be parsed, unparsed text found at index 10
+  7) leapDaysAndInvalidCalendarDatesDoNotMix(JournalRecoveryQA)
+    java.lang.AssertionError: expected:<1> but was:<2>
+Matched R31 · API 35: Tests run: 8,  Failures: 7
+  1) epochDoesNotGuessAMissingOrMalformedDay(JournalRecoveryQA)
+    org.json.JSONException: No value for warnings
+  2) periodTotalsAndAllHistoryRespectDifferentPromises(JournalRecoveryQA)
+    java.lang.AssertionError: expected:<1> but was:<2>
+  3) obsoleteValidDatesExpireButUnparseableOnesAreNotDestroyed(JournalRecoveryQA)
+    java.lang.AssertionError: expected:<1> but was:<0>
+  4) missingDayDoesNotTakeDownRecentOrHistory(JournalRecoveryQA)
+    java.lang.NullPointerException: getString(...) must not be null
+  5) insightsHistoryAndPickerUseRealControls(JournalRecoveryQA)
+    java.time.format.DateTimeParseException: Text '2026-12-29?unassigned' could not be parsed, unparsed text found at index 10
+  6) sevenRealDaysNeverAssignAFalseDay(JournalRecoveryQA)
+    java.time.format.DateTimeParseException: Text '2026-12-29?unassigned' could not be parsed, unparsed text found at index 10
+  7) leapDaysAndInvalidCalendarDatesDoNotMix(JournalRecoveryQA)
+    java.lang.AssertionError: expected:<1> but was:<2>
+Matched R32 · API 30: OK (8 tests)
+Matched R32 · API 35: OK (8 tests)
+Retained R19 · API 30: OK (10 tests)
+Retained R19 · API 35: OK (10 tests)
+R06 ArchiveExportQA: EXPORT SUMMARY 8/8 api=30
+R06 ArchiveExportQA: EXPORT SUMMARY 19/19 api=30
+R06 ArchiveExportQA: EXPORT SUMMARY 12/12 api=30
+R06 ArchiveExportQA: EXPORT SUMMARY 9/9 api=30
+R06 ArchiveExportQA: EXPORT SUMMARY 8/8 api=35
+R06 ArchiveExportQA: EXPORT SUMMARY 19/19 api=35
+R06 ArchiveExportQA: EXPORT SUMMARY 12/12 api=35
+R06 ArchiveExportQA: EXPORT SUMMARY 9/9 api=35
+R06 ArchiveExportQA: OK (8 tests)
+Python source/SQL discovery: Ran 96 tests in 13.461s
+Python source/SQL discovery: OK (skipped=1)
+Python guard scope with exact previous source ZIP: Ran 6 tests in 0.012s
+Python guard scope with exact previous source ZIP: OK
+Baseline unsigned build SHA-256: 196a6cca440eaa71da6ccf43ad72aef3be55c11c4b757f5da51b9070c0e9b7c5
+Candidate unsigned build SHA-256: b9333ca4bce3a5fb08dd93a7a7feb45ac655644c5e40135294dec44b6ff80c3a

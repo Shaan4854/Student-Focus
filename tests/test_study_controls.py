@@ -26,7 +26,11 @@ class StudyControls(unittest.TestCase):
         self.assertIn('journal_days',plan[-1])
         self.assertEqual(db.execute(n,(str(today),)).fetchone()[0],1001)
         args=(str(today-datetime.timedelta(days=6)),str(today))
-        self.assertEqual(db.execute(sql("SELECT subject,SUM"),args).fetchall(),
+        # Kotlin adds the canonical-date predicate for standard calendar ranges.
+        # Resolve the actual constant rather than duplicating its SQL in the test.
+        clause=re.search(r'private const val CALENDAR_DAY="([^"]+)"',store).group(1)
+        aggregate=sql("SELECT subject,SUM").replace('${datedRange(from,through)}'," AND "+clause)
+        self.assertEqual(db.execute(aggregate,args).fetchall(),
             [('Maths',4004*60000),('English',3003*60000)])
         self.assertEqual(len(db.execute(sql("SELECT day FROM journal"),args).fetchall()),7)
         page=sql('SELECT start,ended,day,subject,mode,study,result,id FROM journal ORDER BY ended DESC')
@@ -35,6 +39,8 @@ class StudyControls(unittest.TestCase):
         self.assertEqual(len(a),13)
         self.assertEqual(a[-1],b[0])
         self.assertEqual(a[0][2],str(today-datetime.timedelta(days=9)))
+        db.execute('INSERT INTO journal VALUES (?,?,?,?,?,?,?,?)',('damaged',0,0,str(today-datetime.timedelta(days=1))+'?', 'Unassigned','Countdown',1234,'Ended'))
+        self.assertEqual(db.execute(aggregate,args).fetchall(),[('Maths',4004*60000),('English',3003*60000)])
 
     def test_no_general_accessibility_text_capture(self):
         g=(SRC/'GranularClassifier.kt').read_text()

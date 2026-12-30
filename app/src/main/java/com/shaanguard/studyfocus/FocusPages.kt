@@ -143,7 +143,11 @@ object FocusPages {
             val local=Instant.ofEpochMilli(e.end).atZone(zone)
             val day=local.toLocalDate().toString()
             val offset=local.offset.id.let{if(it=="Z")"UTC" else "UTC$it"}
-            val studyDay=if(day==e.day)"" else " · Study day ${e.day}"
+            val studyDay=when {
+                day==e.day -> ""
+                SessionStore.storedDay(e.day)==null -> " · Study day unavailable"
+                else -> " · Study day ${e.day}"
+            }
             return "$day · ${time.format(java.util.Date(e.end))} $offset$studyDay"
         }
     }

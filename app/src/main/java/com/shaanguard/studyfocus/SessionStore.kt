@@ -209,6 +209,16 @@ object SessionStore {
             } else addTimetable(db)
         }
     }
+    // Keep unreadable legacy dates recoverable instead of guessing a filing day
+    // from ended_epoch_ms in the current time zone. SQL checks only run after an
+    // indexed range comparison. +0 days normalizes values such as April 31.
+    private const val CALENDAR_DAY="(length(day)=10 AND date(day,'+0 days')=day)"
+    private fun datedRange(from:LocalDate?,through:LocalDate?):String =
+        if((from==null||from.year in 0..9999)&&(through==null||through.year in 0..9999))
+            " AND $CALENDAR_DAY" else ""
+    internal fun storedDay(text:String?):LocalDate? = if(text==null)null else try {
+        LocalDate.parse(text).takeIf{it.toString()==text}
+    } catch(_:java.time.format.DateTimeParseException){null}
     private var ledger:Ledger?=null
     private var lastPrune:LocalDate?=null
     private fun ledgerDb(c:Context):SQLiteDatabase=(ledger?:Ledger(c.applicationContext).also{ledger=it}).writableDatabase
@@ -222,7 +232,7 @@ object SessionStore {
         val db=ledgerDb(c)
         val trustedDay=retentionDay(c,db)
         if(trustedDay!=null&&lastPrune!=trustedDay) {
-            db.execSQL("DELETE FROM journal WHERE day < ?",arrayOf<Any>(trustedDay.minusDays(364).toString()))
+            db.execSQL("DELETE FROM journal WHERE day < ? AND $CALENDAR_DAY",arrayOf<Any>(trustedDay.minusDays(364).toString()))
             lastPrune=trustedDay
         }
         return db
@@ -371,7 +381,7 @@ object SessionStore {
             var n=0
             var expected=today
             while(q.moveToNext()){
-                val day=LocalDate.parse(q.getString(0))
+                val day=storedDay(q.getString(0))?:continue
                 if(n==0&&day==today.minusDays(1))expected=day
                 if(day!=expected)break
                 n++;expected=expected.minusDays(1)
@@ -384,12 +394,12 @@ object SessionStore {
 
     /** A bounded result even for journals containing thousands of distinct subjects. */
     @Synchronized fun subjects(c:Context,from:LocalDate,through:LocalDate):List<Pair<String,Long>> =
-        db(c).rawQuery("SELECT subject,SUM(study) AS minutes_ms FROM journal WHERE day BETWEEN ? AND ? GROUP BY subject ORDER BY minutes_ms DESC,subject LIMIT 10",
+        db(c).rawQuery("SELECT subject,SUM(study) AS minutes_ms FROM journal WHERE day BETWEEN ? AND ?${datedRange(from,through)} GROUP BY subject ORDER BY minutes_ms DESC,subject LIMIT 10",
             arrayOf(from.toString(),through.toString())).use{q ->
             buildList {while(q.moveToNext())add(q.getString(0) to q.getLong(1))}
         }
 
-    private fun entry(q:android.database.Cursor)=FocusEntry(q.getLong(0),q.getLong(1),q.getString(2),
+    private fun entry(q:android.database.Cursor)=FocusEntry(q.getLong(0),q.getLong(1),q.getString(2).orEmpty(),
         q.getString(3),q.getString(4),q.getLong(5),q.getString(6),q.getString(7))
     /** Receipt is the exact archived timer, not "newest" by potentially changed wall clock. */
     @Synchronized fun entryById(c:Context,id:String):FocusEntry? {
@@ -414,7 +424,8 @@ object SessionStore {
         if(!mode.isNullOrBlank()){clauses+="mode=?";args+=mode}
         if(from!=null){clauses+="day>=?";args+=from.toString()}
         if(through!=null){clauses+="day<=?";args+=through.toString()}
-        val where=if(clauses.isEmpty())"" else " WHERE "+clauses.joinToString(" AND ")
+        val where=(if(clauses.isEmpty())"" else " WHERE "+clauses.joinToString(" AND "))+
+            (if(from!=null||through!=null)datedRange(from,through) else "")
         args+=limit.coerceIn(1,100).toString();args+=offset.coerceAtLeast(0).toString()
         return db(c).rawQuery("SELECT start,ended,day,subject,mode,study,result,id FROM journal$where ORDER BY ended DESC,rowid DESC LIMIT ? OFFSET ?",args.toTypedArray()).use{
             buildList{while(it.moveToNext())add(entry(it))}
@@ -422,7 +433,7 @@ object SessionStore {
     }
     @Synchronized fun resultCounts(c:Context,from:LocalDate,through:LocalDate):Map<String,Int> {
         snapshot(c)
-        return db(c).rawQuery("SELECT result,COUNT(*) FROM journal WHERE day BETWEEN ? AND ? GROUP BY result",
+        return db(c).rawQuery("SELECT result,COUNT(*) FROM journal WHERE day BETWEEN ? AND ?${datedRange(from,through)} GROUP BY result",
             arrayOf(from.toString(),through.toString())).use{
             buildMap{while(it.moveToNext())put(it.getString(0),it.getInt(1))}
         }
@@ -433,7 +444,7 @@ object SessionStore {
         val date=today.minusDays(6)
         val totals=(0..6).associate{date.plusDays(it.toLong()) to 0L}.toMutableMap()
         db(c).rawQuery("SELECT day,SUM(study) FROM journal WHERE day BETWEEN ? AND ? GROUP BY day",arrayOf(date.toString(),today.toString())).use{
-            while(it.moveToNext())totals[LocalDate.parse(it.getString(0))]=it.getLong(1)
+            while(it.moveToNext()){val day=storedDay(it.getString(0))?:continue;if(day in totals)totals[day]=it.getLong(1)}
         }
         return totals
     }
@@ -504,10 +515,15 @@ object SessionStore {
     @Synchronized internal fun exportRecords(c:Context):ExportedRecords {
         snapshot(c)
         val j=JSONArray()
+        var invalidSessionDays=0
         db(c).rawQuery("SELECT start,ended,day,subject,mode,study,result FROM journal ORDER BY ended,rowid",null).use{
-            while(it.moveToNext())j.put(JSONObject().put("started_epoch_ms",it.getLong(0)).put("ended_epoch_ms",it.getLong(1))
-                .put("finish_local_day",it.getString(2)).put("subject",it.getString(3)).put("mode",it.getString(4))
+            while(it.moveToNext()){
+                val rawDay=it.getString(2)
+                if(storedDay(rawDay)==null)invalidSessionDays++
+                j.put(JSONObject().put("started_epoch_ms",it.getLong(0)).put("ended_epoch_ms",it.getLong(1))
+                .put("finish_local_day",rawDay ?: JSONObject.NULL).put("subject",it.getString(3)).put("mode",it.getString(4))
                 .put("work_timer_ms",it.getLong(5)).put("result",it.getString(6)))
+            }
         }
         val p=JSONArray()
         var invalidExamDays=0
@@ -526,9 +542,14 @@ object SessionStore {
         val archive=JSONObject().put("weekly_blocks",w).put("format","study-focus-ledger-v2").put("exported_at",Instant.now().toString()).put("sessions",j).put("exam_plans",p)
         // The usual v2 payload is unchanged. Add recovery information only
         // for abnormal, readable values; no record identifiers or private text.
-        if(invalidExamDays>0)archive.put("warnings",JSONArray().put(JSONObject()
+        val warnings=JSONArray()
+        if(invalidExamDays>0)warnings.put(JSONObject()
             .put("code","invalid_exam_day").put("count",invalidExamDays)
-            .put("message","Some stored exam dates are invalid. Original values were kept.")))
-        return ExportedRecords(archive.toString(2),invalidExamDays>0)
+            .put("message","Some stored exam dates are invalid. Original values were kept."))
+        if(invalidSessionDays>0)warnings.put(JSONObject()
+            .put("code","invalid_session_day").put("count",invalidSessionDays)
+            .put("message","Some session study days are missing or invalid. Original values were kept; these rows cannot be assigned to a day."))
+        if(warnings.length()>0)archive.put("warnings",warnings)
+        return ExportedRecords(archive.toString(2),warnings.length()>0)
     }
 }
