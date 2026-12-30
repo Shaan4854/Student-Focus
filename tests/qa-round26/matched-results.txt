@@ -1,0 +1,37 @@
+Student Focus Round 26 | Completed JUnit output (without workspace paths)
+Nine new distinct conditions; each SDK verified inside the suite. One disposable unsigned app build.
+
+verified | simulated API 30
+JUnit version 4.13.2
+.........
+Time: 7.633
+
+OK (9 tests)
+
+verified | simulated API 35
+JUnit version 4.13.2
+.........
+Time: 7.916
+
+OK (9 tests)
+
+reg24 | simulated API 30
+JUnit version 4.13.2
+.......Invalid ID 0x00000000.
+......
+Time: 10.022
+
+OK (13 tests)
+
+reg24 | simulated API 35
+JUnit version 4.13.2
+.......Invalid ID 0x00000000.
+......
+Time: 11.316
+
+OK (13 tests)
+
+R24 inserted "Invalid ID 0x00000000" between JUnit dots in its own output, not a JUnit failure.
+Independent unsigned compile/package checks: permissions and components passed; archive CRC passed; ZIP alignment passed.
+Compiled APK SHA-256: 196a6cca440eaa71da6ccf43ad72aef3be55c11c4b757f5da51b9070c0e9b7c5 (identical to R25).
+No device, retail app, signing, live accessibility events, install, or battery measurement.
