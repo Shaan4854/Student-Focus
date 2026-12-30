@@ -1,0 +1,36 @@
+Matched R16 → R17 | Same test source and compiled linked resources on each run
+Framework: Robolectric 4.15.1; native SQLite; no emulator or physical device.
+Baseline source SHA-256: 757ae5865285d70e001950530471def7de69ac556219f8c08dffdbbd4a85741e
+Baseline Git tree: 22c32d28ff2f9d61c64a10b73d2c31986e624637
+5a22f715c943e4f2e1674749ac56234731f71afea24c58baad379a2bc0e48af1  r16buildnew/app.jar
+1ed97415b6498c8f0473f411f47017637d9acac7c3e8b1499da711e6f834626e  r17buildnew/app.jar
+33c54a114da072337dda564cd34b581ae0d688fca6208d0d2c710b98b33ab089  r16buildnew/resources.apk
+33c54a114da072337dda564cd34b581ae0d688fca6208d0d2c710b98b33ab089  r17buildnew/resources.apk
+55ada0fbd300e2890dca3c77d36d040648c2a4461a4cf05eba26bcc219a770cc  r17candidate/tests/qa-round17/RulesRefreshQA.java
+6b24c49780e459de9ba26982ebe435a7cf6bb07320710f8d1a3f892f45cdb799  r17candidate/tests/qa-round17/run-framework.sh
+R16 en-rUS API 30: 8 failed, 2 passed
+R16 en-rUS API 35: 8 failed, 2 passed
+R16 hi-rIN API 30: 8 failed, 2 passed
+R16 hi-rIN API 35: 8 failed, 2 passed
+R17 en-rUS API 30: 10 passed, 0 failed
+R17 en-rUS API 35: 10 passed, 0 failed
+R17 hi-rIN API 30: 10 passed, 0 failed
+R17 hi-rIN API 35: 10 passed, 0 failed
+
+All 4 baseline configurations had the same failing cases:
+deletionClampsLastPageNotFilter
+emptyListReceivesInsertedRule
+externalChangeDoesNotDiscardOrOverwriteOpenDraft
+optionalSetupFollowsConsentWithoutAnotherRuleWrite
+removedLastRuleReturnsToStartingPoints
+resumedPageReadsNewBehaviorAndTarget
+secondActivityToggleUpdatesFirstOnFilter
+unchangedLabelOpensNewlySavedBehavior
+
+Baseline controls already passed: unrelatedHealthTickKeepsPageAndEditor, insertionWhileElsewhereDoesNotSwitchTabs.
+Proof examples (matched assertion messages):
+R16 orphans the removed row and never adds the newly inserted one.
+R16 kept the disabled item under On after the second real editor persisted the change.
+R16, same label editor: expected Delay each opening but was Block this app.
+R17 preserves open drafts and blocks stale saves, then shows the current row upon reopening.
+10 distinct tests × 4 configurations = 40 post-change executions; not a device coverage percentage.

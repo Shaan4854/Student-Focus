@@ -44,6 +44,8 @@ class MainActivity : Activity() {
     private val navItems=linkedMapOf<String,NavItem>()
     private var navigationPage:String?=null
     private var livePageRefresh:(()->Long?)?=null
+    // Rows, filter membership and editor click targets depend on the saved rule revision.
+    private var rulesNeedRebind:(()->Boolean)?=null
     private var liveBoundary:Long?=null
     private var protectionSubscription:AutoCloseable?=null
     private var scaleListening=false
@@ -200,6 +202,7 @@ class MainActivity : Activity() {
     fun bindLivePageRefresh(update:()->Long?){livePageRefresh=update}
     private fun refreshLivePage(forceUnbound:Boolean=false){
         if(!resumed||isFinishing||isDestroyed)return
+        if(rulesNeedRebind?.invoke()==true){refresh();return}
         val update=livePageRefresh
         if(update!=null&&displayed?.isAttachedToWindow==true){
             liveBoundary=update()
@@ -354,7 +357,7 @@ class MainActivity : Activity() {
         if(isFinishing||isDestroyed)return
         rememberScroll();ensureShell()
         val entering=tabChanged
-        tabChanged=false;livePageRefresh=null;liveBoundary=null;onPlannerCalendarEvent=null
+        tabChanged=false;livePageRefresh=null;rulesNeedRebind=null;liveBoundary=null;onPlannerCalendarEvent=null
         // Detach previous page before reading new prefs (e.g. final volume on hide).
         // Nav focus and shell identity are unaffected by this data rebind.
         surface.removeAllViews()
@@ -719,6 +722,8 @@ class MainActivity : Activity() {
     private fun rulesPage():View{
         val c=ui.body()
         val revision=store.prefs.getLong(FocusStore.RULES_REVISION,0L)
+        val localConsent=consented()
+        rulesNeedRebind={store.prefs.getLong(FocusStore.RULES_REVISION,0L)!=revision||consented()!=localConsent}
         val loaded=runCatching{store.rules()}.getOrNull();val rules=loaded.orEmpty()
         val snapshot=protectionSnapshot(loaded,revision)
         title(c,"Boundaries","Rules.","Protect the apps and hours you choose.")
@@ -732,7 +737,7 @@ class MainActivity : Activity() {
         ui.gap(cover,5)
         cover.addView(ui.action("Choose a schedule preset",false){chooseBoundaryTemplate()})
         c.addView(cover);ui.gap(c,7)
-        if(!consented())c.addView(ui.action("Set up protection (optional)",false){disclosure()})
+        if(!localConsent)c.addView(ui.action("Set up protection (optional)",false){disclosure()})
         val visibleRows=mutableListOf<Pair<Rule,TrustRow>>()
         fun rowText(r:Rule,s:ProtectionSnapshot):String {
             val rs=s.rule(r.id)
