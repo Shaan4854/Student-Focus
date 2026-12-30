@@ -91,9 +91,12 @@ object UpdateChecker {
                 UpdateResult("error","Couldn't check GitHub. Your timer and rules still work offline. Try again later.")
             }
             running.set(false)
-            // Suppress any automatic suggestion after an explicit opt-out during the request.
-            if(!force && !prefs.getBoolean(OPT_IN,false)) done(UpdateResult("skipped","Automatic checks are off."))
-            else done(result)
+            // Input already queued on the main thread can turn checks off after the worker
+            // finishes. Read consent where the suggestion would actually be delivered.
+            main.post {
+                if(!force && !prefs.getBoolean(OPT_IN,false)) deliver(UpdateResult("skipped","Automatic checks are off."))
+                else deliver(result)
+            }
         },"Focus release check").start()
     }
 

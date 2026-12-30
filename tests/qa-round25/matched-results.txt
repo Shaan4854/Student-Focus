@@ -1,0 +1,25 @@
+Round 25: JUnit 4 / Robolectric 4.15.1 (separate host Android frameworks).
+Scope: test fixture only; HTTP is deliberately in-memory. Wall times are not app benchmarks.
+
+original en-rUS API 30: R24 9/10 (24.209 s) | R25 10/10 (25.102 s)
+original en-rUS API 35: R24 9/10 (44.171 s) | R25 10/10 (34.501 s)
+original hi-rIN API 30: R24 9/10 (26.408 s) | R25 10/10 (24.678 s)
+original hi-rIN API 35: R24 9/10 (43.233 s) | R25 10/10 (33.082 s)
+themes   en-rUS API 30: R24 9/10 (25.713 s) | R25 10/10 (26.965 s)
+themes   en-rUS API 35: R24 9/10 (44.555 s) | R25 10/10 (31.337 s)
+themes   hi-rIN API 30: R24 9/10 (26.262 s) | R25 10/10 (24.989 s)
+themes   hi-rIN API 35: R24 9/10 (46.167 s) | R25 10/10 (31.604 s)
+
+All 8 baseline failures: pendingUserOptOutWinsBeforeAutomaticSuggestionOnMainQueue
+java.lang.AssertionError: stale result must not show a dialog
+R24: 72/80 | R25: 80/80
+Calm Preview candidate only, en-rUS API 30: 1/1 (stale saved opt-in, offline Settings entry).
+Calm Preview candidate only, en-rUS API 35: 1/1 (stale saved opt-in, offline Settings entry).
+PASS 91 release-parser and opt-in checks using mocked JSON metadata. No network, download, installation or Android permission changes.
+Passed 38 update protocol checks (android JSON: false)
+PASS 91 release-parser and opt-in checks using mocked JSON metadata. No network, download, installation or Android permission changes.
+Passed 38 update protocol checks (android JSON: false)
+PASS 1062 protection-state and lifecycle contracts
+PASS 92 guard decision contracts
+103 passed, 11 skipped, 198 subtests passed in 16.28s
+Candidate: independent exact R24 comparator for theme guard scope, 6/6 tests (overlaps Python suite).
