@@ -1,0 +1,61 @@
+REGRESSIONS AND BUILD EVIDENCE
+PASS python
+PASS sql
+PASS storage-audio
+PASS query
+PASS core
+PASS focus
+PASS guard
+PASS theme
+PASS update
+PASS update-response
+PASS focus-audio
+PASS quiet
+PASS schedule-stress
+PASS rule-time-label
+PASS protection-state
+PASS motion
+PASS boundary-preset
+PASS study-launch-plan
+PASS session-storage
+PASS guard-probe
+PASS existing-granular
+PASS short-form
+PASS study-browser
+PASS usage-lifecycle
+PASS event-routing
+PASS window-proof
+PASS eligibility
+PASS usage-evidence
+PASS quota-schedule
+PASS planned-study
+PASS planner-migration
+PASS quiet-port
+PASS selective-recovery
+PASS bounded-lease
+PASS admin-platform
+PASS wake-recovery
+
+36/36 historical host groups passed.
+Python/pytest, with the exact feature-preservation 0.4.3 archive (SHA-256 2d90c521b3e49c21c54f9fe493acb0fb901cb97b28dc24692a10b1355ffa0cff): 113 passed, 1 skipped, 198 subtests passed in 8.02s
+Explicit previous guard-scope comparison using exact R19 ZIP: 6/6; includes unchanged policy, recovery labels and 36 actual palette pairs.
+R17 saved rule revision / current editor target / external updates API 30: 10/10.
+CANCEL-OWNER SUMMARY sdk=30 close=true checks=29
+NESTED SUMMARY sdk=30 fixed=true passed=36 baselineViolations=0
+NESTED FRESH sdk=30 passed=9
+RULE-EDGE SUMMARY API30 fixed=true staleRapidControls passing=15 defects=0
+RULE-EDGE SUMMARY API30 fixed=true draftConsentAndCivilWindows passing=18 defects=0
+R17 saved rule revision / current editor target / external updates API 35: 10/10.
+CANCEL-OWNER SUMMARY sdk=35 close=true checks=29
+NESTED SUMMARY sdk=35 fixed=true passed=36 baselineViolations=0
+NESTED FRESH sdk=35 passed=9
+RULE-EDGE SUMMARY API35 fixed=true staleRapidControls passing=15 defects=0
+RULE-EDGE SUMMARY API35 fixed=true draftConsentAndCivilWindows passing=18 defects=0
+All replayed new/legacy checks ran in a temporary, isolated source workspace. No APK was installed or signed.
+Candidate packaged permission allowlist, scoped accessibility, zero admin policies, resource link/zip checks and alignment passed.
+Unsigned internal compile sha256s (artifacts not distributed):
+b1bfcf0f22d9427ff0a2b3957b92c84faba55b6f08a6c6b7a12bad912225db24  app.jar
+33c54a114da072337dda564cd34b581ae0d688fca6208d0d2c710b98b33ab089  resources.apk
+09e1aead963a4d730ccbcf291e6649afa4bfe0a9aca63b3bbdc024eb9bb39398  dex/classes.dex
+c7804d21b4cb21bbb70bed5c08c0d0dac167397c76aa60ae20afe2020b58d524  INTERNAL-UNSIGNED-DO-NOT-INSTALL.apk
+No physical or retail tests. Device energy, phone input methods, Vivo-specific service retention and real retail classifier coverage remain unverified.

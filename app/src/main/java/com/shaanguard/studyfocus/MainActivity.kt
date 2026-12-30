@@ -907,9 +907,39 @@ class MainActivity : Activity() {
         var updatePreview:()->Unit={}
         val number=EditText(this).apply{inputType=InputType.TYPE_CLASS_NUMBER;minHeight=ui.dp(48);isSingleLine=true}
         val numberLabel=ui.text("",14,ui.ink,600);body.addView(numberLabel);body.addView(number)
+        // A silently clipped domain/handle can still be a valid *different* target.
+        // Reject the whole overlong edit, not just its suffix. No clipboard inspection:
+        // this filter sees only the replacement Android dispatches to the open field.
+        var rejectedTargetEdit=false
+        val targetLimitNotice="List is too long (512 characters maximum). Your previous text was kept. Edit it or paste a shorter list."
         val targets=EditText(this).apply{
             inputType=InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-            filters=arrayOf(android.text.InputFilter.LengthFilter(512))
+            var rejectionNoticePosted=false
+            filters=arrayOf(android.text.InputFilter { source,start,end,dest,from,to ->
+                val inserted=end-start
+                val removed=to-from
+                if(dest.length.toLong()-removed+inserted>512L){
+                    rejectedTargetEdit=true
+                    // TextView clears an error during replacement, even for an unchanged
+                    // selection. Present it after the change; coalesce queued feedback.
+                    if(!rejectionNoticePosted){
+                        rejectionNoticePosted=true
+                        post {
+                            rejectionNoticePosted=false
+                            if(rejectedTargetEdit && isAttachedToWindow) error=targetLimitNotice
+                        }
+                    }
+                    dest.subSequence(from,to)
+                }else{
+                    // A queued no-op (e.g. unchanged composing text) does not acknowledge
+                    // a rejected paste. A genuine bounded correction re-enables Save.
+                    if(rejectedTargetEdit && (inserted!=removed || (0 until inserted).any{source[start+it]!=dest[from+it]})){
+                        rejectedTargetEdit=false
+                        error=null
+                    }
+                    null
+                }
+            })
             setText(r?.target.orEmpty());minHeight=ui.dp(48)
         }
         val ruleEnabled=CheckBox(this).apply{text="Rule enabled";isChecked=r?.enabled?:true;minHeight=ui.dp(48);textSize=15f}
@@ -1062,6 +1092,9 @@ class MainActivity : Activity() {
             if(mode=="LIMIT" && (n==null || n !in 1..1440)){number.error="Enter 1 to 1440 minutes";return@setOnClickListener}
             if(mode=="DELAY" && (n==null || n !in 1..3600)){number.error="Enter 1 to 3600 seconds";return@setOnClickListener}
             if(custom.isChecked&&start==end){issue.text="Use different start and end times, or turn off the window for all-day coverage.";scroll.post{scroll.fullScroll(View.FOCUS_DOWN)};return@setOnClickListener}
+            if(mode in ContentRules.fields && rejectedTargetEdit){
+                targets.error=targetLimitNotice;targets.requestFocus();return@setOnClickListener
+            }
             if(mode in ContentRules.fields && !consent.isChecked){
                 consent.error="Review this opt-in first";consent.requestFocus();return@setOnClickListener
             }

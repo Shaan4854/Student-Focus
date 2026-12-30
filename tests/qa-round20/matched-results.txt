@@ -1,0 +1,30 @@
+MATCHED EVIDENCE: real compiled native editor + native SQLite in Robolectric, synthetic data
+Each configuration runs exactly the same twelve methods; methods are repeated, not distinct features.
+
+Before (R19) EN API 30: 5/12
+Before (R19) EN API 35: 5/12
+Before (R19) HI API 30: 5/12
+Before (R19) HI API 35: 5/12
+After (R20) EN API 30: 12/12
+After (R20) EN API 35: 12/12
+After (R20) HI API 30: 12/12
+After (R20) HI API 35: 12/12
+Intermediate evidence: an initial correctness fix prevented truncated writes, but an expanded requirement for immediate inline feedback still failed 1/12 tests at each API (en-US). TextView cleared the error during replacement. The final candidate coalesces one after-edit feedback update and also checks that a same-turn correction leaves no stale message.
+
+Matched outcome (all four Android configurations agreed):
+Case | R19 | R20
+oversizedNativePasteCannotPersistAChangedDenyDomain | FAIL | PASS
+oversizedAllowListNeverDropsFinalStudySite | FAIL | PASS
+rejectedPastePreservesEntireSelectedDraft | FAIL | PASS
+exactLimitRuleSavesAndOnlyMatchesTheExpectedDomain | PASS | PASS
+correctedShorterPasteCanSaveAfterARejectedPaste | FAIL | PASS
+overLimitHandleCannotBeTruncatedIntoADifferentCreator | FAIL | PASS
+rejectedDraftNeverPreventsTurningOffTheSavedRule | PASS | PASS
+cancelledOverflowDoesNotLeakIntoReopenedEditor | PASS | PASS
+oneExtraCharacterIsNotDiscardedToLeaveAValidInput | FAIL | PASS
+repeatedSaveAndNoOpIMEEditCannotAcknowledgeRejectedInput | FAIL | PASS
+editingWithinExactMaximumReplacesOnlyTheChosenRegion | PASS | PASS
+smallerMalformedTargetStillFailsTheOriginalValidation | PASS | PASS
+
+The native Paste case uses ClipboardManager only in the test fixture with synthetic text. Production does not read the clipboard. Other tests use the native Editable replacement path and actual Save/Cancel actions. Existing valid rows are seeded with the production store API; this is not a real Chrome/YouTube interaction.
+Aggregate: 20/48 baseline to 48/48 candidate JUnit method executions; 7 newly fixed paths, 5 inherited controls. No claim that 48 devices or features were tested.
