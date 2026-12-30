@@ -28,7 +28,7 @@
       "onAccessibilityEvent": "9facb4b90959b8b3337b438313b55ced313c917bf2118c054c0b77d0455ac29f",
       "onServiceConnected": "610f30b55175a56e868f712d941c401afcc244da67a0a8f2c246202c520abd07",
       "onSharedPreferenceChanged": "a04b5a3e476ffab464860fbcd9e83f9a94669b18e7a599ed7080f33c1927c144",
-      "show": "383b6419588daf04aabbe01ef1e0935e0f67bb74fbf682ffb60051057cff044e",
+      "show": "094e955f62f2a8e88d8f87e75ff788058f9b9ab1e9f2eb3b146c3cedab030f24",
       "onInterrupt": "35607ac2d9eaf95b5de73c2fa1e72c786f2539c43a058ba85847f428368760b9"
     },
     "app/src/main/java/com/shaanguard/studyfocus/Platform.kt": {

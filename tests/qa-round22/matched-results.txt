@@ -1,0 +1,24 @@
+bm = R21 unchanged; cm = R22 candidate. Same fixture and runner for all cells.
+bm en API 30: 5/13
+bm en API 35: 5/13
+bm hi API 30: 5/13
+bm hi API 35: 5/13
+cm en API 30: 13/13
+cm en API 35: 13/13
+cm hi API 30: 13/13
+cm hi API 35: 13/13
+
+Case | R21 | R22
+pendingRequestIsNotAnInterruption | FAIL | PASS
+interruptBeforeFirstAttachDoesNotCount | FAIL | PASS
+lateAttachOfCancelledPanelDoesNotCount | FAIL | PASS
+delayedAttachRecordsOnce | PASS | PASS
+immediateAttachRecordsOnce | PASS | PASS
+clearBeforeAttachCannotReviveCounter | PASS | PASS
+supersededRequestCountsOnlyAttachedReplacement | FAIL | PASS
+freshVisitAfterDismissCountsSeparately | PASS | PASS
+detachAndReattachSamePanelDoesNotCountTwice | PASS | PASS
+revokeDuringPendingDoesNotRecord | FAIL | PASS
+frameworkFirstTraversalIsFirstCount | FAIL | PASS
+frameworkImmediateInterruptCancelsUnseenPanel | FAIL | PASS
+userSeesOnlyAttachedVisitsInActualInsights | FAIL | PASS

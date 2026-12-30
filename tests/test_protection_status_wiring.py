@@ -23,7 +23,11 @@ class ProtectionStatusWiring(unittest.TestCase):
         self.assertIn("overlay.visibility == View.VISIBLE",evidence)
         self.assertIn("service.allowed() && service.interactive()",evidence)
         show=G[G.index("private fun show("):G.index("private fun pause()")]
-        self.assertIn("current === this@GuardService && view === v",show)
+        confirm=show[show.index("fun confirmAttachment()"):show.index("scroller.addOnAttachStateChangeListener")]
+        self.assertIn("current !== this || view !== scroller || !scroller.isAttachedToWindow",confirm)
+        self.assertIn("scroller.visibility != View.VISIBLE) return",confirm)
+        self.assertIn("ProtectionRuntime.attached(protectionToken,rule.id",confirm)
+        self.assertIn("override fun onViewAttachedToWindow(v: View) { confirmAttachment() }",show)
         self.assertIn("if (view === v) ProtectionRuntime.detached",show)
         self.assertIn("if (scroller.isAttachedToWindow)",show)
         dismiss=G[G.index("private fun dismiss()"):G.index("override fun onInterrupt")]

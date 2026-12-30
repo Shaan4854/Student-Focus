@@ -47,7 +47,11 @@ class ProbeWiring(unittest.TestCase):
     def test_positive_evidence_only_when_attached(self):
         show=between("private fun show(", "private fun pause()")
         self.assertIn("val sameIntervention = showing == id && prior?.isAttachedToWindow == true",show)
-        self.assertIn("if (current === this@GuardService && view === v)",show)
+        confirm=show[show.index("fun confirmAttachment()"):show.index("scroller.addOnAttachStateChangeListener")]
+        self.assertIn("current !== this || view !== scroller || !scroller.isAttachedToWindow",confirm)
+        self.assertIn("scroller.visibility != View.VISIBLE) return",confirm)
+        self.assertIn("ProtectionRuntime.attached(protectionToken,rule.id",confirm)
+        self.assertIn("override fun onViewAttachedToWindow(v: View) { confirmAttachment() }",show)
         self.assertIn("if (scroller.isAttachedToWindow)",show)
         self.assertIn("else GuardDiagnosticProbe.record(GuardProbeReason.OVERLAY_PENDING)",show)
         self.assertNotIn("GuardDiagnosticProbe", (S/"ProtectionStatus.kt").read_text())

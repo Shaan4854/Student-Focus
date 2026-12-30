@@ -75,7 +75,9 @@ class GuardWiring(unittest.TestCase):
         self.assertIn('if (focus != null && !focus.paused) boundary(focus.phase.remaining.coerceAtLeast(1L))',S)
         self.assertIn('"session_seq",StrictFocus.PREF -> {',S)
         self.assertIn('sameIntervention && showingStrictWork == strictWork',S)
-        self.assertIn('if (!sameIntervention) {',S)
+        self.assertIn('var countOnAttach = !sameIntervention',S)
+        self.assertIn('if (countOnAttach) {',S)
+        self.assertLess(S.index('countOnAttach = false'), S.index('worker.execute { runCatching { store.recordIntervention'))
     def test_strict_recovery_and_reflection(self):
         self.assertIn('button("Emergency pause now · 5 min",false) { pause() }',S)
         self.assertIn('button("Return to my home screen",true)',S)

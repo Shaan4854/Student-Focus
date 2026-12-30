@@ -648,27 +648,31 @@ class GuardService : AccessibilityService(), SharedPreferences.OnSharedPreferenc
         }
         // Verify actual attachment, not merely the attempted addView call. A changed/detached
         // panel cannot publish proof for another rule. No extra accessibility query or scan.
-        scroller.addOnAttachStateChangeListener(object: View.OnAttachStateChangeListener {
-            override fun onViewAttachedToWindow(v: View) {
-                if (current === this@GuardService && view === v) {
-                    ProtectionRuntime.attached(protectionToken,rule.id,System.currentTimeMillis())
-                    GuardDiagnosticProbe.record(GuardProbeReason.OVERLAY_ATTACHED)
-                }
+        // Acceptance by WindowManager need not coincide with this view's first attachment.
+        // Do not count pending/cancelled/superseded requests in Insights. Capture the
+        // existing erasure epoch before addView, and consume this panel's count only once.
+        val recordGeneration = store.interventionGeneration()
+        var countOnAttach = !sameIntervention
+        fun confirmAttachment() {
+            if (current !== this || view !== scroller || !scroller.isAttachedToWindow ||
+                scroller.visibility != View.VISIBLE) return
+            ProtectionRuntime.attached(protectionToken,rule.id,System.currentTimeMillis())
+            GuardDiagnosticProbe.record(GuardProbeReason.OVERLAY_ATTACHED)
+            if (countOnAttach) {
+                countOnAttach = false
+                worker.execute { runCatching { store.recordIntervention(pkg,rule.mode,recordGeneration) } }
             }
+        }
+        scroller.addOnAttachStateChangeListener(object: View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) { confirmAttachment() }
             override fun onViewDetachedFromWindow(v: View) {
                 if (view === v) ProtectionRuntime.detached(protectionToken,rule.id)
             }
         })
         wm.addView(scroller,p); view=scroller; showing=id; showingStrictWork=strictWork; viewRect=Rect(rect)
         interventionRuleId = rule.id
-        if (scroller.isAttachedToWindow) {
-            ProtectionRuntime.attached(protectionToken,rule.id,System.currentTimeMillis())
-            GuardDiagnosticProbe.record(GuardProbeReason.OVERLAY_ATTACHED)
-        } else GuardDiagnosticProbe.record(GuardProbeReason.OVERLAY_PENDING)
-        if (!sameIntervention) {
-            val recordGeneration = store.interventionGeneration()
-            worker.execute { runCatching { store.recordIntervention(pkg,rule.mode,recordGeneration) } }
-        }
+        if (scroller.isAttachedToWindow) { confirmAttachment() }
+        else GuardDiagnosticProbe.record(GuardProbeReason.OVERLAY_PENDING)
     }
     private fun pause() {
         GuardPause.start(this,store.prefs,300_000L)

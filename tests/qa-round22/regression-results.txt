@@ -1,0 +1,51 @@
+35/35 non-Python host groups on candidate:
+PASS sql
+PASS storage-audio
+PASS query
+PASS core
+PASS focus
+PASS guard
+PASS theme
+PASS update
+PASS update-response
+PASS focus-audio
+PASS quiet
+PASS schedule-stress
+PASS rule-time-label
+PASS protection-state
+PASS motion
+PASS boundary-preset
+PASS study-launch-plan
+PASS session-storage
+PASS guard-probe
+PASS existing-granular
+PASS short-form
+PASS study-browser
+PASS usage-lifecycle
+PASS event-routing
+PASS window-proof
+PASS eligibility
+PASS usage-evidence
+PASS quota-schedule
+PASS planned-study
+PASS planner-migration
+PASS quiet-port
+PASS selective-recovery
+PASS bounded-lease
+PASS admin-platform
+PASS wake-recovery
+Python gate initially caught stale attachment-guard assertions and an intentionally changed show() digest. Updated gates after reviewing the one production hunk. Reran on final test sources with v0.4.3 feature archive: 113 passed, 198 subtests passed, 1 optional skipped.
+Explicit optional old theme-only source-equality guard vs R21: 5/6 pass; 1 expected policy-change detector failure because the production show() counting policy intentionally differs. 36 palette pairs tested >=6.91:1. This is a negative control, not a pass or an unexpected failure. Exact change separately locked via foreground-service method digest, full archive diff and matched tests.
+Retained framework suites, per API 30 and 35: R10 YouTube Home classifier, R11 pause clock, R12 daily-limit/date rollover, R21 planner stale callbacks:
+prev10 API30 OK (1 test)
+prev10 API35 OK (1 test)
+prev11 API30 OK (2 tests)
+prev11 API35 OK (2 tests)
+prev12 API30 OK (5 tests)
+prev12 API35 OK (5 tests)
+prev21 API30 OK (17 tests)
+prev21 API35 OK (17 tests)
+INTERNAL-UNSIGNED-DO-NOT-INSTALL.apk: 43da628669ec0188fdf7beab278d28a0c24ef7ccb2eaff8db7a10af858f1c7ff
+dex/classes.dex: 31572f778b051bdfeda14e014be9b5969ff47795979ff87c4410837e913df27c
+app.jar: 168a98cba674d7305e7330a1d41c7eb9fa3735cd59ef2957241413dca93f76cd
+resources.apk: 33c54a114da072337dda564cd34b581ae0d688fca6208d0d2c710b98b33ab089
