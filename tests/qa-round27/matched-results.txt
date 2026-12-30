@@ -1,0 +1,20 @@
+Student Focus R27: final framework results. JUnit pass lines preserved; variable wall-clock run times omitted.
+
+verified, simulated API 30
+JUnit version 4.13.2
+OK (8 tests)
+
+verified, simulated API 35
+JUnit version 4.13.2
+OK (8 tests)
+
+reg26, simulated API 30
+JUnit version 4.13.2
+OK (9 tests)
+
+reg26, simulated API 35
+JUnit version 4.13.2
+OK (9 tests)
+
+Unsigned Calm build matched R26; APK SHA-256 196a6cca440eaa71da6ccf43ad72aef3be55c11c4b757f5da51b9070c0e9b7c5.
+Package policy, zipalign and CRC passed. No physical device or battery test.
