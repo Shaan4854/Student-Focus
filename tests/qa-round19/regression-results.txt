@@ -1,0 +1,45 @@
+Existing suites rerun on the candidate, not copied from earlier reports.
+36/36 original host groups passed:
+PASS python
+PASS sql
+PASS storage-audio
+PASS query
+PASS core
+PASS focus
+PASS guard
+PASS theme
+PASS update
+PASS update-response
+PASS focus-audio
+PASS quiet
+PASS schedule-stress
+PASS rule-time-label
+PASS protection-state
+PASS motion
+PASS boundary-preset
+PASS study-launch-plan
+PASS session-storage
+PASS guard-probe
+PASS existing-granular
+PASS short-form
+PASS study-browser
+PASS usage-lifecycle
+PASS event-routing
+PASS window-proof
+PASS eligibility
+PASS usage-evidence
+PASS quota-schedule
+PASS planned-study
+PASS planner-migration
+PASS quiet-port
+PASS selective-recovery
+PASS bounded-lease
+PASS admin-platform
+PASS wake-recovery
+
+The broad built-in Python step reported 103 passed, 11 skipped, 1 warning, 198 subtests passed in 6.32s.
+For the original preservation fixtures, reran pytest with FOCUS_QA_BASELINE_ZIP pointing at the exact v0.4.3 ZIP (SHA-256 2d90c521b3e49c21c54f9fe493acb0fb901cb97b28dc24692a10b1355ffa0cff). Result: 113 passed, 1 skipped, 1 warning, 198 subtests passed in 8.76s. The last optional guard comparison was then run explicitly with the exact R18 ZIP: 6/6 tests pass, including byte-identical guard logic and 36 measured palette pairs.
+R02 native ledger and R06 document export retained together: 20/20 JUnit method executions, 274/274 existing sub-checks (89 ledger + 48 export per API), including migration, stored/active session isolation, malformed-plan values, failed/partial/closed writes, rollback and retry.
+R18 Today → Protection diagnostic identity UI: 10/10 on each API, 20/20 total.
+Candidate passed pinned Kotlin compilation, AAPT2 resource linking and offline/permission/component gates, D8, ZIP integrity and zipalign (no signing or install).
+No changes to app blocking, usage/accessibility permissions, calendar storage, pruning, background scheduling, signed package identity, or release status. No physical Vivo, battery, retail-app, real Android picker, alternate calendar system or real-screen-reader test. Native-shadows are simulated; these results do not prove all device configurations. No tests claim instant UI updates when a timezone is changed while the old snapshot is open.

@@ -132,6 +132,22 @@ object FocusPages {
         return u.column().apply{actions.forEachIndexed{i,v->if(i>0)u.gap(this,5);addView(v,LinearLayout.LayoutParams(W,H))}}
     }
 
+    /** A stored study day belongs to the ledger, not necessarily to the zone in
+     * which this row is read. Format the instant as one unit and label its offset
+     * (including DST folds); never infer the unknown original time zone. */
+    private class SessionFinishLabel(c:Context){
+        private val tz=java.util.TimeZone.getDefault()
+        private val zone=tz.toZoneId()
+        private val time=android.text.format.DateFormat.getTimeFormat(c).apply{timeZone=tz}
+        fun format(e:FocusEntry):String {
+            val local=Instant.ofEpochMilli(e.end).atZone(zone)
+            val day=local.toLocalDate().toString()
+            val offset=local.offset.id.let{if(it=="Z")"UTC" else "UTC$it"}
+            val studyDay=if(day==e.day)"" else " · Study day ${e.day}"
+            return "$day · ${time.format(java.util.Date(e.end))} $offset$studyDay"
+        }
+    }
+
     private fun history(a:MainActivity){
         val u=a.ui;val body=u.body();body.setBackgroundColor(u.paper)
         val scroll=u.scroll(body)
@@ -173,9 +189,9 @@ object FocusPages {
                 newer.isEnabled=false;older.isEnabled=false;return
             }
             if(rows.isEmpty())list.addView(u.text("No saved sessions match these filters.",14,u.muted))
+            val finish=SessionFinishLabel(a)
             for(e in rows.take(12)){
-                val time=Instant.ofEpochMilli(e.end).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT))
-                u.lineItem(list,e.subject,"${e.day} · $time · ${e.mode}\n${clock(e.study,true)} work · ${e.result}"+if(e.clockChanged)" · device time changed" else "")
+                u.lineItem(list,e.subject,"${finish.format(e)} · ${e.mode}\n${clock(e.study,true)} work · ${e.result}"+if(e.clockChanged)" · device time changed" else "")
             }
             pageIndex=safeNumber
             newer.isEnabled=pageIndex>0
@@ -1455,9 +1471,9 @@ object FocusPages {
         body.addView(focusActions(u,u.action("History",false){history(a)},u.action("Badges",false){a.badges(daily,runCatching{FocusStore.get(a).rules()}.getOrNull())}))
         u.section(body,"Recent sessions")
         if(journal.isEmpty()){u.gap(body,9);body.addView(u.text("No finished sessions yet. Start a session in Focus; it appears here when it ends.",15,u.muted))}
-        val tf=DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT)
-        for(e in journal){val tm=Instant.ofEpochMilli(e.end).atZone(ZoneId.systemDefault())
-            u.lineItem(body,e.subject,"${e.day} · ${tm.format(tf)} · ${e.mode} · ${amount(e.study)} work · ${e.result}"+if(e.clockChanged)" · device time changed" else "")
+        val finish=SessionFinishLabel(a)
+        for(e in journal){
+            u.lineItem(body,e.subject,"${finish.format(e)} · ${e.mode} · ${amount(e.study)} work · ${e.result}"+if(e.clockChanged)" · device time changed" else "")
         }
         u.section(body,"Distraction pauses")
         val counts=runCatching{FocusStore.get(a).interventionHistory()}.getOrNull()

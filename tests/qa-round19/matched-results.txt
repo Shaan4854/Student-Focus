@@ -1,0 +1,30 @@
+Matched history-clock QA using actual compiled Insights navigation and Study history dialog.
+Ten distinct test methods × two distributed Android API simulations × two resource locales; same tests on both builds. These are scenario executions, not feature counts.
+One source-only variant (Calm Preview); native graphics, native SQLite, 360 × 640 dp/mdpi.
+
+API | resource locale | R18 pass/10 | R19 pass/10 | R19 matched native text dimensions at 200% (width × height, lines)
+--- | --- | --- | --- | ---
+30 | en-rUS | 4 | 10 | 207 × 216 px, 7 lines
+30 | hi-rIN | 4 | 10 | 207 × 216 px, 7 lines
+35 | en-rUS | 4 | 10 | 207 × 209 px, 7 lines
+35 | hi-rIN | 4 | 10 | 207 × 209 px, 7 lines
+
+
+Baseline: 16/40 pass; candidate: 40/40 pass. The six baseline failures in each environment are not six separate underlying bugs. Two opposing time-zone changes and the 200% case all expose the same mixed-date error. The DST fold and India half-hour confirm unambiguous offsets; the explicit 24-hour preference is independently tested. Candidate and baseline both retain normal 12-hour display, normal same-day display, 7-day filter attribution and export/day-count integrity. No overall app success percentage is inferred.
+
+Calendar example from the English API30 raw synthetic History row:
+baseline: 2026-12-23 · 2:20 AM · Countdown | 02:00 work · Ended
+candidate: 2026-12-24 · 2:20 AM UTC · Study day 2026-12-23 · Countdown | 02:00 work · Ended
+
+The candidate distinguishes the two identical wall-clock times in a DST overlap using UTC−04:00 versus UTC−05:00. Native typography and sizing were checked, not physical vision, TalkBack, or touchscreen usability. Captures include rows only, not full-screen fidelity claims.
+
+Baseline SHA-256: 705abee7b6380891c4bd9abe23fd4eb97437b94538a6f92268ab6375c0832a49; 490 source paths; Git commit 8e4d14b9ef8fbee9c09106fd3e4e60cc38f88c7c; exact tree 0aff2c3070f015a7e472e7a382097a747b55f88b.
+Baseline matched app.jar SHA-256 b57a23dbe8aaf18339cba84613814ab73f6796aba1c09f47834d0c3b1ce9cb46 / resources.apk 33c54a114da072337dda564cd34b581ae0d688fca6208d0d2c710b98b33ab089.
+
+Candidate unsigned internal build hashes (not an installable delivery):
+app.jar c49f88aeaa4ec50044f2af4680b68d38cdcb16d04582de0f50f4be9b28a6b39e
+resources.apk 33c54a114da072337dda564cd34b581ae0d688fca6208d0d2c710b98b33ab089
+dex/classes.dex 4339188f35bc8d461383405c65ca12dd8b6ab1138f214a114fa7ea82495dde54
+INTERNAL-UNSIGNED-DO-NOT-INSTALL.apk c3c9c0f9ae6a6787336de1624e8d820e104ac7baa998960bfc3d8ee9ab13040c
+
+Evidence ZIP SHA-256 e738594251d6aa958577f7ef65d4acce87c60fbfafd0d61b36b0023823880022.
