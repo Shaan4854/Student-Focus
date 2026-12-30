@@ -1,0 +1,8 @@
+R31 fresh offline native framework results. Simulated Android, not phone installs.
+
+API 30, opening-delay journeys: OK (4 tests)
+API 35, opening-delay journeys: OK (4 tests)
+API 30, retained focus-only regressions: OK (5 tests)
+API 35, retained focus-only regressions: OK (5 tests)
+
+Four new journeys on each SDK (8 executions); five earlier journeys on each (10 regressions).
