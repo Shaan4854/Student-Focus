@@ -1068,22 +1068,37 @@ object FocusPages {
             else if(SessionStore.snapshot(a)!=null)a.navigate("focus")
         }
     }
+    // A posted Android click may run after another opens a child or withdraws the
+    // draft. Bind writes to the actual visible editor/confirmation, not its old view.
+    private class PlannerModal(private val a:Activity, private val parent:AlertDialog) {
+        private var child:AlertDialog?=null
+        init { parent.setOnDismissListener { child?.takeIf{it.isShowing}?.dismiss(); child=null } }
+        private fun alive()=parent.isShowing && !a.isFinishing && !a.isDestroyed
+        fun ready()=alive() && child?.isShowing!=true
+        fun open(make:()->AlertDialog){ if(ready()) child=make() }
+        fun owns(sender:android.content.DialogInterface)=alive() && child===sender && child?.isShowing==true
+        fun ownsPicker(view:View)=alive() && child?.isShowing==true &&
+            view.isAttachedToWindow && child?.window?.decorView===view.rootView
+    }
     private fun editExamPlan(a:MainActivity,u:UiKit,p:ExamPlan?){
         val form=u.column();form.setBackgroundColor(u.paper);u.pad(form,20,12)
         var due=p?.day?:LocalDate.now().plusDays(7)
         val subject=field(u,"Exam or subject",false,p?.subject.orEmpty())
         val goal=field(u,"Study block minutes",true,(p?.goalMinutes?:25).toString())
         val choose=u.action("Exam date · ${dateLabel(due)}",false){}
-        choose.setOnClickListener{DatePickerDialog(a,{_,y,m,d->due=LocalDate.of(y,m+1,d);choose.text="Exam date · ${dateLabel(due)}"},due.year,due.monthValue-1,due.dayOfMonth).show()}
+        lateinit var modal:PlannerModal
+        choose.setOnClickListener{modal.open{DatePickerDialog(a,{picker,y,m,d->if(!modal.ownsPicker(picker))return@DatePickerDialog;due=LocalDate.of(y,m+1,d);choose.text="Exam date · ${dateLabel(due)}"},due.year,due.monthValue-1,due.dayOfMonth).also{it.show()}}}
         for((label,v) in listOf("Exam or subject" to subject,"Target date" to choose,"Study block length (1–180 minutes)" to goal)){
             form.addView(u.text(label,15,u.ink,600));u.gap(form,4);form.addView(v);u.gap(form,8)
         }
         val builder=AlertDialog.Builder(a).setTitle(if(p==null)"New exam plan" else "Edit exam plan")
             .setView(u.scroll(form)).setNegativeButton("Cancel",null).setPositiveButton("Save",null)
         if(p!=null)builder.setNeutralButton("Delete",null)
-        val dialog=builder.create()
+        val dialog=builder.create();modal=PlannerModal(a,dialog)
         dialog.setOnShowListener{
-            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener{
+            dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener{dialog.dismiss()}
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener save@{
+                if(!modal.ready())return@save
                 val n=goal.text.toString().toIntOrNull()
                 when{
                     subject.text.toString().trim().length !in 1..72->subject.error="Enter a subject (1–72 characters)"
@@ -1095,12 +1110,12 @@ object FocusPages {
                     }
                 }
             }
-            if(p!=null)dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener{
+            if(p!=null)dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener{modal.open{
                 AlertDialog.Builder(a).setTitle("Delete this exam plan?").setMessage("Your session history will stay.")
-                    .setNegativeButton("Cancel",null).setPositiveButton("Delete"){_,_->attempt(a){
+                    .setNegativeButton("Cancel",null).setPositiveButton("Delete"){sender,_->if(modal.owns(sender))attempt(a){
                         if(SessionStore.plans(a).firstOrNull{it.id==p.id}!=p){notice(a,"Plan changed. Review it before deleting.");dialog.dismiss();a.refresh();return@attempt}
                         SessionStore.removePlan(a,p.id);dialog.dismiss();a.refresh()
-                    }}.show()
+                    }}.show()}
             }
         }
         dialog.show()
@@ -1219,8 +1234,9 @@ object FocusPages {
         val length=field(u,"Work minutes",true,(p?.length?:25).toString())
         val date=u.action("Day · ${names[day-1]}",false){}
         val start=u.action("Start · ${time(minute)}",false){}
-        date.setOnClickListener{AlertDialog.Builder(a).setTitle("Repeat every").setSingleChoiceItems(names,day-1){dialog,idx->day=idx+1;date.text="Day · ${names[idx]}";dialog.dismiss()}.setNegativeButton("Cancel",null).show()}
-        start.setOnClickListener{android.app.TimePickerDialog(a,{_,h,m->minute=h*60+m;start.text="Start · ${time(minute)}"},minute/60,minute%60,android.text.format.DateFormat.is24HourFormat(a)).show()}
+        lateinit var modal:PlannerModal
+        date.setOnClickListener{modal.open{AlertDialog.Builder(a).setTitle("Repeat every").setSingleChoiceItems(names,day-1){dialog,idx->if(!modal.owns(dialog))return@setSingleChoiceItems;day=idx+1;date.text="Day · ${names[idx]}";dialog.dismiss()}.setNegativeButton("Cancel",null).show()}}
+        start.setOnClickListener{modal.open{android.app.TimePickerDialog(a,{picker,h,m->if(!modal.ownsPicker(picker))return@TimePickerDialog;minute=h*60+m;start.text="Start · ${time(minute)}"},minute/60,minute%60,android.text.format.DateFormat.is24HourFormat(a)).also{it.show()}}}
         for((label,v) in listOf("Subject" to subject,"Repeats on" to date,"Local start time" to start,"Minutes (1–180)" to length)){
             form.addView(u.text(label,15,u.ink,600));u.gap(form,4);form.addView(v);u.gap(form,8)
         }
@@ -1228,9 +1244,11 @@ object FocusPages {
         val builder=AlertDialog.Builder(a).setTitle(if(p==null)"New weekly slot" else "Edit weekly slot")
             .setView(u.scroll(form)).setNegativeButton("Cancel",null).setPositiveButton("Save",null)
         if(p!=null)builder.setNeutralButton("Delete",null)
-        val dlg=builder.create()
+        val dlg=builder.create();modal=PlannerModal(a,dlg)
         dlg.setOnShowListener{
-            dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener{
+            dlg.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener{dlg.dismiss()}
+            dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener save@{
+                if(!modal.ready())return@save
                 val n=length.text.toString().toIntOrNull()
                 when{
                     subject.text.toString().trim().length !in 1..72->subject.error="Enter a subject (1–72 characters)"
@@ -1248,18 +1266,18 @@ object FocusPages {
                         val conflicts=SessionStore.timetable(a).count{it.id!=p?.id&&
                             PlannerOverlap.overlaps(chosenDay,chosenMinute,n,it.weekday,it.atMinute,it.length)}
                         if(conflicts==0)persist()
-                        else AlertDialog.Builder(a).setTitle("Overlapping study slots")
+                        else modal.open{AlertDialog.Builder(a).setTitle("Overlapping study slots")
                             .setMessage("This slot overlaps $conflicts existing weekly slot(s). These are only plans; no timer starts automatically. Save anyway?")
-                            .setNegativeButton("Adjust time",null).setPositiveButton("Save anyway"){_,_->persist()}.show()
+                            .setNegativeButton("Adjust time",null).setPositiveButton("Save anyway"){sender,_->if(modal.owns(sender))persist()}.show()}
                     }
                 }
             }
-            if(p!=null)dlg.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener{
+            if(p!=null)dlg.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener{modal.open{
                 AlertDialog.Builder(a).setTitle("Delete this weekly slot?").setMessage("Timer history will stay.")
-                    .setNegativeButton("Cancel",null).setPositiveButton("Delete"){_,_->attempt(a){
+                    .setNegativeButton("Cancel",null).setPositiveButton("Delete"){sender,_->if(modal.owns(sender))attempt(a){
                         if(SessionStore.timetable(a).firstOrNull{it.id==p.id}!=p){notice(a,"Slot changed. Review it before deleting.");dlg.dismiss();a.refresh();return@attempt}
                         SessionStore.removeBlock(a,p.id);dlg.dismiss();a.refresh()
-                    }}.show()
+                    }}.show()}
             }
         };dlg.show()
     }

@@ -1,0 +1,47 @@
+R21 host regression rerun (pinned toolchain)
+PASS python
+PASS sql
+PASS storage-audio
+PASS query
+PASS core
+PASS focus
+PASS guard
+PASS theme
+PASS update
+PASS update-response
+PASS focus-audio
+PASS quiet
+PASS schedule-stress
+PASS rule-time-label
+PASS protection-state
+PASS motion
+PASS boundary-preset
+PASS study-launch-plan
+PASS session-storage
+PASS guard-probe
+PASS existing-granular
+PASS short-form
+PASS study-browser
+PASS usage-lifecycle
+PASS event-routing
+PASS window-proof
+PASS eligibility
+PASS usage-evidence
+PASS quota-schedule
+PASS planned-study
+PASS planner-migration
+PASS quiet-port
+PASS selective-recovery
+PASS bounded-lease
+PASS admin-platform
+PASS wake-recovery
+113 passed, 1 skipped, 198 subtests passed in 6.26s
+Prior guard source/contrast assertions: 6/6 (exact R20 archive).
+prev13.log: ['OK (6 tests)', 'OK (6 tests)']
+prev07.log: ['OK (6 tests)']
+prev20.log: ['OK (12 tests)', 'OK (12 tests)']
+app.jar: e07c555badb0da19c7b2dea14981a57cd594ca628b351a980e8b51a30e97adfa
+resources.apk: 33c54a114da072337dda564cd34b581ae0d688fca6208d0d2c710b98b33ab089
+dex/classes.dex: 70858d3ffbb413298f3e48a945dd987fe0ccbccfcda580ef07d2227d1bdc89f7
+INTERNAL-UNSIGNED-DO-NOT-INSTALL.apk: c8423d37691ad523cbc7c3433d68cf6328f47badc556a5a84dadd912bd97c124
+Candidate was compiled, packaged, zipaligned and CRC checked, not signed, installed or published. The 0.4.3 feature-preservation ZIP SHA-256 was 2d90c521b3e49c21c54f9fe493acb0fb901cb97b28dc24692a10b1355ffa0cff. English/Hindi here mean configuration, not translation QA.

@@ -1,0 +1,29 @@
+Same compiled app/real Planner buttons and native SQLite, simulated Android 30/35. Each of 17 methods repeats across two system locales and two API levels; not independent devices.
+
+b0-17 en API 30: 6/17 passed
+b0-17 en API 35: 6/17 passed
+b0-17 hi API 30: 6/17 passed
+b0-17 hi API 35: 6/17 passed
+final en API 30: 17/17 passed
+final en API 35: 17/17 passed
+final hi API 30: 17/17 passed
+final hi API 35: 17/17 passed
+
+Case | Unchanged R20 | R21
+firstQueuedCancelWinsOnExam | FAIL | PASS
+firstQueuedCancelWinsOnWeekly | FAIL | PASS
+examRapidSaveCommitsExactlyOnce | FAIL | PASS
+dismissedNewExamNeverSaves | FAIL | PASS
+dismissedNewWeeklyNeverSaves | FAIL | PASS
+datePickerBlocksQueuedExamSave | FAIL | PASS
+timePickerBlocksQueuedSlotSave | FAIL | PASS
+parentCancelWithdrawsOverlapPermission | FAIL | PASS
+duplicateOverlapConfirmationNoDuplicateRows | FAIL | PASS
+explicitOverlapPermissionCanAllowARealSecondBlock | PASS | PASS
+adjustTimeReturnsToEditableDraft | PASS | PASS
+cancelledDeleteCannotRemoveWeeklySlot | FAIL | PASS
+cancelledDeleteCannotRemoveExam | FAIL | PASS
+normalExamDeleteStillWorks | PASS | PASS
+normalSlotDeleteStillWorks | PASS | PASS
+chosenDateAppliesBeforeExamSave | PASS | PASS
+chosenTimeAppliesBeforeSlotSave | PASS | PASS
