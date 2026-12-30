@@ -23,12 +23,12 @@
       "evaluate": "bd1d2dbdc50bd5e223ee81d7e4830f884eeb4fb9d628d5144289da87c4465315",
       "usage": "69e097f9ea388b236d7bf28c88b9d67e7dd0964e446a174ab31f1f8e9dd471ef",
       "pause": "4da019a558037c48c468ba30f321d8a31b8e08530f88918a7bce8e3218e4de23",
-      "dismiss": "d6d1968719dba68be14f730b05f022dba8a6ae8f4cb6f4e3a1c0b51cd7ff8851",
+      "dismiss": "0795ae05dc14ea7e626abe56aebc6cb1161850a827505b26693acf842c7b82e2",
       "stopInternal": "06cd6b04634fb5e068f6fe28474a9c188850161af96cbb8883f755783e656c5f",
       "onAccessibilityEvent": "9facb4b90959b8b3337b438313b55ced313c917bf2118c054c0b77d0455ac29f",
       "onServiceConnected": "610f30b55175a56e868f712d941c401afcc244da67a0a8f2c246202c520abd07",
       "onSharedPreferenceChanged": "a04b5a3e476ffab464860fbcd9e83f9a94669b18e7a599ed7080f33c1927c144",
-      "show": "094e955f62f2a8e88d8f87e75ff788058f9b9ab1e9f2eb3b146c3cedab030f24",
+      "show": "d6467182efaec2db86fd09e2913495ad8c56eacb9e6337676035575554644b56",
       "onInterrupt": "35607ac2d9eaf95b5de73c2fa1e72c786f2539c43a058ba85847f428368760b9"
     },
     "app/src/main/java/com/shaanguard/studyfocus/Platform.kt": {

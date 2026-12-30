@@ -1,0 +1,63 @@
+Compared 74 Android production files; only src/main/java/com/shaanguard/studyfocus/GuardService.kt changed. No manifest or resource changes.
+PASS python
+PASS sql
+PASS storage-audio
+PASS query
+PASS core
+PASS focus
+PASS guard
+PASS theme
+PASS update
+PASS update-response
+PASS focus-audio
+PASS quiet
+PASS schedule-stress
+PASS rule-time-label
+PASS protection-state
+PASS motion
+PASS boundary-preset
+PASS study-launch-plan
+PASS session-storage
+PASS guard-probe
+PASS existing-granular
+PASS short-form
+PASS study-browser
+PASS usage-lifecycle
+PASS event-routing
+PASS window-proof
+PASS eligibility
+PASS usage-evidence
+PASS quota-schedule
+PASS planned-study
+PASS planner-migration
+PASS quiet-port
+PASS selective-recovery
+PASS bounded-lease
+PASS admin-platform
+PASS wake-recovery
+Broad Python run without the historical fixture: 103 passed, 11 skipped. Repeated with matching v0.4.3 SHA-256 2d90c521b3e49c21c54f9fe493acb0fb901cb97b28dc24692a10b1355ffa0cff: 113 passed, 1 skipped, 198 subtests passed in 10.13s
+Retained R22 simulated API30: 13/13.
+Retained R22 simulated API35: 13/13.
+Retained R12 simulated API30: 5/5.
+Retained R12 simulated API35: 5/5.
+Retained R11 simulated API30: 2/2.
+Retained R11 simulated API35: 2/2.
+Retained R10 simulated API30: 1/1.
+Retained R10 simulated API35: 1/1.
+Historical theme-only whole-GuardService equality comparator intentionally detects the non-cosmetic behavior change. Not counted as a pass.
+Baseline and candidate internal unsigned APK identity, policies, dex, resource and alignment:
+-- base --
+PASS: packaged permission allowlist, protected components, variant-specific network policy, zero admin policies, private quiet-expiry receiver, disclosed non-gesture accessibility service, no widget polling, 27 explicit backup/transfer exclusions.
+No errors detected in compressed data of build-base/INTERNAL-UNSIGNED-DO-NOT-INSTALL.apk.
+43da628669ec0188fdf7beab278d28a0c24ef7ccb2eaff8db7a10af858f1c7ff  build-base/INTERNAL-UNSIGNED-DO-NOT-INSTALL.apk
+31572f778b051bdfeda14e014be9b5969ff47795979ff87c4410837e913df27c  build-base/dex/classes.dex
+913a7027f7206c02c1e604ec3122a649a7638897d104a6ae961d09c8b8b94d4d  build-base/app.jar
+33c54a114da072337dda564cd34b581ae0d688fca6208d0d2c710b98b33ab089  build-base/resources.apk
+-- new --
+PASS: packaged permission allowlist, protected components, variant-specific network policy, zero admin policies, private quiet-expiry receiver, disclosed non-gesture accessibility service, no widget polling, 27 explicit backup/transfer exclusions.
+No errors detected in compressed data of build-new/INTERNAL-UNSIGNED-DO-NOT-INSTALL.apk.
+7e4edf5d61de9b4eaa67521f64823f6cb46cf60921e643e811fa004d8047940c  build-new/INTERNAL-UNSIGNED-DO-NOT-INSTALL.apk
+f27c2bb3edb1786b50e81ab5af2172b932cf07e16bd27395b243c4bb70dba488  build-new/dex/classes.dex
+51524ce5bd2badb25c3bd63903388f0b83dd503b446bda62c2d4b8bc20414571  build-new/app.jar
+33c54a114da072337dda564cd34b581ae0d688fca6208d0d2c710b98b33ab089  build-new/resources.apk
+Phone, real window compositor, production signing, recovery after device reboot, screens from retail apps and battery: not independently tested by this round.

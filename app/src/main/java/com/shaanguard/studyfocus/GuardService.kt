@@ -71,6 +71,7 @@ class GuardService : AccessibilityService(), SharedPreferences.OnSharedPreferenc
     private var nextScheduleAt: Long? = null
     private val delayStarts = mutableMapOf<Long,Long>()
     private var view: View? = null
+    private var pendingFirstDrawAt: Long? = null
     private var showing: String? = null
     private var showingStrictWork: StrictFocus.Work? = null
     private var reflectionUpdate: Runnable? = null
@@ -525,6 +526,16 @@ class GuardService : AccessibilityService(), SharedPreferences.OnSharedPreferenc
     private fun show(pkg: String, rule: Rule, rect: Rect, strictWork: StrictFocus.Work?) {
         val id = "$pkg:${rule.id}:${rule.mode}"
         val prior = view
+        // A second normal window notification can arrive after WM accepted addView but
+        // before traversal. Replacing an identical pending panel restarts its first draw.
+        // Coalesce only within the existing 240ms window-settlement horizon; a later real
+        // event can retry a lost request. No wakeup, new query or attachment claim.
+        if (prior != null && showing == id && showingStrictWork == strictWork && rect == viewRect &&
+            !prior.isAttachedToWindow && prior.visibility == View.VISIBLE &&
+            pendingFirstDrawAt?.let { SystemClock.elapsedRealtime() - it in 0L until 240L } == true) {
+            GuardDiagnosticProbe.record(GuardProbeReason.OVERLAY_PENDING)
+            return
+        }
         val sameIntervention = showing == id && prior?.isAttachedToWindow == true
         if (sameIntervention && showingStrictWork == strictWork) {
             if (rect == viewRect) { GuardDiagnosticProbe.record(GuardProbeReason.OVERLAY_ATTACHED); return }
@@ -656,6 +667,7 @@ class GuardService : AccessibilityService(), SharedPreferences.OnSharedPreferenc
         fun confirmAttachment() {
             if (current !== this || view !== scroller || !scroller.isAttachedToWindow ||
                 scroller.visibility != View.VISIBLE) return
+            pendingFirstDrawAt = null
             ProtectionRuntime.attached(protectionToken,rule.id,System.currentTimeMillis())
             GuardDiagnosticProbe.record(GuardProbeReason.OVERLAY_ATTACHED)
             if (countOnAttach) {
@@ -669,7 +681,8 @@ class GuardService : AccessibilityService(), SharedPreferences.OnSharedPreferenc
                 if (view === v) ProtectionRuntime.detached(protectionToken,rule.id)
             }
         })
-        wm.addView(scroller,p); view=scroller; showing=id; showingStrictWork=strictWork; viewRect=Rect(rect)
+        val requestAt = SystemClock.elapsedRealtime()
+        wm.addView(scroller,p); pendingFirstDrawAt = requestAt; view=scroller; showing=id; showingStrictWork=strictWork; viewRect=Rect(rect)
         interventionRuleId = rule.id
         if (scroller.isAttachedToWindow) { confirmAttachment() }
         else GuardDiagnosticProbe.record(GuardProbeReason.OVERLAY_PENDING)
@@ -680,7 +693,7 @@ class GuardService : AccessibilityService(), SharedPreferences.OnSharedPreferenc
     }
     private fun dismiss() {
         reflectionUpdate?.let { main.removeCallbacks(it) }; reflectionUpdate = null
-        val old = view; view=null; showing=null; showingStrictWork=null; viewRect.setEmpty()
+        val old = view; view=null; pendingFirstDrawAt = null; showing=null; showingStrictWork=null; viewRect.setEmpty()
         interventionRuleId = null
         if (old != null) {
             // Even if WM is traversing and synchronous detachment fails, immediately release touch.

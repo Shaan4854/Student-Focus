@@ -1,0 +1,12 @@
+Round 23 paired unchanged R22 and candidate. All final cases start with explicit fixture opt-in and no active pause. No device tests.
+R22 en-rUS API30: 8/11; 100ms fixture: 11 add requests, no attached panel, zero interventions. The three failing methods: actualWmWindowStateThenWindowsChangedKeepsFirstPanel, slowFirstDrawDuringEntryBurstHasVisibleRecoveryControls, actualWmIdenticalEntryBeforeTraversalKeepsPanel
+R23 en-rUS API30: 11/11; same fixture: 1 add, real Activity-hosted visible panel and actionable five-minute pause, 1 intervention before pause. The next entry remains paused.
+R22 en-rUS API35: 8/11; 100ms fixture: 11 add requests, no attached panel, zero interventions. The three failing methods: actualWmWindowStateThenWindowsChangedKeepsFirstPanel, slowFirstDrawDuringEntryBurstHasVisibleRecoveryControls, actualWmIdenticalEntryBeforeTraversalKeepsPanel
+R23 en-rUS API35: 11/11; same fixture: 1 add, real Activity-hosted visible panel and actionable five-minute pause, 1 intervention before pause. The next entry remains paused.
+R22 hi-rIN API30: 8/11; 100ms fixture: 11 add requests, no attached panel, zero interventions. The three failing methods: actualWmWindowStateThenWindowsChangedKeepsFirstPanel, slowFirstDrawDuringEntryBurstHasVisibleRecoveryControls, actualWmIdenticalEntryBeforeTraversalKeepsPanel
+R23 hi-rIN API30: 11/11; same fixture: 1 add, real Activity-hosted visible panel and actionable five-minute pause, 1 intervention before pause. The next entry remains paused.
+R22 hi-rIN API35: 8/11; 100ms fixture: 11 add requests, no attached panel, zero interventions. The three failing methods: actualWmWindowStateThenWindowsChangedKeepsFirstPanel, slowFirstDrawDuringEntryBurstHasVisibleRecoveryControls, actualWmIdenticalEntryBeforeTraversalKeepsPanel
+R23 hi-rIN API35: 11/11; same fixture: 1 add, real Activity-hosted visible panel and actionable five-minute pause, 1 intervention before pause. The next entry remains paused.
+
+44 candidate executions; 11 distinct scenarios. On R22 32/44 passed. Framework simulations and controlled delayed attachments, not physical Vivo or retail application data.
+Scope and fixture controls in ROUND-23.md. Production code was compiled separately for each version; only test sources/runner were shared.

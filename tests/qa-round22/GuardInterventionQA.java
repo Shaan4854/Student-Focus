@@ -36,7 +36,7 @@ public class GuardInterventionQA {
  @Test public void delayedAttachRecordsOnce()throws Exception{first();attach(requested);assertEquals(1,count());event();assertEquals(1,adds);assertEquals(1,count());}
  @Test public void immediateAttachRecordsOnce()throws Exception{attachOnAdd=true;first();assertEquals(1,count());event();assertEquals(1,adds);assertEquals(1,count());}
  @Test public void clearBeforeAttachCannotReviveCounter()throws Exception{first();flush();store.clearInterventions();attach(requested);assertEquals(0,count());}
- @Test public void supersededRequestCountsOnlyAttachedReplacement()throws Exception{first();View old=requested;event();assertEquals(2,adds);assertNotSame(old,requested);attach(old);attach(requested);assertEquals(1,count());}
+ @Test public void supersededRequestCountsOnlyAttachedReplacement()throws Exception{first();View old=requested;shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(245));event();assertEquals(2,adds);assertNotSame(old,requested);attach(old);attach(requested);assertEquals(1,count());}
  @Test public void freshVisitAfterDismissCountsSeparately()throws Exception{attachOnAdd=true;first();g.onInterrupt();event();assertEquals(2,adds);assertEquals(2,count());}
  @Test public void detachAndReattachSamePanelDoesNotCountTwice()throws Exception{first();attach(requested);host.removeView(requested);attach(requested);assertEquals(1,count());}
  @Test public void revokeDuringPendingDoesNotRecord()throws Exception{first();flush();store.getPrefs().edit().putBoolean("protection_enabled",false).commit();attach(requested);assertEquals(0,count());}
