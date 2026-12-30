@@ -1,0 +1,46 @@
+PASS python
+PASS sql
+PASS storage-audio
+PASS query
+PASS core
+PASS focus
+PASS guard
+PASS theme
+PASS update
+PASS update-response
+PASS focus-audio
+PASS quiet
+PASS schedule-stress
+PASS rule-time-label
+PASS protection-state
+PASS motion
+PASS boundary-preset
+PASS study-launch-plan
+PASS session-storage
+PASS guard-probe
+PASS existing-granular
+PASS short-form
+PASS study-browser
+PASS usage-lifecycle
+PASS event-routing
+PASS window-proof
+PASS eligibility
+PASS usage-evidence
+PASS quota-schedule
+PASS planned-study
+FAIL planner-migration (1)
+PASS quiet-port
+PASS selective-recovery
+PASS bounded-lease
+PASS admin-platform
+PASS wake-recovery
+
+The initial planner source fingerprint flagged the intentional checkpoint change. Split the previous prefix pin into unchanged prefix, audited checkpoint, unchanged suffix and reran the migration gate: PASS. No production change after these runs. Final 36/36 groups pass.
+
+.......................................s................................ [ 63%]
+..........................................                               [100%]
+113 passed, 1 skipped in 6.28s
+
+Strict previous-source policy comparison: 6/6, separately checked against R14.
+Retained R14 compiled Quiet settings suite: 10/10 (9 API35 and 1 API30, en-US).
+SESSION STORE ADVERSARIAL PASS: 104 assertions using actual Kotlin entry points + host SQLite

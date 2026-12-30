@@ -1,0 +1,6 @@
+PASS: packaged permission allowlist, protected components, variant-specific network policy, zero admin policies, private quiet-expiry receiver, disclosed non-gesture accessibility service, no widget polling, 27 explicit backup/transfer exclusions.
+No errors detected in compressed data of INTERNAL-UNSIGNED-DO-NOT-INSTALL.apk.
+82398db3cd0b252e46cd5b2380fd58f702bc2c62a3848c7723311fb7e6c0ecd5  INTERNAL-UNSIGNED-DO-NOT-INSTALL.apk
+6c968e6b942ec92227526c456531a40d8a6ffa142da0b905277e5e4df0505e74  dex/classes.dex
+2487b74e9b3d35cdff76192fbf7e150fda0677abca45e2b478be7542cc30e6f8  app.jar
+33c54a114da072337dda564cd34b581ae0d688fca6208d0d2c710b98b33ab089  resources.apk

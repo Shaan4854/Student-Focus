@@ -696,6 +696,7 @@ class MainActivity : Activity() {
                 progress.progress=((1f-active.phase.remaining.toFloat()/active.phase.length.coerceAtLeast(1)).coerceIn(0f,1f)*1000f).toInt()
                 if(accentView is OrbitSeed){accentView.pose=if(active.paused)0 else if(active.phase.rest)2 else 1;accentView.progress=progress.progress/1000f}
                 if(!active.paused){
+                    if(resumed&&hasWindowFocus())runCatching{SessionStore.checkpointDashboard(this)}
                     val minute=if(up)60_000-active.elapsed%60_000 else (active.phase.remaining%60_000).let{if(it==0L)60_000 else it}
                     next=minOf(next,wall+minOf(active.phase.remaining,minute).coerceAtLeast(1L))
                 }

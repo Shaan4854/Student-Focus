@@ -1,0 +1,20 @@
+Matched compiled dashboard tests. Same nine scenarios per OS/locale.
+base en-rUS
+API 30: FAILURES!!!
+Tests run: 9,  Failures: 4
+API 35: FAILURES!!!
+Tests run: 9,  Failures: 4
+
+new en-rUS
+API 30: OK (9 tests)
+API 35: OK (9 tests)
+
+base hi-rIN
+API 30: FAILURES!!!
+Tests run: 9,  Failures: 4
+API 35: FAILURES!!!
+Tests run: 9,  Failures: 4
+
+new hi-rIN
+API 30: OK (9 tests)
+API 35: OK (9 tests)

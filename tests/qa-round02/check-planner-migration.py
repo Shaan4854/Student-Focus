@@ -15,8 +15,14 @@ outside=s[:prefix]+s[suffix:]
 start=outside.index('    internal data class UndatedExam(')
 end=outside.index('    /** Edit one existing row',start)
 export_mark=outside.index('    /** Export completed timer records and plans; deliberately no system app usage or app rules. */')
+# R15 narrows the intentionally changed portion to the reviewed checkpoint block.
+# Its surrounding timer/archive code is still pinned to byte-identical R14 values.
+cp_start=outside.index('    private fun checkpoint(c:Context,minimum:')
+cp_end=outside.index('    private fun current(c:Context,id:String,sequence:Long):',cp_start)
 for region,digest in [
-    (outside[:start],'5fbd03899fbaef66ff88a49b674f37a32b276b9b63d1488cf3face00fb377c33'),
+    (outside[:cp_start],'71bd478b502b6634a9b4f6bd9a49669dc47aa3e63a5df879b01d15bc12183e79'),
+    (outside[cp_start:cp_end],'f1b2105ffed507167d5c5e3bcd63452953419ab20a7943000160f8b251803a4a'),
+    (outside[cp_end:start],'8eba82ff1e8045984c23b74a503e320a759b4743b4229770239c100c1a2cec9f'),
     (outside[start:end],'f05ac48f6d7218470429ed88b2e84fe07ed532efc842c6525baf0c393f20c027'),
     (outside[end:export_mark],'d94053b65284dea4d118800f0469b3bfc08ffff98334f53399277c401898293d'),
     (outside[export_mark:],'e78775d523176d1c14322de9d107cb1c6fa9ced2ea59635c2104595c6530bd1d'),
@@ -53,4 +59,4 @@ expected_migration=[
 ]
 actual_migration=re.findall(r'db.execSQL\("((?:ALTER|INSERT|DROP) [^"]+)"\)',s[prefix:suffix])
 assert actual_migration==expected_migration
-print('Narrow source gate passed: v3 planner identity/migration and reviewed archive-tail/exam-date recovery only; all other SessionStore code and v1/v2 fixtures remain frozen.')
+print('Narrow source gate passed: v3 planner identity/migration and reviewed archive-tail, exam-date and observed-work checkpoint regions; all other SessionStore code and v1/v2 fixtures remain frozen.')

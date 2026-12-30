@@ -314,7 +314,7 @@ object SessionStore {
         rememberStart(c,live)
         return true
     }
-    private fun checkpoint(c:Context,minimum:Long,workOnly:Boolean){
+    private fun checkpoint(c:Context,minimum:Long,workOnly:Boolean,includeEarnedWorkAtRest:Boolean=false){
         val l=read(c)?:return
         if(l.paused)return
         val now=SystemClock.elapsedRealtime()
@@ -324,7 +324,7 @@ object SessionStore {
         val p=phase(l,e)
         if(p.completed){snapshot(c);return}
         if(e-l.saved<minimum)return
-        if(workOnly&&(p.rest||p.study-phase(l,l.saved).study<minimum))return
+        if(workOnly&&((p.rest&&!includeEarnedWorkAtRest)||p.study-phase(l,l.saved).study<minimum))return
         write(c,l.copy(saved=e,anchor=now),false)
     }
     /** Lifecycle/phase transition; no scheduled background work. */
@@ -332,6 +332,10 @@ object SessionStore {
     /** Existing visible 1 Hz display tick only, at most one write per minute of advancing work.
      * Abrupt reboot still cannot restore uncheckpointed or powered-off time. */
     @Synchronized fun checkpointVisible(c:Context)=checkpoint(c,FocusTimeline.MINUTE,true)
+
+    /** Today already refreshes at visible minute/phase boundaries. Its refresh may
+     * first observe earned work after a rest begins; a pure rest never earns a write. */
+    @Synchronized fun checkpointDashboard(c:Context)=checkpoint(c,FocusTimeline.MINUTE,true,true)
 
     private fun current(c:Context,id:String,sequence:Long):FocusSnapshot?=
         snapshot(c)?.takeIf{id.isNotBlank()&&it.id==id&&it.sequence==sequence}
