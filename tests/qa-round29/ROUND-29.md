@@ -1,0 +1,20 @@
+# Does a one-minute app limit interrupt the right app, and release it again?
+
+**Result:** Six distinct journeys passed on simulated Android 11 and Android 15. No production defect reproduced or app change made. This is new service-to-visible-panel coverage, not a claim about punctual delivery on a physical phone.
+
+| Starting evidence and action | Observation |
+|---|---|
+| Target already has 58 seconds of foreground evidence when entered; no further entry event | The panel was absent at 59.999 seconds and attached at 60.000 seconds of modeled use. One recorded intervention. Tapping its five-minute Pause released the panel and kept it away on re-entry. |
+| Target has 80 seconds; save a two-minute budget, then one minute, then disable | Raising the limit detached the old View. Lowering it reattached the daily-limit panel. Disabling released it again without changing apps. Two journal entries, not three. |
+| Target is over quota; revoke Usage Access and grant it again | Revoking detached the current panel. Re-entry while denied did not block. Regranting made the service consult evidence and show the limit again. |
+| OS records include another app and an unmatched target pause, but no trustworthy target duration | Waiting 61 seconds did not convert unknown usage into a block. A newly supplied target foreground record plus a new focused-window signal allowed the over-limit interruption. |
+| Target has 58 seconds but the active app changes before the deadline is delivered | The neutral foreground app was not interrupted and the journal stayed empty. Re-entering the proven target with over-budget usage displayed the correct panel. |
+| Deny Usage Access, then independently enable a whole-app rule | Only the daily-limit intervention required usage data. The separate whole-app rule still showed its own message; its Home control released the overlay. |
+
+The baseline was commit 5378ee5a056a8371091a80aa78f50af69254bb7a, 539 paths; source ZIP SHA-256 06f2e4a260b02136de1bb53c1af100d6db08eb0325f9fb3c60cb805db98bbde4. The R24 acceptance map calls for a physical one-minute test; R12 exercised midnight accounting and the usage reader in isolation. This round goes from an actual GuardService accessibility event through Android usage queries, the worker and main-handler deadline, focused-window proof, native SQLite and attached, actionable interruption Views. It uses deterministic test-only wall time, modeled app events and AppOps changes, and a disposable fixture package. Rule changes call the production persistence API, not the editor UI. No usage or device data from a real student were used.
+
+[Matched results](matched-results.txt) distinguish the 12 new scenario executions from 16 retained R27 schedule regressions. The entire historical suite was not rerun. The exact Calm candidate was compiled afresh with the offline toolchain; component/permission checks, zip integrity and alignment passed. Internal unsigned APK SHA-256 196a6cca440eaa71da6ccf43ad72aef3be55c11c4b757f5da51b9070c0e9b7c5 matched R28.
+
+**What remains unknown:** Android/Vivo event delivery, OEM background behavior, real-world limits precision, Settings interaction, compositor visibility, actual retail-app compatibility, and battery cost. A 60-second simulation cannot establish that a real phone responds at exactly the same instant. No signature or APK rollout.
+
+**Reproduce:** Build with the repo's tools/compile-only.sh into an unused absolute directory. Point FOCUS_QA_COMPILE_DIR there, FOCUS_TOOLCHAIN to the Android/Kotlin toolchain, FOCUS_ROBO_QA_HOME to offline Robolectric 4.15.1 dependencies and Android instrumentation jars, and FOCUS_QA_OUTPUT_DIR to a new absolute results path. Run bash tests/qa-round29/run-framework.sh on Linux/glibc with JDK and a C compiler. Run tests/qa-round27/run-framework.sh with a different unused results directory for regressions. The private JVM wall-clock fixture is shared with R27 and does not touch the host clock or ship in the app. Rollback: omit tests/qa-round29; no user data migration.

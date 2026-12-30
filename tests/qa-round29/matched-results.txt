@@ -1,0 +1,5 @@
+Final offline JUnit pass lines; simulated Android, not physical device results.
+API 30 daily-limit journeys: OK (6 tests)
+API 35 daily-limit journeys: OK (6 tests)
+API 30 retained schedule regressions: OK (8 tests)
+API 35 retained schedule regressions: OK (8 tests)
