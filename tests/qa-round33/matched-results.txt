@@ -1,0 +1,15 @@
+final-before: Tests run: 6,  Failures: 3
+  1) impossibleDurationRecoveredNotExtended(QuietClockQA)
+  2) forwardCorrectionDoesNotStopAtTwoMinutes(QuietClockQA)
+  3) backwardCorrectionRelabelsTargetAndLeavesStopUsable(QuietClockQA)
+final-after: OK (6 tests)
+r14-en: OK (10 tests)
+r14-hi: OK (10 tests)
+control.log: PASS 55 quiet-mode controller assertions
+port.log: Quiet production port + system-service stubs: 55/55 checks; failures=0
+python.log: Ran 96 tests in 12.260s
+python.log: OK (skipped=1)
+guard.log: Ran 6 tests in 0.013s
+guard.log: OK
+R32 internal unsigned SHA-256 b9333ca4bce3a5fb08dd93a7a7feb45ac655644c5e40135294dec44b6ff80c3a
+R33 internal unsigned SHA-256 5f035cb411084db765f2fef0bfdde0135deebff329ab304d8d2693cfe8aa25df

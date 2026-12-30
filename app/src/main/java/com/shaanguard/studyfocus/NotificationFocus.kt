@@ -70,8 +70,15 @@ internal class QuietControl(private val p: QuietPort) {
                 Condition.STATE_FALSE -> false
                 else -> null
             }
-        fun expired(r: QuietRecord, boot: Int, elapsed: Long, wall: Long): Boolean =
-            boot < 0 || boot != r.boot || elapsed < r.started || elapsed >= r.targetElapsed || wall >= r.targetWall
+        // The 25-minute contract and non-wakeup alarm both use the same-boot elapsed
+        // clock. A change to civil time must not shorten or extend a live rule.
+        fun remaining(r: QuietRecord, boot: Int, elapsed: Long): Long? {
+            if (boot < 0 || boot != r.boot || r.started < 0 || elapsed < r.started ||
+                r.started > Long.MAX_VALUE - DURATION || r.targetElapsed != r.started + DURATION) return null
+            return if (elapsed >= r.targetElapsed) 0 else r.targetElapsed - elapsed
+        }
+        private fun expired(r: QuietRecord, boot: Int, elapsed: Long): Boolean =
+            (remaining(r, boot, elapsed) ?: 0L) == 0L
     }
 
     fun status(): QuietStatus {
@@ -149,7 +156,7 @@ internal class QuietControl(private val p: QuietPort) {
             s.marked.singleOrNull()?.token?.let { recoverToken(s,it) }
             return
         }
-        if (record.id == null || expired(record, p.boot(), p.elapsed(), p.wall()) ||
+        if (record.id == null || expired(record, p.boot(), p.elapsed()) ||
             s.rules.none { it.id == record.id && it.token == record.token })
             recoverToken(s,record.token)
         // A valid current rule is untouched, including when the user deactivates it.
@@ -161,7 +168,7 @@ internal class QuietControl(private val p: QuietPort) {
         // An older alarm cannot end a newer session. If the record was lost, the
         // immutable unexported alarm's exact token can still recover its one orphan.
         // Inexact alarms may be late; never attempt another activation or schedule.
-        if (r == null || (token == r.token && expired(r,p.boot(),p.elapsed(),p.wall())))
+        if (r == null || (token == r.token && expired(r,p.boot(),p.elapsed())))
             recoverToken(s,token)
     }
 
@@ -345,7 +352,15 @@ object NotificationFocus {
         if (!s.access) return if (s.hasRule) "Access revoked · check Android Modes to end quiet time." else "Optional Android access required. Quiet status is unverified; check Android Modes. No notification contents read."
         if (!s.readable) return "Rule status unverified · use Android Modes."
         if (!s.hasRule) return "Quiet now · 25-minute target. Requested rule allows calls and alarms; user edits and other Android modes may apply."
-        val target = s.record?.targetWall?.takeIf { it > 0 }?.let { DateFormat.getTimeFormat(c).format(Date(it)) }
+        // Reproject the remaining duration when the controls are opened; do not show
+        // the civil-time snapshot from before a manual or automatic clock correction.
+        val target = s.record?.let { record ->
+            val port = AndroidQuietPort(c)
+            val remaining = QuietControl.remaining(record, port.boot(), port.elapsed()) ?: return@let null
+            val wall = port.wall()
+            if (remaining <= 0 || wall <= 0 || wall > Long.MAX_VALUE - remaining) null
+            else DateFormat.getTimeFormat(c).format(Date(wall + remaining))
+        }
         val state = when (s.actual) { true -> "Quiet rule active"; false -> "Quiet rule inactive"; null -> "Rule state unverified" }
         return if (target != null) "$state · target $target. Stop anytime." else "$state · check Android Modes."
     }
