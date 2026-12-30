@@ -2,6 +2,11 @@ package com.shaanguard.studyfocus
 
 import android.app.Activity
 import android.app.Application
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.Build
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
@@ -57,6 +62,8 @@ internal class FocusAudioPlayer(
     private val attrs=AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
         .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()
     private val main=Handler(Looper.getMainLooper())
+    // Listen only during this explicit play attempt. A route warning is independent of focus loss.
+    private var routeReceiver:BroadcastReceiver?=null
     private var player:MediaPlayer?=null
     private var focus:AudioFocusRequest?=null
     private var gain=FocusAudioGate.volume(FocusAudioGate.DEFAULT_VOLUME)
@@ -71,6 +78,8 @@ internal class FocusAudioPlayer(
     fun stop(){
         val wasActive=phase!=FocusAudioGate.Phase.IDLE
         gate.stop()
+        val receiver=routeReceiver;routeReceiver=null
+        if(receiver!=null)runCatching{room.context.unregisterReceiver(receiver)}
         val old=player;player=null
         runCatching{old?.release()}
         val request=focus;focus=null
@@ -93,6 +102,15 @@ internal class FocusAudioPlayer(
                 stop();onError("Audio is busy. Try again when you’re ready.");return
             }
             focus=request
+            val receiver=object:BroadcastReceiver(){
+                override fun onReceive(context:Context,intent:Intent){
+                    if(intent.action==AudioManager.ACTION_AUDIO_BECOMING_NOISY&&gate.current(ticket))stop()
+                }
+            }
+            val filter=IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY)
+            if(Build.VERSION.SDK_INT>=33)room.context.registerReceiver(receiver,filter,Context.RECEIVER_NOT_EXPORTED)
+            else room.context.registerReceiver(receiver,filter)
+            routeReceiver=receiver
             val p=MediaPlayer()
             player=p
             p.setAudioAttributes(attrs)

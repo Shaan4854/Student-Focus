@@ -1,0 +1,54 @@
+PASS python
+PASS sql
+PASS storage-audio
+PASS query
+PASS core
+PASS focus
+PASS guard
+PASS theme
+PASS update
+PASS update-response
+PASS focus-audio
+PASS quiet
+PASS schedule-stress
+PASS rule-time-label
+PASS protection-state
+PASS motion
+PASS boundary-preset
+PASS study-launch-plan
+PASS session-storage
+PASS guard-probe
+PASS existing-granular
+PASS short-form
+PASS study-browser
+PASS usage-lifecycle
+PASS event-routing
+PASS window-proof
+PASS eligibility
+PASS usage-evidence
+PASS quota-schedule
+PASS planned-study
+PASS planner-migration
+PASS quiet-port
+PASS selective-recovery
+PASS bounded-lease
+PASS admin-platform
+PASS wake-recovery
+
+113 passed, 1 skipped, 1 warning, 198 subtests passed in 7.36s
+FOCUS AUDIO AND TIMER INTENT POLICY PASS: 2185 assertions
+Optional previous-source comparison rerun with R15: 6/6.
+Existing Focus audio core and actual Focus page fixtures:
+AUDIO SUMMARY 15/15 api=30
+AUDIO SUMMARY 13/13 api=30
+AUDIO SUMMARY 15/15 api=35
+AUDIO SUMMARY 13/13 api=35
+PAGE SUMMARY 11/11 api=30
+PAGE SUMMARY 16/16 api=30
+PAGE SUMMARY 7/7 api=30
+PAGE SUMMARY 11/11 api=35
+PAGE SUMMARY 16/16 api=35
+PAGE SUMMARY 7/7 api=35
+Retained R15 dashboard recovery:
+API 30: OK (9 tests)
+API 35: OK (9 tests)

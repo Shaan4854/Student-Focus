@@ -1,0 +1,18 @@
+Real Focus controls with simulated route broadcast and media service.
+R15 en-rUS
+API 30: FAILURES!!!
+Tests run: 8,  Failures: 6
+API 35: FAILURES!!!
+Tests run: 8,  Failures: 6
+R16 en-rUS
+API 30: OK (8 tests)
+API 35: OK (8 tests)
+R15 hi-rIN
+API 30: FAILURES!!!
+Tests run: 8,  Failures: 6
+API 35: FAILURES!!!
+Tests run: 8,  Failures: 6
+R16 hi-rIN
+API 30: OK (8 tests)
+API 35: OK (8 tests)
+The same eight scenarios repeat across two simulated APIs and two locales: 8/32 vs 32/32 total.
