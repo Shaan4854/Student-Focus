@@ -54,8 +54,8 @@ class ReleaseVariants(unittest.TestCase):
                         self.assertIn(f'packageName == "{sibling}"',predicate)
                     if variant!="original":
                         self.assertIn('context.packageName + ".OPEN_FOCUS"',(kt/"Platform.kt").read_text())
+                    self.assertIn('Apps → ${build.label ?: "this app"} → App info', (kt/"MainActivity.kt").read_text())
                     if variant=="calm-preview":
-                        self.assertIn("Apps → ${getString(R.string.app_name)} → App info", (kt/"MainActivity.kt").read_text())
                         labels=ET.parse(stage/"res/values/strings.xml")
                         self.assertEqual(labels.find(".//string[@name='app_name']").text,"Student Focus Calm Preview")
                         self.assertIn("Calm Preview",labels.find(".//string[@name='guard_name']").text)

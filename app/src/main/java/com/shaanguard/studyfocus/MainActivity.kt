@@ -449,8 +449,27 @@ class MainActivity : Activity() {
     private fun timestamp(ms:Long)=java.text.DateFormat.getDateTimeInstance(
         java.text.DateFormat.MEDIUM,java.text.DateFormat.SHORT).format(java.util.Date(ms))
 
+    private data class DiagnosticBuild(val label:String?, val description:String)
+
+    // Read only this installation's public identity, once per explicitly opened dialog.
+    // Without a resolvable label Android can return a class or package identifier.
+    @Suppress("DEPRECATION")
+    private fun diagnosticBuild():DiagnosticBuild {
+        val own=packageName
+        val label=try {
+            val ai=applicationInfo
+            if(ai.nonLocalizedLabel==null && ai.labelRes==0) null
+            else ai.loadLabel(packageManager)?.toString()?.trim()?.takeIf{it.isNotEmpty() && it!=own && it!=ai.name}
+        } catch (_:Exception){null}
+        val info=try { packageManager.getPackageInfo(own,0) } catch (_:Exception){null}
+        val name=info?.versionName?.trim()?.takeIf{it.isNotEmpty()}
+        val code=info?.let{if(Build.VERSION.SDK_INT>=28)it.longVersionCode else it.versionCode.toLong()}?.takeIf{it>0}
+        return DiagnosticBuild(label,"Installed build: ${label ?: "App label unavailable"} · ${name ?: "Version unavailable"} (code ${code?.toString() ?: "unavailable"})")
+    }
+
     /** An on-demand snapshot, no content logs, permission mutation, system overlay, or polling. */
     fun showProtectionDiagnostics(){
+        val build=diagnosticBuild()
         val box=ui.column();ui.pad(box,19,8,19,14)
         val scroll=ui.scroll(box)
         val dialog=AlertDialog.Builder(this).setTitle("Protection diagnostics").setView(scroll)
@@ -488,7 +507,7 @@ class MainActivity : Activity() {
                 dialog.dismiss()
                 if(!runCatching{
                     startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,android.net.Uri.fromParts("package",packageName,null)));true
-                }.getOrDefault(false))notice("App info unavailable","Open Android Settings → Apps → Student Focus Lab RC → App info. Options vary by phone. Keep Android recovery controls available.")
+                }.getOrDefault(false))notice("App info unavailable","Open Android Settings → Apps → ${build.label ?: "this app"} → App info. Options vary by phone. Keep Android recovery controls available.")
             }
             val usage=when(s.usageAccess){true->"Available";false->"Unavailable";null->"Not verified by current rules"}
             trustRow(box,"Usage Access · $usage","Optional for daily limits. Android's usage totals are estimates."){dialog.dismiss();usageDisclosure()}
@@ -512,6 +531,7 @@ class MainActivity : Activity() {
             }
             if(count>12)box.addView(ui.text("Showing 12 of $count rule statuses. Open Rules for the rest.",13,ui.muted))
             ui.section(box,"Optional blocking test")
+            box.addView(ui.text(build.description,14,ui.muted))
             val probe=GuardDiagnosticProbe.latest
             trustRow(box,if(probe==null)"Entry test off" else "Last test result",probe?.message ?: "This optional test only remembers one reason from a configured-app entry or an attached interruption, until you stop it or protection changes.")
             box.addView(ui.text("Start a fresh test for each screen. Open one configured app from Home, visit the screen you want to test, wait two seconds, then return here. The last result may refer to an earlier screen. This test records no app names, content, timestamps or history. This is not live blocking status.",14,ui.muted))

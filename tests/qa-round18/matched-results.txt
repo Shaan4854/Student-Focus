@@ -1,0 +1,52 @@
+Matched tests of the stock Today → Protection button in compiled Android UI
+Host-side native graphics, 320 × 533 dp, mdpi, 200% font scale; simulated API 30 and API 35.
+An execution is one test scenario on one app configuration; these are not feature counts.
+
+Track | API | R17 successes / 10 | R18 successes / 10 | R18 rendered identity width × height; line count
+--- | --- | --- | --- | ---
+Calm Preview | 30 | 3 | 10 | 250 × 169 px; 5 lines
+Calm Preview | 35 | 3 | 10 | 250 × 123 px; 4 lines
+Lab RC | 30 | 3 | 10 | 250 × 101 px; 3 lines
+Lab RC | 35 | 3 | 10 | 250 × 92 px; 3 lines
+legacy Lab | 30 | 2 | 10 | 250 × 101 px; 3 lines
+legacy Lab | 35 | 2 | 10 | 250 × 92 px; 3 lines
+
+R17: 16/60 passed. R18: 60/60 passed. Linked-only resource APK identity and PackageManager identity agreed for every matrix configuration. All three R17 tracks lack the on-screen build identity. Failed settings resolution already named Calm Preview and Lab RC correctly with their unchanged packaged labels. The real legacy Lab label did not match the fixed Lab RC fallback until R18.
+
+Matched source baseline: commit 08edf68fce1149342adde62b2d8022a1652871ab, tree e7646f0e4064b50b6c4d76fdea69f420375656b2, 484 paths; archive SHA256 46076537fbd77207830db46af46fffb768ab887030d807016accf41827ee2dbc.
+
+R17 failures (method names):
+Calm Preview API 30: missingOwnPackageInfoStillShowsIndependentLabelAndControls, relabeledSettingsFailureUsesSameLabelAsDiagnosticWithoutSavingIt, missingVersionAndPackageNameLabelDoNotFabricateOrDisclose, todayEntryShowsInstalledArtifact, alteredInstalledMetadataIsNotHardcodedAndRefreshDoesNotResample, classFallbackIsNotALabelAndKnownCodeSurvivesMissingName, actualDialogTextWrapsWithinScrollableBody
+Calm Preview API 35: missingOwnPackageInfoStillShowsIndependentLabelAndControls, relabeledSettingsFailureUsesSameLabelAsDiagnosticWithoutSavingIt, missingVersionAndPackageNameLabelDoNotFabricateOrDisclose, todayEntryShowsInstalledArtifact, alteredInstalledMetadataIsNotHardcodedAndRefreshDoesNotResample, classFallbackIsNotALabelAndKnownCodeSurvivesMissingName, actualDialogTextWrapsWithinScrollableBody
+Lab RC API 30: missingOwnPackageInfoStillShowsIndependentLabelAndControls, relabeledSettingsFailureUsesSameLabelAsDiagnosticWithoutSavingIt, missingVersionAndPackageNameLabelDoNotFabricateOrDisclose, todayEntryShowsInstalledArtifact, alteredInstalledMetadataIsNotHardcodedAndRefreshDoesNotResample, classFallbackIsNotALabelAndKnownCodeSurvivesMissingName, actualDialogTextWrapsWithinScrollableBody
+Lab RC API 35: missingOwnPackageInfoStillShowsIndependentLabelAndControls, relabeledSettingsFailureUsesSameLabelAsDiagnosticWithoutSavingIt, missingVersionAndPackageNameLabelDoNotFabricateOrDisclose, todayEntryShowsInstalledArtifact, alteredInstalledMetadataIsNotHardcodedAndRefreshDoesNotResample, classFallbackIsNotALabelAndKnownCodeSurvivesMissingName, actualDialogTextWrapsWithinScrollableBody
+legacy Lab API 30: missingOwnPackageInfoStillShowsIndependentLabelAndControls, relabeledSettingsFailureUsesSameLabelAsDiagnosticWithoutSavingIt, unavailableSettingsFallbackUsesThisLabel, missingVersionAndPackageNameLabelDoNotFabricateOrDisclose, todayEntryShowsInstalledArtifact, alteredInstalledMetadataIsNotHardcodedAndRefreshDoesNotResample, classFallbackIsNotALabelAndKnownCodeSurvivesMissingName, actualDialogTextWrapsWithinScrollableBody
+legacy Lab API 35: missingOwnPackageInfoStillShowsIndependentLabelAndControls, relabeledSettingsFailureUsesSameLabelAsDiagnosticWithoutSavingIt, unavailableSettingsFallbackUsesThisLabel, missingVersionAndPackageNameLabelDoNotFabricateOrDisclose, todayEntryShowsInstalledArtifact, alteredInstalledMetadataIsNotHardcodedAndRefreshDoesNotResample, classFallbackIsNotALabelAndKnownCodeSurvivesMissingName, actualDialogTextWrapsWithinScrollableBody
+
+Candidate scenarios:
+- todayEntryShowsInstalledArtifact
+- probeStaysOffUnlessStartedAndKeepsOnlyLastReason
+- appInfoUsesExactlyThisPackage
+- unavailableSettingsFallbackUsesThisLabel
+- actualDialogTextWrapsWithinScrollableBody
+- alteredInstalledMetadataIsNotHardcodedAndRefreshDoesNotResample
+- missingVersionAndPackageNameLabelDoNotFabricateOrDisclose
+- classFallbackIsNotALabelAndKnownCodeSurvivesMissingName
+- relabeledSettingsFailureUsesSameLabelAsDiagnosticWithoutSavingIt
+- missingOwnPackageInfoStillShowsIndependentLabelAndControls
+
+Verified real view hierarchy: identity absent on Today, wraps without ellipsis, and can scroll wholly into view in diagnostics. No probe autoactivation; simulated prior enum remains visible across Refresh and reopen, and clears on demand. No storage mutation was observed in FocusStore preferences when displaying a relabeled install and taking the manual recovery path. Unchanged actual App info intent addresses the current package only. The missing-metadata and renamed scenarios are injected platform states, not real user-device evidence.
+
+Candidate local unsigned app/resource/dex SHA256 (each built with Kotlin 2.1.20, Android 35 / AAPT2, D8 8.9.35):
+Calm Preview app.jar: b57a23dbe8aaf18339cba84613814ab73f6796aba1c09f47834d0c3b1ce9cb46
+Calm Preview resources.apk: 33c54a114da072337dda564cd34b581ae0d688fca6208d0d2c710b98b33ab089
+Calm Preview dex/classes.dex: 902bbb7eeb9bfc605c29e5f6a449ea7af1574427e280da8d4c23b3028f0af800
+Calm Preview INTERNAL-UNSIGNED-DO-NOT-INSTALL.apk: 12171aeddeee8bf66e5d33c59b78d39424e7675721e0072ed108ac73bfcb31bf
+Lab RC app.jar: c4f97d6e6d17a226bb7aa46adecd0216bb18316fafabc15781b3a6a595aba372
+Lab RC resources.apk: 380e0a105bf7b6fb80abfe4a80f2a4c66c2b526094a6b1809913c699af318b5e
+Lab RC dex/classes.dex: 902bbb7eeb9bfc605c29e5f6a449ea7af1574427e280da8d4c23b3028f0af800
+Lab RC INTERNAL-UNSIGNED-DO-NOT-INSTALL.apk: b3267936c0125b7e42460b637045cf3bc29c9b20dbece011927e6411d2e2b8b0
+legacy Lab app.jar: b57a23dbe8aaf18339cba84613814ab73f6796aba1c09f47834d0c3b1ce9cb46
+legacy Lab resources.apk: 03effcccb2d9214366acd973e882c08cd430329b6f99aed7873b734c95bf0dbe
+legacy Lab dex/classes.dex: 902bbb7eeb9bfc605c29e5f6a449ea7af1574427e280da8d4c23b3028f0af800
+legacy Lab INTERNAL-UNSIGNED-DO-NOT-INSTALL.apk: 18784c05ba4ea5c1764168d103978c9bbafae2beeaf954290fdf16409bf7aaec

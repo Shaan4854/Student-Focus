@@ -1,0 +1,55 @@
+36/36 existing offline host groups passed against the final candidate:
+PASS python
+PASS sql
+PASS storage-audio
+PASS query
+PASS core
+PASS focus
+PASS guard
+PASS theme
+PASS update
+PASS update-response
+PASS focus-audio
+PASS quiet
+PASS schedule-stress
+PASS rule-time-label
+PASS protection-state
+PASS motion
+PASS boundary-preset
+PASS study-launch-plan
+PASS session-storage
+PASS guard-probe
+PASS existing-granular
+PASS short-form
+PASS study-browser
+PASS usage-lifecycle
+PASS event-routing
+PASS window-proof
+PASS eligibility
+PASS usage-evidence
+PASS quota-schedule
+PASS planned-study
+PASS planner-migration
+PASS quiet-port
+PASS selective-recovery
+PASS bounded-lease
+PASS admin-platform
+PASS wake-recovery
+
+103 passed, 11 skipped, 1 warning, 198 subtests passed in 19.66s
+The optional prior-source guard comparison was additionally run standalone with the exact R17 ZIP:
+......
+----------------------------------------------------------------------
+Ran 6 tests in 0.016s
+
+OK
+36 actual guard palette pairs >= 6.91:1
+
+R17 Rules regression suite, unchanged test fixture, against the final R18 Calm Preview build:
+API 30 en-rUS: 10/10
+API 30 hi-rIN: 10/10
+API 35 en-rUS: 10/10
+API 35 hi-rIN: 10/10
+40/40 retained R17 UI executions (same 10 cases across two SDKs and two locale configurations). Existing source-only signing refusal and all five stage variants included in Python tests. The three unsigned candidates each passed AAPT2 packaged permissions/components/offline-policy verification, zipalign and ZIP integrity.
+
+R17 versus R18 manifest, localized resources, enforcement/service/classifier code, probe enums and recorder, database and preferences schema, and production signing/build script are unchanged. The only app source change is MainActivity.kt; the obsolete per-variant source-string rewrite is removed in QA staging. No power, battery, radio, live Android Settings, retail-app, Vivo handset or physical-device tests. No install/sign/release/distribution.
