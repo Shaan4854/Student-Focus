@@ -1,0 +1,6 @@
+R30 final offline JUnit pass lines. Native framework simulations, not phone installs.
+
+API 30 final: OK (5 tests)
+API 35 final: OK (5 tests)
+API 30 reg29: OK (6 tests)
+API 35 reg29: OK (6 tests)
