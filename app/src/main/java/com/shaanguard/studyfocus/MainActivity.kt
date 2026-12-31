@@ -821,8 +821,17 @@ class MainActivity : Activity() {
         val search=EditText(this).apply{isSingleLine=true;hint="Search app or package";contentDescription="Search selectable apps";setTextSize(16f);minHeight=ui.dp(48)}
         box.addView(search)
         val status=ui.text("Loading installed apps…",14,ui.muted);ui.pad(status,0,8,0,8);box.addView(status)
-        val list=ListView(this);list.isTextFilterEnabled=false
-        box.addView(list,LinearLayout.LayoutParams(-1,ui.dp(280)))
+        // A fixed 280dp child can extend below the dialog's clipped custom panel.
+        // If ListView thinks those hidden rows are on screen, it cannot scroll them into reach.
+        val list=object:ListView(this){
+            override fun onMeasure(widthMeasureSpec:Int,heightMeasureSpec:Int){
+                val preferred=ui.dp(280)
+                val available=if(View.MeasureSpec.getMode(heightMeasureSpec)==View.MeasureSpec.UNSPECIFIED)preferred
+                    else minOf(preferred,View.MeasureSpec.getSize(heightMeasureSpec))
+                super.onMeasure(widthMeasureSpec,View.MeasureSpec.makeMeasureSpec(available,View.MeasureSpec.EXACTLY))
+            }
+        };list.isTextFilterEnabled=false
+        box.addView(list,LinearLayout.LayoutParams(-1,-2))
         val d=AlertDialog.Builder(this).setTitle("Choose an app").setView(box).setNegativeButton("Cancel",null).create()
         var options:List<AppChoice> = emptyList();var shown:List<AppChoice> = emptyList()
         val adapter=object:BaseAdapter(){

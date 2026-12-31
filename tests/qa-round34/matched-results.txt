@@ -1,0 +1,57 @@
+Round 34 matched native framework measurements. All packages synthetic. Units mdpi device pixels.
+Baseline commit ac983b4e2d7224154db8897ead14e3e510162b8e; source archive SHA256 223589d7a13612095e671b2afdf422e2b4b8d134460817e08a41bd59410fbe03.
+
+contact-before API 30: Tests run: 5,  Failures: 3
+actual visible list=true Rect(0, 0 - 320, 280) cancel=true Rect(285, 430 - 362, 484) first=8 last=11
+picker W=390 H=720 font=1.0 listH=280 clip=280 beforeCancel=280 finalRow=210..280 window=0,0
+actual visible list=true Rect(0, 0 - 250, 48) cancel=true Rect(163, 362 - 292, 420) first=10 last=11
+picker W=320 H=440 font=2.0 listH=280 clip=48 beforeCancel=48 finalRow=41..280 window=0,0
+actual visible list=true Rect(0, 0 - 290, 204) cancel=true Rect(203, 442 - 332, 500) first=10 last=11
+picker W=360 H=520 font=2.0 listH=280 clip=204 beforeCancel=204 finalRow=41..280 window=0,0
+actual visible list=true Rect(0, 0 - 510, 102) cancel=true Rect(475, 252 - 552, 300) first=7 last=11
+picker W=580 H=320 font=1.0 listH=280 clip=102 beforeCancel=102 finalRow=222..280 window=0,0
+java.lang.AssertionError: entire list viewport must be reachable above Cancel: actual=280 usable=48
+java.lang.AssertionError: entire list viewport must be reachable above Cancel: actual=280 usable=204
+java.lang.AssertionError: entire list viewport must be reachable above Cancel: actual=280 usable=102
+
+contact-before API 35: Tests run: 5,  Failures: 3
+actual visible list=true Rect(0, 0 - 320, 280) cancel=true Rect(285, 430 - 362, 484) first=8 last=11
+picker W=390 H=720 font=1.0 listH=280 clip=280 beforeCancel=280 finalRow=210..280 window=0,0
+actual visible list=true Rect(0, 0 - 250, 109) cancel=true Rect(169, 364 - 292, 420) first=10 last=11
+picker W=320 H=440 font=2.0 listH=280 clip=109 beforeCancel=109 finalRow=66..280 window=0,0
+actual visible list=true Rect(0, 0 - 290, 220) cancel=true Rect(209, 444 - 332, 500) first=10 last=11
+picker W=360 H=520 font=2.0 listH=280 clip=220 beforeCancel=220 finalRow=100..280 window=0,0
+actual visible list=true Rect(0, 0 - 510, 102) cancel=true Rect(475, 252 - 552, 300) first=7 last=11
+picker W=580 H=320 font=1.0 listH=280 clip=102 beforeCancel=102 finalRow=222..280 window=0,0
+java.lang.AssertionError: entire list viewport must be reachable above Cancel: actual=280 usable=109
+java.lang.AssertionError: entire list viewport must be reachable above Cancel: actual=280 usable=220
+java.lang.AssertionError: entire list viewport must be reachable above Cancel: actual=280 usable=102
+
+contact-after API 30: OK (5 tests)
+actual visible list=true Rect(0, 0 - 320, 280) cancel=true Rect(285, 430 - 362, 484) first=8 last=11
+picker W=390 H=720 font=1.0 listH=280 clip=280 beforeCancel=280 finalRow=210..280 window=0,0
+actual visible list=true Rect(0, 0 - 250, 48) cancel=true Rect(163, 362 - 292, 420) first=11 last=11
+picker W=320 H=440 font=2.0 listH=48 clip=48 beforeCancel=48 finalRow=-191..48 window=0,0
+actual visible list=true Rect(0, 0 - 290, 204) cancel=true Rect(203, 442 - 332, 500) first=11 last=11
+picker W=360 H=520 font=2.0 listH=204 clip=204 beforeCancel=204 finalRow=-35..204 window=0,0
+actual visible list=true Rect(0, 0 - 510, 102) cancel=true Rect(475, 252 - 552, 300) first=10 last=11
+picker W=580 H=320 font=1.0 listH=102 clip=102 beforeCancel=102 finalRow=44..102 window=0,0
+
+contact-after API 35: OK (5 tests)
+actual visible list=true Rect(0, 0 - 320, 280) cancel=true Rect(285, 430 - 362, 484) first=8 last=11
+picker W=390 H=720 font=1.0 listH=280 clip=280 beforeCancel=280 finalRow=210..280 window=0,0
+actual visible list=true Rect(0, 0 - 250, 109) cancel=true Rect(169, 364 - 292, 420) first=11 last=11
+picker W=320 H=440 font=2.0 listH=109 clip=109 beforeCancel=109 finalRow=-105..109 window=0,0
+actual visible list=true Rect(0, 0 - 290, 220) cancel=true Rect(209, 444 - 332, 500) first=10 last=11
+picker W=360 H=520 font=2.0 listH=220 clip=220 beforeCancel=220 finalRow=40..220 window=0,0
+actual visible list=true Rect(0, 0 - 510, 102) cancel=true Rect(475, 252 - 552, 300) first=10 last=11
+picker W=580 H=320 font=1.0 listH=102 clip=102 beforeCancel=102 finalRow=44..102 window=0,0
+
+retained31 API 30: OK (4 tests)
+
+retained31 API 35: OK (4 tests)
+
+Matched result: R33 4/10; R34 10/10 (five scenarios repeated on two simulated Android versions). Four viewport scenarios per API require an actual DOWN/UP MotionEvent pair through native ListView followed by a rule editor with the matching package; no rule is saved. Fifth is no-match search + Cancel.
+Retained opening-delay flows: 8/8 repeated platform-scenarios. Host tests: 95 passed, 1 optional comparison skipped; all six tests in the optional module also passed separately using archived R33.
+Candidate unsigned APK SHA256 2ec759f3ba4f787597ff22cdf35405c96e676dd486b4872024aaa1bbb51101a7
+Frozen R33 unsigned APK SHA256 5f035cb411084db765f2fef0bfdde0135deebff329ab304d8d2693cfe8aa25df
