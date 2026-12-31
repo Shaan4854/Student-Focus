@@ -1,0 +1,19 @@
+R56 deployed source branch commit 0c7ff986cfd57033c89b2b272f2cb1e4716e29a5; Git tree bfa1789202b858ddf81ca207ddf93b726b520a87 (655 files).
+Parent input SHA256: 9c7e967e439f6ea17b45d9e7767069d212b34e99682e85429849432ef93d583b
+Matched production builds, genuine native Android widgets / SQLite in Robolectric 4.15.1, simulated Android clock settings and locale, native planner widgets.
+API 30 en: R56 0/7; R57 7/7.
+API 35 en: R56 0/7; R57 7/7.
+API 30 hi: R56 3/7; R57 7/7.
+API 35 hi: R56 3/7; R57 7/7.
+R56 failing scenarios by API/locale: [['canceledPickerPreservesDraftAndStoredTime', 'changeSystemPreferenceAndReopenExistingSlot', 'confirmedPickerEveningMatchesEditorAndPersistedList', 'indiaEveningHonors24HourOverride', 'middayHonors12HourChoice', 'noExplicitOverrideUsesDeviceDefault', 'westOfUtcMidnightKeepsLocalDayAnd24HourSetting'], ['canceledPickerPreservesDraftAndStoredTime', 'changeSystemPreferenceAndReopenExistingSlot', 'confirmedPickerEveningMatchesEditorAndPersistedList', 'indiaEveningHonors24HourOverride', 'middayHonors12HourChoice', 'noExplicitOverrideUsesDeviceDefault', 'westOfUtcMidnightKeepsLocalDayAnd24HourSetting'], ['changeSystemPreferenceAndReopenExistingSlot', 'confirmedPickerEveningMatchesEditorAndPersistedList', 'indiaEveningHonors24HourOverride', 'westOfUtcMidnightKeepsLocalDayAnd24HourSetting'], ['changeSystemPreferenceAndReopenExistingSlot', 'confirmedPickerEveningMatchesEditorAndPersistedList', 'indiaEveningHonors24HourOverride', 'westOfUtcMidnightKeepsLocalDayAnd24HourSetting']]
+Four API/locale configurations × 7 distinct cases: 6/28 before; 28/28 after.
+Retained R21 API 30 en-US: 17/17.
+Retained R21 API 35 en-US: 17/17.
+Retained R19 API 30 en-US: 10/10.
+Retained R19 API 35 en-US: 10/10.
+Python discovery R56 and R57: 95 passed + 1 optional reference comparison skipped on each. With exact parent provided separately, guard/theme isolation 6/6.
+plan: PASS 2125 checks; 2,100 independent nominal-week occupancy comparisons, explicit collisions/overnight/limits/DST nominal cases.
+core: PASS 258 checks (160 deterministic schedule-oracle cases; policy, DST, usage, privacy-safe edge fixtures).
+Exact compile-only unsigned internal R56 APK SHA256: 3b54b79badf862b9ad3a24bd7f298a7613b3aa9c043eb194d414ae1ded920021; alignment, ZIP and manifest checks passed.
+Exact compile-only unsigned internal R57 APK SHA256: 7331a328d8cb6efafd7bb0d60bf17d57e44c2392fb00b70d65cc4189d35da0a8; alignment, ZIP and manifest checks passed.
+No physical/on-device test, signing, installation, performance or battery result.

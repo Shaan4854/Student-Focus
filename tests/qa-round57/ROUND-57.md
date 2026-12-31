@@ -1,0 +1,11 @@
+# Weekly timetable: use Android’s clock preference
+
+An exam date is a date, a journal entry is an instant, and a recurring weekly slot is a local **minute of day**. The weekly timetable and editor previously formatted those minutes with the locale’s default short-time style; the native picker separately used the device’s 12/24-hour preference. A user setting the Android clock to 24-hour in a 12-hour-default locale could therefore see different conventions for the very same slot.
+
+This test opens the real Plan screen, weekly tab, edit/new slot and native picker. The two retained suites separately cover history time formatting and planner commit/cancel semantics. The reference time is generated with the platform’s clock formatter from a local calendar on a neutral January date, independent of the app formatter’s fixed UTC coordinate.
+
+Local-only presentation change: use the Android formatter in a neutral UTC coordinate to present wall minutes without turning a weekly slot into a dated event. Data, weekday, timer, schedules and system preferences stay unchanged. No global cache, continuous listener, extra permission, alarm or polling. Per-list formatter can be reused across rows. Reopened editors and rebuilt lists read current settings. Live system preference changes inside an already visible editor, actual OEM UI, accessibility audio, pixels and power consumption are not claimed.
+
+Reproduction: first compile the exact Calm Preview source with tools/compile-only.sh, then run run-framework.sh with FOCUS_QA_COMPILE_DIR, FOCUS_QA_OUTPUT_DIR, FOCUS_TOOLCHAIN, FOCUS_ROBO_QA_HOME and FOCUS_QA_LOCALE=en-rUS or hi-rIN; output directory must not yet exist. Android APIs 30 and 35 run inside the native-widget/SQLite Robolectric harness, not a handset.
+
+**How to read the comparison:** The fixture deliberately compares the full visible platform-formatted label, including punctuation, day-period text and spacing. A failure is a mismatch, not necessarily a different hour or changed stored time. The user-significant cases are the explicit 24-hour override for midnight (00:00), an evening row (19:07) and a picker result (23:58). Passing all cases is not a physical-device guarantee. No ambient date format or other feature is inferred from these results.
