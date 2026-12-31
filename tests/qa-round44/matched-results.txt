@@ -1,0 +1,47 @@
+Round 44 matched host results (recorded from saved JUnit logs)
+R43 baseline vs R44 candidate; network-enabled original/Themes; Android host API30/35; resource configurations en-US/hi-IN.
+Each selected journey is run independently 8 times per build. These are 10 distinct journeys, not 80 distinct features.
+
+check-base-original-en-rUS api-30: 2/10
+check-base-original-en-rUS api-35: 2/10
+check-base-original-hi-rIN api-30: 2/10
+check-base-original-hi-rIN api-35: 2/10
+check-base-themes-en-rUS api-30: 2/10
+check-base-themes-en-rUS api-35: 2/10
+check-base-themes-hi-rIN api-30: 2/10
+check-base-themes-hi-rIN api-35: 2/10
+check-final-original-en-rUS api-30: 10/10
+check-final-original-en-rUS api-35: 10/10
+check-final-original-hi-rIN api-30: 10/10
+check-final-original-hi-rIN api-35: 10/10
+check-final-themes-en-rUS api-30: 10/10
+check-final-themes-en-rUS api-35: 10/10
+check-final-themes-hi-rIN api-30: 10/10
+check-final-themes-hi-rIN api-35: 10/10
+
+Distinct journey, passes out of 8: baseline -> candidate
+tappingOnBeforeConsentDoesNotAnnounceEnabled: 0/8 -> 8/8
+explicitApprovalAndRevocationKeepSwitchAndStorageAligned: 8/8 -> 8/8
+cancelDoesNotEnableChecksOnReturn: 8/8 -> 8/8
+enabledElsewhereReturnsOnAndOneTapReallyDisables: 0/8 -> 8/8
+revokedElsewhereReturnsOffAndNeedsFreshConfirmation: 0/8 -> 8/8
+foregroundWindowsObserveEachOthersConsentWithoutNewCheck: 0/8 -> 8/8
+keepThenQueuedEnableCannotGrantOnlineChecks: 0/8 -> 8/8
+discardedPromptDoesNotOverwriteNewerConsent: 0/8 -> 8/8
+anotherVisibleWindowGrantAndRevokeInvalidatesOldApproval: 0/8 -> 8/8
+discardedEnableDoesNotSilentlyRestartAutomaticChecks: 0/8 -> 8/8
+Total: 16/80 -> 80/80
+
+Retained regressions on candidate (en-US only):
+retain25-original API30: 10/10
+retain25-original API35: 10/10
+retain25-themes API30: 10/10
+retain25-themes API35: 10/10
+retain25-offline API30: 1/1
+retain25-offline API35: 1/1
+retain43 API30: 13/13
+retain43 API35: 13/13
+retain43-back API30: 2/2
+retain43-back API35: 2/2
+Total retained framework runs: 72/72
+Python: 96 tests run, 95 passed and one optional skip; standalone snapshot guard module 6/6.

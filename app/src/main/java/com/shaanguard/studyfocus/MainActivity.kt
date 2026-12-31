@@ -28,7 +28,8 @@ class MainActivity : Activity() {
     private val workers=Executors.newSingleThreadExecutor()
     // Dialog identities are local to this Activity. A delayed callback from a
     // dismissed/replaced editor must never write a different or duplicate rule.
-    private var erasePrompt:AlertDialog?=null
+    private var choicePrompt:AlertDialog?=null
+    private var syncUpdateChoice:(()->Unit)?=null
     private var activeRuleEditor:AlertDialog?=null
     private var activeRuleConfirmation:AlertDialog?=null
     private var tab="today"
@@ -99,6 +100,7 @@ class MainActivity : Activity() {
     private val boundaryRepaint=Runnable{if(resumed)refreshLivePage()}
     private fun requestLiveRefresh(){main.removeCallbacks(repaint);main.post(repaint)}
     private val listener=SharedPreferences.OnSharedPreferenceChangeListener{_,key->
+        if(resumed&&(key==UpdateChecker.OPT_IN||key==null))syncUpdateChoice?.invoke()
         if(resumed&&key in setOf("guard_health_changed","session_seq","pause_until_wall","consented","protection_enabled",FocusStore.RULES_REVISION))requestLiveRefresh()
         if(resumed&&key in setOf(MotionPolicy.PREF_QUALITY,MotionPolicy.PREF_REDUCE,"economy")){
             ui.motion.stopAll()
@@ -160,6 +162,7 @@ class MainActivity : Activity() {
             }
         }
         clockListening=runCatching{if(Build.VERSION.SDK_INT>=33)registerReceiver(clockChange,filter,Context.RECEIVER_NOT_EXPORTED) else registerReceiver(clockChange,filter);true}.getOrDefault(false)
+        syncUpdateChoice?.invoke()
         if(started)onLaunchDraftReturn?.invoke()
         if(started||livePageRefresh!=null)refreshLivePage(forceUnbound=started)else scheduleLiveBoundary()
         started=true
@@ -167,7 +170,7 @@ class MainActivity : Activity() {
         if(!packageName.endsWith(".lab")&&store.prefs.getBoolean(UpdateChecker.OPT_IN,false))checkUpdates(false)
     }
     override fun onPause(){
-        resumed=false;erasePrompt?.dismiss();erasePrompt=null
+        resumed=false;choicePrompt?.dismiss();choicePrompt=null
         store.prefs.unregisterOnSharedPreferenceChangeListener(listener)
         protectionSubscription?.close();protectionSubscription=null
         if(clockListening)unregisterReceiver(clockChange);clockListening=false
@@ -193,7 +196,7 @@ class MainActivity : Activity() {
         super.onTrimMemory(level)
         if(level>=android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW)SceneCache.trim()
     }
-    override fun onDestroy(){onLaunchDraftReturn=null;onDiagnosticReturn=null;onDiagnosticModesChange=null;onPlannerCalendarEvent=null;protectionSubscription?.close();protectionSubscription=null;main.removeCallbacks(repaint);main.removeCallbacks(boundaryRepaint);if(::ui.isInitialized)ui.motion.stopAll();workers.shutdownNow();super.onDestroy()}
+    override fun onDestroy(){syncUpdateChoice=null;onLaunchDraftReturn=null;onDiagnosticReturn=null;onDiagnosticModesChange=null;onPlannerCalendarEvent=null;protectionSubscription?.close();protectionSubscription=null;main.removeCallbacks(repaint);main.removeCallbacks(boundaryRepaint);if(::ui.isInitialized)ui.motion.stopAll();workers.shutdownNow();super.onDestroy()}
     override fun onBackPressed(){if(tab!="today")navigate("today") else super.onBackPressed()}
     @Deprecated("Framework delegate")
     override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?){
@@ -204,7 +207,7 @@ class MainActivity : Activity() {
     fun navigate(tab:String){
         val next=tab.lowercase(Locale.ROOT);if(next !in pages)return
         if(next==this.tab && displayed!=null)return
-        erasePrompt?.dismiss();erasePrompt=null
+        choicePrompt?.dismiss();choicePrompt=null
         tabChanged=true;rememberScroll();this.tab=next;displayed=null;refresh()
     }
     fun refreshTop(){tabScroll[tab]=0;displayed=null;refresh()}
@@ -369,6 +372,7 @@ class MainActivity : Activity() {
         if(isFinishing||isDestroyed)return
         rememberScroll();ensureShell()
         val entering=tabChanged
+        syncUpdateChoice?.invoke();syncUpdateChoice=null
         tabChanged=false;livePageRefresh=null;onLaunchDraftReturn=null;rulesNeedRebind=null;liveBoundary=null;onPlannerCalendarEvent=null
         // Detach previous page before reading new prefs (e.g. final volume on hide).
         // Nav focus and shell identity are unaffected by this data rebind.
@@ -1376,9 +1380,27 @@ class MainActivity : Activity() {
         updateText.addView(ui.text("Optional GitHub request, at most once a day. No background polling or automatic installs.",13,ui.muted))
         updateRow.addView(updateText,LinearLayout.LayoutParams(0,-2,1f))
         val updateToggle=Switch(this);updateToggle.isChecked=store.prefs.getBoolean(UpdateChecker.OPT_IN,false);updateToggle.minWidth=ui.dp(48);updateToggle.minHeight=ui.dp(48);updateToggle.contentDescription="Automatic update checks"
-        updateToggle.setOnCheckedChangeListener{_,on->
-            if(on){AlertDialog.Builder(this).setTitle("Enable optional update checks?").setMessage("Student Focus will request the public release information from GitHub when you open the app, at most once per day. GitHub receives a normal internet request. No study data is uploaded and nothing installs automatically.").setNegativeButton("Cancel"){_,_->updateToggle.isChecked=false}.setPositiveButton("Enable"){_,_->store.prefs.edit().putBoolean(UpdateChecker.OPT_IN,true).apply()}.setOnCancelListener{updateToggle.isChecked=false}.show()}
-            else store.prefs.edit().putBoolean(UpdateChecker.OPT_IN,false).apply()
+        // The switch reports the saved choice, not a request awaiting confirmation.
+        // Only a click can write consent. Rebinding after another Activity changes it is read-only.
+        var pending:AlertDialog?=null
+        fun sync(){updateToggle.isChecked=store.prefs.getBoolean(UpdateChecker.OPT_IN,false)}
+        syncUpdateChoice={pending?.dismiss();pending=null;sync()}
+        updateToggle.setOnClickListener{
+            if(!resumed||!updateToggle.isAttachedToWindow){sync();return@setOnClickListener}
+            val requested=updateToggle.isChecked
+            val saved=store.prefs.getBoolean(UpdateChecker.OPT_IN,false)
+            sync()
+            if(requested==saved)return@setOnClickListener
+            if(!requested){
+                store.prefs.edit().putBoolean(UpdateChecker.OPT_IN,false).apply();sync()
+            }else{
+                pending=confirmForegroundChoice("Enable optional update checks?",
+                    "Student Focus will request the public release information from GitHub when you open the app, at most once per day. GitHub receives a normal internet request. No study data is uploaded and nothing installs automatically.","Cancel","Enable"){
+                    if(updateToggle.isAttachedToWindow){
+                        store.prefs.edit().putBoolean(UpdateChecker.OPT_IN,true).apply();sync()
+                    }
+                }
+            }
         };updateRow.addView(updateToggle);c.addView(updateRow);ui.gap(c,6)
         ui.lineItem(c,"Check for updates","Manual check of the official GitHub releases.",{checkUpdates(true)})
         }
@@ -1391,28 +1413,29 @@ class MainActivity : Activity() {
         ui.lineItem(c,"Reset local data","Erase rules, sessions, exam plans and stops. Android grants are managed separately.",{resetDialog()})
         return ui.scroll(c)
     }
-    /** A destructive decision belongs to one visible prompt, in this foreground Activity.
+    /** A consequential decision belongs to one visible prompt, in this foreground Activity.
      * Stock dialog buttons post separate action and dismiss messages. Take the choice
      * synchronously on the UI thread so a queued second click cannot spend it again. */
-    internal fun confirmLocalErase(title:String,message:String,keep:String,erase:String,action:()->Unit){
-        if(!resumed||isFinishing||isDestroyed)return
-        erasePrompt?.dismiss()
+    internal fun confirmForegroundChoice(title:String,message:String,keep:String,accept:String,action:()->Unit):AlertDialog?{
+        if(!resumed||isFinishing||isDestroyed)return null
+        choicePrompt?.dismiss()
         val dialog=AlertDialog.Builder(this).setTitle(title).setMessage(message)
-            .setNegativeButton(keep,null).setPositiveButton(erase,null).create()
-        erasePrompt=dialog
-        dialog.setOnDismissListener{if(erasePrompt===dialog)erasePrompt=null}
+            .setNegativeButton(keep,null).setPositiveButton(accept,null).create()
+        choicePrompt=dialog
+        dialog.setOnDismissListener{if(choicePrompt===dialog)choicePrompt=null}
         dialog.show()
         fun decide(confirmed:Boolean){
-            if(erasePrompt!==dialog||!dialog.isShowing)return
-            erasePrompt=null
+            if(choicePrompt!==dialog||!dialog.isShowing)return
+            choicePrompt=null
             dialog.dismiss()
             if(confirmed&&resumed&&!isFinishing&&!isDestroyed)action()
         }
         dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener{decide(false)}
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener{decide(true)}
+        return dialog
     }
     private fun resetDialog(){
-        confirmLocalErase("Erase your local data?","All rules, timer sessions, plans, stops and local settings will be deleted. This can't be undone. Android's usage records and permission grants are separate. Protection will be switched off. Export your study records from Insights first if needed.","Keep data","Erase local data"){
+        confirmForegroundChoice("Erase your local data?","All rules, timer sessions, plans, stops and local settings will be deleted. This can't be undone. Android's usage records and permission grants are separate. Protection will be switched off. Export your study records from Insights first if needed.","Keep data","Erase local data"){
                 runCatching{
                     val quietStopped=NotificationFocus.stopForReset(this)
                     setPrefs{putBoolean("consented",false);putBoolean("protection_enabled",false);putLong("pause_until_wall",0L)}

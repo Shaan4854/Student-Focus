@@ -1577,7 +1577,7 @@ object FocusPages {
             try{a.startActivityForResult(intent,EXPORT_REQUEST)}catch(e:RuntimeException){notice(a,"No document picker is available. Nothing was exported.")}
         })
         u.gap(body,6);body.addView(u.action("Delete saved sessions",false){
-            a.confirmLocalErase("Delete saved sessions?","This removes your finished timer history. Exam plans, weekly slots, rules, and any running session stay. This can’t be undone.","Cancel","Delete history"){
+            a.confirmForegroundChoice("Delete saved sessions?","This removes your finished timer history. Exam plans, weekly slots, rules, and any running session stay. This can’t be undone.","Cancel","Delete history"){
                 attempt(a){SessionStore.clearHistory(a);a.refresh()}
             }
         })
