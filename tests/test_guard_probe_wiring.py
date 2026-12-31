@@ -58,7 +58,9 @@ class ProbeWiring(unittest.TestCase):
     def test_ui_is_only_explicit_start_stop_and_honest_copy(self):
         self.assertEqual(U.count("GuardDiagnosticProbe.begin()"),1)
         self.assertEqual(U.count("GuardDiagnosticProbe.clear()"),1)
-        self.assertIn('if(probe==null)"Start local test" else "Stop and clear test"',U)
+        self.assertIn('applyText(control,if(displayedActive)"Stop and clear test" else "Start local test")',U)
+        self.assertIn("if(active==displayedActive)",U)
+        self.assertIn("if(active) GuardDiagnosticProbe.clear() else GuardDiagnosticProbe.begin()",U)
         self.assertIn("This is not live blocking status.",U)
         self.assertIn("This test records no app names, content, timestamps or history.",U)
         self.assertNotIn("GuardDiagnosticProbe.begin()",G)

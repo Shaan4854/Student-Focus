@@ -1,0 +1,32 @@
+R36 exact baseline: commit 6b1aa6a57c0cc0490018c824fe3831025d24721c; tree 4424055fc3cda6d6cb29b441c78f709ac2072146 (567 paths).
+Baseline ZIP SHA-256: a4eebec56a27b2836a7c41b9c12abde24eb8ffbb8a83b568382974aab4257f31
+Matched production UI → Start optional local test → Activity leaves and returns to same dialog; one synthetic binder package, no retail or physical install. Five distinct journeys repeated on two simulated Android versions.
+
+baseline API 30: Tests run: 5,  Failures: 3
+java.lang.AssertionError: returned dialog must show: Entry test off
+java.lang.AssertionError: returned dialog must show: This screen check found no selective interruption due
+java.lang.AssertionError: returned dialog must show: An interruption view attached during this test
+
+baseline API 35: Tests run: 5,  Failures: 3
+java.lang.AssertionError: returned dialog must show: Entry test off
+java.lang.AssertionError: returned dialog must show: This screen check found no selective interruption due
+java.lang.AssertionError: returned dialog must show: An interruption view attached during this test
+
+candidate API 30: OK (5 tests)
+
+candidate API 35: OK (5 tests)
+
+retained API 30: OK (10 tests)
+
+retained API 35: OK (10 tests)
+
+selective API 30: OK (13 tests)
+
+selective API 35: OK (13 tests)
+
+Matched before 4/10; after 10/10. 3 distinct stale-result journeys now pass on both APIs. Two controls (unrelated entry and explicit opt-out) were already correct. Last-known result is distinct from current enforcement.
+Retained installed-build/explicit-probe/stock recovery diagnostics: 20/20. Retained R24 selective service (13 paths): 26/26, including ordinary video vs Shorts, content ambiguity, attached UI, Home grace and immediate recovery.
+Python discovery: 95 passed, one optional comparison skipped. Its module ran separately against the exact R35 archive (6/6). These overlapping tests are not separate feature counts.
+Unsigned build and packaged-manifest checks passed. R35 internal QA container SHA-256: 41fe9a55d685c5c3d4162cfb599814665607e65995c14da9109baa85654c9ccb
+R36 internal QA container SHA-256: a44a5f1797180c8b652b2fad0a0ca324accc5f6f749fd48681872f8e5e41f86c
+Not tested: actual Vivo/Funtouch device, real retail app layouts, battery, end-to-end speech/accessibility on hardware. No ADB/emulator/KVM present at checks; no new real-device evidence.

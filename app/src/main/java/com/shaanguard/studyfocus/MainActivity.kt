@@ -47,6 +47,8 @@ class MainActivity : Activity() {
     // Rows, filter membership and editor click targets depend on the saved rule revision.
     private var rulesNeedRebind:(()->Boolean)?=null
     private var liveBoundary:Long?=null
+    // Only the visible diagnostics dialog owns this one-shot-on-resume binding.
+    private var onDiagnosticReturn:(()->Unit)?=null
     private var protectionSubscription:AutoCloseable?=null
     private var scaleListening=false
     private var explicitThemeRequest=false
@@ -154,6 +156,7 @@ class MainActivity : Activity() {
         clockListening=runCatching{if(Build.VERSION.SDK_INT>=33)registerReceiver(clockChange,filter,Context.RECEIVER_NOT_EXPORTED) else registerReceiver(clockChange,filter);true}.getOrDefault(false)
         if(started||livePageRefresh!=null)refreshLivePage(forceUnbound=started)else scheduleLiveBoundary()
         started=true
+        onDiagnosticReturn?.invoke()
         if(!packageName.endsWith(".lab")&&store.prefs.getBoolean(UpdateChecker.OPT_IN,false))checkUpdates(false)
     }
     override fun onPause(){
@@ -182,7 +185,7 @@ class MainActivity : Activity() {
         super.onTrimMemory(level)
         if(level>=android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW)SceneCache.trim()
     }
-    override fun onDestroy(){onPlannerCalendarEvent=null;protectionSubscription?.close();protectionSubscription=null;main.removeCallbacks(repaint);main.removeCallbacks(boundaryRepaint);if(::ui.isInitialized)ui.motion.stopAll();workers.shutdownNow();super.onDestroy()}
+    override fun onDestroy(){onDiagnosticReturn=null;onPlannerCalendarEvent=null;protectionSubscription?.close();protectionSubscription=null;main.removeCallbacks(repaint);main.removeCallbacks(boundaryRepaint);if(::ui.isInitialized)ui.motion.stopAll();workers.shutdownNow();super.onDestroy()}
     override fun onBackPressed(){if(tab!="today")navigate("today") else super.onBackPressed()}
     @Deprecated("Framework delegate")
     override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?){
@@ -474,6 +477,8 @@ class MainActivity : Activity() {
         val scroll=ui.scroll(box)
         val dialog=AlertDialog.Builder(this).setTitle("Protection diagnostics").setView(scroll)
             .setNegativeButton("Close",null).setPositiveButton("Refresh",null).create()
+        var bindProbe:()->Unit={}
+        val onReturn:()->Unit={if(dialog.isShowing) bindProbe()}
         fun draw(){
             val revision=store.prefs.getLong(FocusStore.RULES_REVISION,0L)
             val rs=runCatching{store.rules()}.getOrNull()
@@ -532,14 +537,30 @@ class MainActivity : Activity() {
             if(count>12)box.addView(ui.text("Showing 12 of $count rule statuses. Open Rules for the rest.",13,ui.muted))
             ui.section(box,"Optional blocking test")
             box.addView(ui.text(build.description,14,ui.muted))
-            val probe=GuardDiagnosticProbe.latest
-            trustRow(box,if(probe==null)"Entry test off" else "Last test result",probe?.message ?: "This optional test only remembers one reason from a configured-app entry or an attached interruption, until you stop it or protection changes.")
-            box.addView(ui.text("Start a fresh test for each screen. Open one configured app from Home, visit the screen you want to test, wait two seconds, then return here. The last result may refer to an earlier screen. This test records no app names, content, timestamps or history. This is not live blocking status.",14,ui.muted))
+            val row=trustRow(box,"","")
+            val instructions="Start a fresh test for each screen. Open one configured app from Home, visit the screen you want to test, wait two seconds, then return here. The last result may refer to an earlier screen. This test records no app names, content, timestamps or history. This is not live blocking status."
+            val help=ui.text(instructions,14,ui.muted);box.addView(help)
             ui.gap(box,6)
-            box.addView(ui.action(if(probe==null)"Start local test" else "Stop and clear test",false){
-                if(probe!=null) GuardDiagnosticProbe.clear() else GuardDiagnosticProbe.begin()
-                draw()
-            })
+            var displayedActive=false
+            val control=ui.action("Start local test",false){
+                val active=GuardDiagnosticProbe.latest!=null
+                // A service interruption may clear the test before a queued Stop tap.
+                // Reconcile stale intent; never interpret a stale Stop as consent to start.
+                if(active==displayedActive){
+                    if(active) GuardDiagnosticProbe.clear() else GuardDiagnosticProbe.begin()
+                }
+                bindProbe()
+            }
+            box.addView(control)
+            bindProbe={
+                val sample=GuardDiagnosticProbe.latest
+                displayedActive=sample!=null
+                applyText(row.heading,if(displayedActive)"Last test result" else "Entry test off")
+                applyText(row.detail,sample?.message ?: "This optional test only remembers one reason from a configured-app entry or an attached interruption, until you stop it or protection changes.")
+                applyText(control,if(displayedActive)"Stop and clear test" else "Start local test")
+                applyText(help,if(sample==GuardProbeReason.WAITING) "No configured-app entry has been observed in this test yet. Check that the service is connected and your chosen app has an enabled rule. "+instructions else instructions)
+            }
+            bindProbe()
             ui.gap(box,7)
             ui.section(box,"Recovery")
             box.addView(ui.text("Home, Android Settings and immediate pause remain available. Experimental filters allow use when a layout is uncertain. Device-specific background behavior can affect connection; do not turn off Android safety protections.",14,ui.muted))
@@ -549,6 +570,8 @@ class MainActivity : Activity() {
             box.addView(ui.action("Keep studying without changing permissions",false){dialog.dismiss();navigate("focus")})
         }
         dialog.show();draw()
+        onDiagnosticReturn=onReturn
+        dialog.setOnDismissListener{if(onDiagnosticReturn===onReturn)onDiagnosticReturn=null}
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener{draw()}
     }
     private fun accessSettingsHelp(){
