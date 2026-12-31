@@ -1202,12 +1202,17 @@ class MainActivity : Activity() {
     private fun toast(s:String)=Toast.makeText(this,s,Toast.LENGTH_SHORT).show()
     private fun setPrefs(block:SharedPreferences.Editor.()->Unit){store.prefs.edit().apply(block).apply();Platform.updateSurfaces(this)}
     private fun disclosure(){
+        // Android queues AlertDialog actions. An offer dismissed in the meantime,
+        // or a choice answered in another Activity, is no longer fresh consent.
+        fun valid(dialog:DialogInterface)=resumed&&!isFinishing&&!isDestroyed&&(dialog as? AlertDialog)?.isShowing==true
         AlertDialog.Builder(this).setTitle("Allow app boundaries?")
             .setMessage("Android Accessibility can expose screen content. Student Focus uses app identity to recognize selected apps and show a pause. Optional video rules check recognized visible controls. Site and creator rules separately ask to compare the visible address bar or creator handle. Viewed addresses, messages and handles are never logged.\n\nSaved rules and observed stop counts stay on this device. You can pause protection or turn off Accessibility in Android at any time. This permission is not needed for the timer.")
-            .setNegativeButton("Not now",null).setNeutralButton("Android settings"){_,_->
+            .setNegativeButton("Not now",null).setNeutralButton("Android settings"){dialog,_->
+                if(!valid(dialog))return@setNeutralButton
                 // Reviewing or revoking a previous grant never requires new local consent.
                 if(!Platform.openAccessibilitySettings(this))accessSettingsHelp()
-            }.setPositiveButton("Agree & continue"){_,_->
+            }.setPositiveButton("Agree & continue"){dialog,_->
+                if(!valid(dialog)||consented())return@setPositiveButton
                 setPrefs{putBoolean("consented",true);putBoolean("protection_enabled",true);putLong("pause_until_wall",0L)}
                 if(!Platform.openAccessibilitySettings(this))accessSettingsHelp()
                 refresh()

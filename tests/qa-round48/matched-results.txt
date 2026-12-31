@@ -1,0 +1,14 @@
+Nine distinct app-boundaries consent journeys; four API/locale configurations, not 36 distinct features. R47 12/36 → R48 36/36. Six reproducible native-host mismatches fixed in each cell. R47 seven/R24 thirteen additional retained journeys on two SDKs (40 regression executions).
+base-en-matched/api-30: 3/9
+base-en-matched/api-35: 3/9
+base-hi-matched/api-30: 3/9
+base-hi-matched/api-35: 3/9
+final-en-matched/api-30: 9/9
+final-en-matched/api-35: 9/9
+final-hi-matched/api-30: 9/9
+final-hi-matched/api-35: 9/9
+regression47/api-30: 7/7
+regression47/api-35: 7/7
+regression24/api-30: 13/13
+regression24/api-35: 13/13
+Python: 95 passed, 1 optional skip. Unsigned R47 SHA256 55977a71af7179488ed56892cea4e9f7a08bfe020b37f1654aff615b64e2cdc1; R48 aecdc3fe025301420fbc02cb5c5a05b4284512ec6e8a8ea8ee471945d3383cbe. Physical/retail/OS grant validation pending.
