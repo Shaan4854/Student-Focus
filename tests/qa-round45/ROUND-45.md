@@ -1,0 +1,17 @@
+# Round 45: current consent to end or pause the active focus timer
+
+A session ID and revision identify *which* timer is affected, not whether the student still wants the action. In R44, leaving the Focus page through Android's automatic-Zen-rule Settings intent could leave the old timer dialog over Settings. The pending End action still targeted the same running stopwatch. Returning to the launcher, choosing Keep going, cancelling, or opening a fresh decision must also invalidate the previous action. Losing ten minutes of a focus session prematurely is different from losing its already-recorded history: the latter was tested in R43. R44 addressed updater consent.
+
+## Implementation and alternatives
+
+Use the Activity's existing single-use foreground dialog for pause/end decisions. A normal End requires an explicit current choice; an ordinary pause is still immediate. With reflection enabled (including strict work), the delay-button can enable after ten seconds but never takes action by itself. The immediate Pause now/Save now exit remains available. Dismissal clears the pending countdown; no persistent timer/worker, polling, global lock, permission request, schema change or analytics. The original session ID/sequence check still runs at commit time. Fixing session ID checks alone cannot solve a withdrawn authorization for the same timer. Recreating a second independent foreground-ownership tracker would duplicate the existing lifecycle guarantees.
+
+## Reproduce and limits
+
+Compile the untouched R44 and this candidate using tools/compile-only.sh; the packaged internal artifact is unsigned. Run the same TimerDecisionQA fixture against both compile directories with FOCUS_TOOLCHAIN (pinned SDK 35 and Kotlin toolchain), FOCUS_ROBO_QA_HOME (Robolectric dependencies), FOCUS_QA_COMPILE_DIR, FOCUS_QA_OUTPUT_DIR (fresh absolute directory) and FOCUS_QA_LOCALE=en-rUS or hi-rIN. run-framework.sh runs Android host API 30 and 35. Each test uses the actual Activity, Focus controls, native AlertDialog dispatch, on-disk local timer/history code and native SQLite. Currency of the open confirmation is tested independently of currency of the timer.
+
+The Settings intent is actually delivered to onNewIntent in the host. Retained performClick callbacks model late queued input, not an assertion that a user can tap a hidden button on hardware. Focus state must remain running with no completed history row; a fresh save must still write its own receipt. Reflection tests use the user-selectable reflection preference, which shares its confirmation branch with strict work. Framework locales vary real resources, not every string's English/Hindi translation. No physical Vivo, retail app, UI timing benchmark, energy measurement, package signing or installation. No status change to retail selective blocking. Roll back the candidate commit; no data clear, uninstall or permission change is needed.
+
+Set FOCUS_QA_SUITE=StrictTimerExitQA for two additional tests enabling the actual strict_focus preference with reflection independently off. The first uses Pause now before the countdown. The second presses Android Back, replays the withdrawn Save now control, and then opens a fresh decision and uses Save now. This directly covers voluntary strict recovery distinct from the main 12 × 4 matrix.
+
+The raw host logs are retained, including occasional Android resource ID messages and Robolectric/Surface CloseGuard cleanup warnings. Passing functional assertions do not establish leak-free rendering or hardware performance.

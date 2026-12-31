@@ -87,18 +87,19 @@ class FocusAudio(unittest.TestCase):
         self.assertIn("prefs.getBoolean(StrictFocus.PREF,false)", dialog)
         self.assertIn("!current.paused && !current.phase.rest", dialog)
         self.assertIn('prefs.getBoolean("reflect",false)||strictWork', dialog)
-        self.assertIn('setNegativeButton("Keep going",null)', dialog)
-        self.assertIn('if(reflect)builder.setNeutralButton("Stop now"){_,_->safeCommit()}', dialog)
+        self.assertIn('"Keep going",action,immediate,closed={timer?.cancel()}', dialog)
+        self.assertIn('val immediate=if(reflect){if(pausing)"Pause now" else "Save now"}else null', dialog)
         self.assertIn('if(pausing)"Pause now" else "Save now"', dialog)
         self.assertIn("proceed.text=action;proceed.isEnabled=true", dialog)
-        self.assertIn("d.setOnDismissListener{timer.cancel()}", dialog)
+        self.assertIn("closed={timer?.cancel()}", dialog)
 
     def test_timer_actions_are_scoped_to_original_visible_session(self):
         boundary = FOCUS.split("private fun timerIntent(", 1)[1].split("private fun history(", 1)[0]
         self.assertIn("FocusTimerIntent.matchesId(id,sequence,current.id,current.sequence)", boundary)
         self.assertIn("timerIntent(a,id,sequence)?:return", boundary)
         self.assertIn("fun safeCommit(){if(timerIntent(a,id,sequence)!=null)commit()}", boundary)
-        self.assertIn("setPositiveButton(action){_,_->safeCommit()}", boundary)
+        self.assertIn("a.confirmForegroundChoice(", boundary)
+        self.assertIn("closed={timer?.cancel()}){safeCommit()}?:return", boundary)
         self.assertIn("if(pausing&&!reflect){safeCommit();return}", boundary)
         for call in ("confirmStop(a,true,snap.id,snap.sequence)",
                      "confirmStop(a,false,snap.id,snap.sequence)",

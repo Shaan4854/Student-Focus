@@ -1,0 +1,30 @@
+R44 baseline and R45 candidate. 12 unique timer consent journeys, on API30/35 and en-US/hi-IN.
+Strict supplemental runs contain two other journeys, one locale × two API levels. Native Robolectric Android components; local SQLite, not physical devices.
+
+base-en/api-30: 6/12
+base-en/api-35: 6/12
+base-hi/api-30: 6/12
+base-hi/api-35: 6/12
+final-en/api-30: 12/12
+final-en/api-35: 12/12
+final-hi/api-30: 12/12
+final-hi/api-35: 12/12
+reg30/api-30: 5/5
+reg30/api-35: 5/5
+reg43/api-30: 13/13
+reg43/api-35: 13/13
+reg44/api-30: 10/10
+reg44/api-35: 10/10
+strict-base/api-30: 1/2
+strict-base/api-35: 1/2
+strict-final/api-30: 2/2
+strict-final/api-35: 2/2
+
+R44 failing scenario / number of failing cells (four possible each):
+backgroundWithdrawsStrictSave: 4
+cancelInvalidatesReflectedPause: 4
+keepWinsOverQueuedEnd: 4
+nativeSettingsNavigationWithdrawsEnd: 4
+oldEndCannotCommitAfterNativeNavigation: 4
+replacementPromptHasIndependentConsent: 4
+Retained Python host tests: 96 discovered, 95 passed, 1 optional skip.

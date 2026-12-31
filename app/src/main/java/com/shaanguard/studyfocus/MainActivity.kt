@@ -1416,13 +1416,15 @@ class MainActivity : Activity() {
     /** A consequential decision belongs to one visible prompt, in this foreground Activity.
      * Stock dialog buttons post separate action and dismiss messages. Take the choice
      * synchronously on the UI thread so a queued second click cannot spend it again. */
-    internal fun confirmForegroundChoice(title:String,message:String,keep:String,accept:String,action:()->Unit):AlertDialog?{
+    internal fun confirmForegroundChoice(title:String,message:String,keep:String,accept:String,immediate:String?=null,closed:()->Unit={},action:()->Unit):AlertDialog?{
         if(!resumed||isFinishing||isDestroyed)return null
         choicePrompt?.dismiss()
-        val dialog=AlertDialog.Builder(this).setTitle(title).setMessage(message)
-            .setNegativeButton(keep,null).setPositiveButton(accept,null).create()
+        val builder=AlertDialog.Builder(this).setTitle(title).setMessage(message)
+            .setNegativeButton(keep,null).setPositiveButton(accept,null)
+        if(immediate!=null)builder.setNeutralButton(immediate,null)
+        val dialog=builder.create()
         choicePrompt=dialog
-        dialog.setOnDismissListener{if(choicePrompt===dialog)choicePrompt=null}
+        dialog.setOnDismissListener{if(choicePrompt===dialog)choicePrompt=null;closed()}
         dialog.show()
         fun decide(confirmed:Boolean){
             if(choicePrompt!==dialog||!dialog.isShowing)return
@@ -1431,7 +1433,8 @@ class MainActivity : Activity() {
             if(confirmed&&resumed&&!isFinishing&&!isDestroyed)action()
         }
         dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener{decide(false)}
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener{decide(true)}
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener{if(it.isEnabled)decide(true)}
+        if(immediate!=null)dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener{decide(true)}
         return dialog
     }
     private fun resetDialog(){

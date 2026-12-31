@@ -109,20 +109,19 @@ object FocusPages {
         fun safeCommit(){if(timerIntent(a,id,sequence)!=null)commit()}
         if(pausing&&!reflect){safeCommit();return}
         val action=if(pausing)"Pause" else "End & save"
-        val builder=AlertDialog.Builder(a).setTitle("$action?")
-            .setMessage(if(pausing)"Focus-only rules switch off while paused." else "Only elapsed work time will be saved.")
-            .setNegativeButton("Keep going",null).setPositiveButton(action){_,_->safeCommit()}
-        if(reflect)builder.setNeutralButton("Stop now"){_,_->safeCommit()}
-        val d=builder.show()
+        val immediate=if(reflect){if(pausing)"Pause now" else "Save now"}else null
+        var timer:android.os.CountDownTimer?=null
+        val d=a.confirmForegroundChoice("$action?",
+            if(pausing)"Focus-only rules switch off while paused." else "Only elapsed work time will be saved.",
+            "Keep going",action,immediate,closed={timer?.cancel()}){safeCommit()}?:return
         if(!reflect)return
         val proceed=d.getButton(AlertDialog.BUTTON_POSITIVE)
         proceed.isEnabled=false
-        d.getButton(AlertDialog.BUTTON_NEUTRAL).text=if(pausing)"Pause now" else "Save now"
-        val timer=object:android.os.CountDownTimer(10000,1000){
+        timer=object:android.os.CountDownTimer(10000,1000){
             override fun onTick(ms:Long){proceed.text="Wait ${(ms+999)/1000}s"}
             override fun onFinish(){proceed.text=action;proceed.isEnabled=true}
         }
-        d.setOnDismissListener{timer.cancel()};timer.start()
+        timer.start()
     }
 
     /** At 200% or on narrow phones, stack rather than squeeze the critical controls. */
