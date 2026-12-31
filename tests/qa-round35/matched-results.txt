@@ -1,0 +1,28 @@
+Round 35 · Offline matched simulations
+Base commit 3c513e71e9a7c761a3142fe292741387b51f2e4f; exact baseline ZIP SHA256 5a8443696989cc2e2ad2478c35a5aee8c163712e0876ee6e866ae8065810a08b
+All native UI journeys use the same fixtures and en-US; five unique paths per simulated Android version.
+
+base API 30: Tests run: 5,  Failures: 4
+java.lang.AssertionError: Expected Playing and 0% with a recovery control; was: Light rainfall texture · Playing
+java.lang.AssertionError: Expected Not playing and 0% with a recovery control; was: Light rainfall texture · Not playing
+java.lang.AssertionError: Expected Not playing and 0% with a recovery control; was: Light rainfall texture · Not playing
+java.lang.AssertionError: Expected Playing and 0% with a recovery control; was: Light rainfall texture · Playing
+
+base API 35: Tests run: 5,  Failures: 4
+java.lang.AssertionError: Expected Playing and 0% with a recovery control; was: Light rainfall texture · Playing
+java.lang.AssertionError: Expected Not playing and 0% with a recovery control; was: Light rainfall texture · Not playing
+java.lang.AssertionError: Expected Not playing and 0% with a recovery control; was: Light rainfall texture · Not playing
+java.lang.AssertionError: Expected Playing and 0% with a recovery control; was: Light rainfall texture · Playing
+
+candidate API 30: OK (5 tests)
+
+candidate API 35: OK (5 tests)
+
+route API 30: OK (8 tests)
+
+route API 35: OK (8 tests)
+
+Before: 2/10; after: 10/10. Four failing baseline paths per Android version reported the missing 0% explanation; absence of audio was expected at that gain. The unrelated or system-muted ordinary-volume path already passed.
+Retained R16 route suite: 16/16 (eight distinct journeys repeated across two Android versions). Host discovery: 95 passed, 1 optional archive check skipped; its own six-test module also passed separately with the exact R34 archive. No physical listening, handset, retail-package or battery test.
+R34 internal compiled test container SHA256 2ec759f3ba4f787597ff22cdf35405c96e676dd486b4872024aaa1bbb51101a7
+R35 internal compiled test container SHA256 41fe9a55d685c5c3d4162cfb599814665607e65995c14da9109baa85654c9ccb

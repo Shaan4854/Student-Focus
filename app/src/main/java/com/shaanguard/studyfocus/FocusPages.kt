@@ -978,6 +978,18 @@ object FocusPages {
             u.material(this,u.surface,u.skinRound,u.line,specular=.66f,grain=.44f);u.pad(this,15,14)}
         val play=u.action("Play soft rain",false){}
         val status=u.text("",13,u.muted).apply{accessibilityLiveRegion=View.ACCESSIBILITY_LIVE_REGION_POLITE}
+        var appMuted=level==0
+        fun updateStatus(phase:FocusAudioGate.Phase){
+            val title=titles[selected].lowercase(Locale.ROOT)
+            val message=when(phase){
+                FocusAudioGate.Phase.IDLE->descriptions[selected]+" · Not playing"
+                FocusAudioGate.Phase.PREPARING->"Opening "+title+"…"
+                FocusAudioGate.Phase.PLAYING->descriptions[selected]+" · Playing"
+            }
+            // Report this app's control, never guess the phone's speaker/route volume.
+            status.text=if(appMuted&&phase!=FocusAudioGate.Phase.PREPARING)
+                "$message · App volume 0%. Raise it in Sound options." else message
+        }
         fun update(phase:FocusAudioGate.Phase){
             val title=titles[selected].lowercase(Locale.ROOT)
             play.text=when(phase){
@@ -985,11 +997,7 @@ object FocusPages {
                 FocusAudioGate.Phase.PREPARING->"Cancel loading"
                 FocusAudioGate.Phase.PLAYING->"Stop $title"
             }
-            status.text=when(phase){
-                FocusAudioGate.Phase.IDLE->descriptions[selected]+" · Not playing"
-                FocusAudioGate.Phase.PREPARING->"Opening "+title+"…"
-                FocusAudioGate.Phase.PLAYING->descriptions[selected]+" · Playing"
-            }
+            updateStatus(phase)
         }
         val sound=FocusAudioPlayer(room,::update,{saveVolume(volumeDraft.finishTouch())}){notice(a,it)}
         sound.volume(level);update(sound.phase)
@@ -1041,6 +1049,9 @@ object FocusPages {
                 if(fromUser&&!acceptsVolume(bar))return
                 volumeLabel.text="Sound volume · $value%"
                 sound.volume(value)
+                // Announce crossing the mute boundary, not every volume increment.
+                val muted=value==0
+                if(muted!=appMuted){appMuted=muted;updateStatus(sound.phase)}
                 if(fromUser)saveVolume(volumeDraft.change(value))
             }
             override fun onStartTrackingTouch(bar:SeekBar){if(acceptsVolume(bar))volumeDraft.beginTouch()}
