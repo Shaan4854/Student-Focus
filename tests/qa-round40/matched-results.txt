@@ -1,0 +1,12 @@
+final-en · simulated API 30 · en-US: 6/6; raw log SHA-256 0e9368c1fa9d0ee018a1de03cb972c035cf42d353e776d01055c14b8374dcb6a
+final-en · simulated API 35 · en-US: 6/6; raw log SHA-256 4edc886f21960459176d545d9300180bdbe604690f23945b49865c9996ba92bd
+final-hi · simulated API 30 · hi-IN: 6/6; raw log SHA-256 1eef0f2ad66d13d166a8ec011f15bb3e276add36d566ed661e32a7a8badb49b0
+final-hi · simulated API 35 · hi-IN: 6/6; raw log SHA-256 b7896181b60589386137551ce7e8b4b223ff1f070f853f9d9704e187b4757bd3
+r27-en · simulated API 30 · en-US: 8/8; raw log SHA-256 86bce0fff3e3c37136b36ccffd44e2c80cc5a6eedf86d733b4425395a392d1ac
+r27-en · simulated API 35 · en-US: 8/8; raw log SHA-256 9fb9e00a51d3e53de6266e3143d4d351a0e89271de55dde468c8e12bbdb31f7a
+r31-hi · simulated API 30 · hi-IN: 4/4; raw log SHA-256 0759ec7b22d9872b0d5e2f87be76338f3d484abea88c17e01a48e7de480425a1
+r31-hi · simulated API 35 · hi-IN: 4/4; raw log SHA-256 4242ed589c003c59687f486ad7718200c1177d96e9da78910544971f81e3ca10
+Independently built app.jar payloads: all 176 class entry names/contents equal; container timestamps not compared.
+PASS 600 additional independent elapsed-minute schedule oracles across 10 zones
+PASS 31 boundary preset and planner overlap contracts
+Parent and independent candidate unsigned APKs byte-identical; SHA-256 dec3b7866dda5e330171cb35d3fa49080aefcf56ded8f9410d994a05cb0119bd. Both passed packaged platform checks, zipalign and ZIP CRC. No APK signed/distributed.
