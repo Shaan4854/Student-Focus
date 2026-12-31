@@ -1,0 +1,19 @@
+R55 deployed source branch commit fb7cd5ef1ff9b055056ead8f3369bb39e3c67cd5; Git tree 153a0f4347009dcfbd7dc9a92d98b02b51b6cbcc (651 files).
+Parent input SHA256: 4216b7959a3333949118e94910a52ac79b6b98ffef05eac6892b483e5700739f
+Matched production builds, genuine native Android widgets / SQLite in Robolectric 4.15.1, simulated package lifecycle.
+API 30 en: R55 2/7; R56 7/7.
+API 35 en: R55 2/7; R56 7/7.
+API 30 hi: R55 2/7; R56 7/7.
+API 35 hi: R55 2/7; R56 7/7.
+R55 failing scenarios: disabledPackageCannotReceiveNewRule, outOfDateResultRowCannotSelectDifferentPackage, reinstallWithNewUidRequiresFreshSelection, removalBeforeNewRuleSaveStaysReversible, withdrawnPickerCannotStartAnotherDraft
+Four API/locale configurations × 7 distinct cases: 8/28 before; 28/28 after.
+Retained R31 API 30 en-US: 4/4.
+Retained R31 API 35 en-US: 4/4.
+Retained R34 API 30 en-US: 5/5.
+Retained R34 API 35 en-US: 5/5.
+Python discovery R55 and R56: 95 passed + 1 optional reference comparison skipped on each. With exact parent provided separately, guard/theme isolation 6/6.
+presets: PASS 31 boundary preset and planner overlap contracts
+core: PASS 258 checks (160 deterministic schedule-oracle cases; policy, DST, usage, privacy-safe edge fixtures).
+Exact compile-only unsigned internal R55 APK SHA256: 0a956181e14477878a7e18bf4c3cf5562ac8085c6d7e76e9ce4d1e119bee25ec; alignment, ZIP and manifest checks passed.
+Exact compile-only unsigned internal R56 APK SHA256: 3b54b79badf862b9ad3a24bd7f298a7613b3aa9c043eb194d414ae1ded920021; alignment, ZIP and manifest checks passed.
+No physical/on-device test, signing, installation, performance or battery result.

@@ -921,7 +921,7 @@ class MainActivity : Activity() {
                 appPicker("BLOCK",choices[i])
             }.setNegativeButton("Cancel",null).show()
     }
-    private data class AppChoice(val pkg:String,val label:String)
+    private data class AppChoice(val pkg:String,val label:String,val uid:Int)
     private fun appPicker(initialMode:String="BLOCK",preset:BoundaryPresets.Template?=null){
         val box=ui.column();ui.pad(box,19,4,19,0)
         val search=EditText(this).apply{isSingleLine=true;hint="Search app or package";contentDescription="Search selectable apps";setTextSize(16f);minHeight=ui.dp(48)}
@@ -950,6 +950,7 @@ class MainActivity : Activity() {
                     minimumHeight=ui.dp(58);gravity=Gravity.CENTER_VERTICAL;ui.pad(this,2,7)
                     addView(ui.text("",16,ui.ink,600));ui.gap(this,3);addView(ui.text("",12,ui.muted))
                 }
+                row.tag=a
                 (row.getChildAt(0) as TextView).text=a.label
                 (row.getChildAt(2) as TextView).text=a.pkg
                 return row
@@ -962,7 +963,12 @@ class MainActivity : Activity() {
             if(loaded)status.text=if(shown.isEmpty())"No selectable apps match. System tools are excluded." else "${shown.size} selectable apps · system tools excluded"
         }
         search.addTextChangedListener(object:TextWatcher{override fun afterTextChanged(e:Editable?)=filter();override fun beforeTextChanged(s:CharSequence?,st:Int,c:Int,a:Int){};override fun onTextChanged(s:CharSequence?,st:Int,b:Int,c:Int){}})
-        list.setOnItemClickListener{_,_,pos,_->val picked=shown.getOrNull(pos)?:return@setOnItemClickListener;d.dismiss();ruleEditor(picked.pkg,picked.label,null,initialMode,preset)}
+        list.setOnItemClickListener{_,row,pos,_->
+            if(!resumed || !d.isShowing || isFinishing || isDestroyed)return@setOnItemClickListener
+            val picked=shown.getOrNull(pos)?:return@setOnItemClickListener
+            if(row?.tag!=picked)return@setOnItemClickListener
+            d.dismiss();openRuleEditor(picked.pkg,picked.label,null,initialMode,preset,picked)
+        }
         box.isFocusableInTouchMode=true;box.requestFocus();d.show()
         workers.execute{
             val result=runCatching{
@@ -972,7 +978,7 @@ class MainActivity : Activity() {
                 pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER),0).asSequence().filter{it.activityInfo!=null}.mapNotNull{info->
                     val pkg=info.activityInfo.packageName
                     val ai=info.activityInfo.applicationInfo
-                    if(!GuardEligibility.allowed(ai,packageName,exclude))null else AppChoice(pkg,runCatching{info.loadLabel(pm).toString()}.getOrDefault(pkg))
+                    if(!GuardEligibility.allowed(ai,packageName,exclude))null else AppChoice(pkg,runCatching{info.loadLabel(pm).toString()}.getOrDefault(pkg),ai.uid)
                 }.distinctBy{it.pkg}.sortedWith(compareBy<AppChoice>{it.label.lowercase(Locale.getDefault())}.thenBy{it.pkg}).toList()
             }
             runOnUiThread{if(!isDestroyed&&!isFinishing&&d.isShowing){result.onSuccess{options=it;loaded=true;filter()}.onFailure{status.text="App list unavailable. Close and try again."}}}
@@ -995,7 +1001,9 @@ class MainActivity : Activity() {
         confirmation.show()
         return confirmation
     }
-    private fun ruleEditor(pkg:String,name:String,r:Rule?,initialMode:String="BLOCK",preset:BoundaryPresets.Template?=null){
+    private fun ruleEditor(pkg:String,name:String,r:Rule?,initialMode:String="BLOCK",preset:BoundaryPresets.Template?=null)=
+        openRuleEditor(pkg,name,r,initialMode,preset,null)
+    private fun openRuleEditor(pkg:String,name:String,r:Rule?,initialMode:String,preset:BoundaryPresets.Template?,picked:AppChoice?){
         val body=ui.column();ui.pad(body,20,7,20,18)
         val identity=ui.horizontal();identity.background=ui.box(ui.soft,14);ui.pad(identity,10,8);identity.addView(ui.symbol("shield",ui.deep,ui.lime,34),LinearLayout.LayoutParams(ui.dp(34),ui.dp(34)));val words=ui.column();ui.pad(words,9,0,0,0);words.addView(ui.text(name,18,ui.ink,700));ui.gap(words,2);words.addView(ui.text(pkg,12,ui.muted));identity.addView(words,LinearLayout.LayoutParams(0,-2,1f));body.addView(identity);ui.gap(body,10)
         body.addView(ui.tag("BEHAVIOR"))
@@ -1218,6 +1226,20 @@ class MainActivity : Activity() {
             val updated=schedule.apply(Rule(id=r?.id?:0L,packageName=pkg,label=name.take(250),mode=mode,minutes=if(mode=="LIMIT")n!! else r?.minutes?:30,delaySeconds=if(mode=="DELAY")n!! else r?.delaySeconds?:10,enabled=ruleEnabled.isChecked,target=if(mode in ContentRules.fields)targets.text.toString().trim() else ""))
             if(mode in ContentRules.fields&&!ContentRules.valid(updated)){
                 targets.error=if(mode in ContentRules.websites)"Use plain domains like school.edu, not page links; up to 20, separated by commas." else "Use exact @handles, not display names or links: Latin A–Z or Devanagari, up to 20 separated by commas.";targets.requestFocus();return@setOnClickListener
+            }
+            // New choices come from a snapshot. Recheck only the selected package when Save
+            // is explicitly pressed; do not make an old rule's off/delete path depend on installation.
+            if(picked!=null && !runCatching{
+                val pm=packageManager
+                val info=pm.getApplicationInfo(picked.pkg,0)
+                val setting=pm.getApplicationEnabledSetting(picked.pkg)
+                info.packageName==picked.pkg && info.uid==picked.uid && info.enabled &&
+                    (setting==android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DEFAULT ||
+                     setting==android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED)
+            }.getOrDefault(false)){
+                issue.text="App changed or is unavailable. Cancel and choose it again."
+                scroll.post{scroll.fullScroll(View.FOCUS_DOWN)}
+                return@setOnClickListener
             }
             runCatching{store.saveRule(updated)}.onSuccess{
                 if(activeRuleEditor===d)activeRuleEditor=null
