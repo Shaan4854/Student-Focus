@@ -1,0 +1,18 @@
+Matched compiled production code, local Robolectric 4.15.1 Android framework/SQLite.
+Baseline commit c3124a1edf71f3b318a6c7f09a1284c07bc4a615; 647 paths; Git tree 0cfe0d9b858414671f3654e9a0420eaaec393cbe.
+Parent archive SHA-256 8792874460f5d3f52712175ed17d4646f5e2d46db15529a8e40e64b58410048d
+API 30 en: 5/7 prior to 7/7 candidate.
+API 35 en: 5/7 prior to 7/7 candidate.
+API 30 hi: 5/7 prior to 7/7 candidate.
+API 35 hi: 5/7 prior to 7/7 candidate.
+Overall 20/28 to 28/28 scenario executions; seven distinct scenarios, two regressions/failure directions repaired; no device count or claimed percentage.
+Retained R27 en-US API 30: 8/8 passed.
+Retained R27 en-US API 35: 8/8 passed.
+Retained R30 en-US API 30: 5/5 passed.
+Retained R30 en-US API 35: 5/5 passed.
+Python discovery in each baseline and candidate: 95 passed, 1 optional reference comparison skipped. Explicit guard-theme exact parent comparison: 6/6.
+Kotlin motion regression: MOTION POLICY / INTERRUPTIONS / SCENE QUEUE PASS: 16880 assertions
+Kotlin focus regression: FOCUS CLOCK PASS: 8908 actual Kotlin checks
+R54 fresh unsigned internal APK SHA-256: da43572bcf5dc7df8be28a6b4638c293f7927f0218d7687ee27d212f555fe913; alignment, package/component policy and ZIP checks passed.
+R55 fresh unsigned internal APK SHA-256: 0a956181e14477878a7e18bf4c3cf5562ac8085c6d7e76e9ce4d1e119bee25ec; alignment, package/component policy and ZIP checks passed.
+No signing, installation, physical phone, OEM/retail app, rendered pixel, true Doze or battery measurements.

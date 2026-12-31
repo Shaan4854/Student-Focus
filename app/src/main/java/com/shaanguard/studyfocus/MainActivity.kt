@@ -39,6 +39,18 @@ class MainActivity : Activity() {
         private set
     private lateinit var surface:FrameLayout
     private var shellRoot:LinearLayout?=null
+    // Effective policy last applied to the two retained canvas drawables. The
+    // power-mode receiver deliberately does not run while the Activity is paused.
+    private var canvasLight:Boolean?=null
+    private fun syncCanvasPolicy(){
+        val root=shellRoot?:return
+        val light=ui.economy
+        if(canvasLight==light)return
+        canvasLight=light
+        if(light)SceneCache.trim()
+        ui.backdrop(root)
+        (displayed as? ScrollView)?.let{ui.backdrop(it)}
+    }
     private lateinit var settingsShortcut:FrameLayout
     private lateinit var navigation:LinearLayout
     private lateinit var navPill:View
@@ -93,9 +105,7 @@ class MainActivity : Activity() {
             }
             if(i.action==PowerManager.ACTION_POWER_SAVE_MODE_CHANGED){
                 ui.motion.stopAll()
-                if(ui.economy)SceneCache.trim()
-                shellRoot?.let{ui.backdrop(it)}
-                (displayed as? ScrollView)?.let{ui.backdrop(it)}
+                syncCanvasPolicy()
             }
             requestLiveRefresh()
         }
@@ -108,7 +118,7 @@ class MainActivity : Activity() {
         if(resumed&&key in setOf("guard_health_changed","session_seq","pause_until_wall","consented","protection_enabled",FocusStore.RULES_REVISION))requestLiveRefresh()
         if(resumed&&key in setOf(MotionPolicy.PREF_QUALITY,MotionPolicy.PREF_REDUCE,"economy")){
             ui.motion.stopAll()
-            if(ui.economy)SceneCache.trim()
+            syncCanvasPolicy()
         }
     }
     private var registeredBack:Any?=null
@@ -167,6 +177,7 @@ class MainActivity : Activity() {
             }
         }
         clockListening=runCatching{if(Build.VERSION.SDK_INT>=33)registerReceiver(clockChange,filter,Context.RECEIVER_NOT_EXPORTED) else registerReceiver(clockChange,filter);true}.getOrDefault(false)
+        syncCanvasPolicy()
         syncUpdateChoice?.invoke()
         if(started)onLaunchDraftReturn?.invoke()
         if(started||livePageRefresh!=null)refreshLivePage(forceUnbound=started)else scheduleLiveBoundary()
@@ -255,7 +266,7 @@ class MainActivity : Activity() {
     private fun ensureShell(){
         if(shellRoot!=null)return
         val outer=ui.column().apply{ui.backdrop(this)}
-        shellRoot=outer
+        shellRoot=outer;canvasLight=ui.economy
         // Keep the stock system insets and system navigation available at all times.
         if(Build.VERSION.SDK_INT>=30){
             window.setDecorFitsSystemWindows(false)
