@@ -478,7 +478,8 @@ class MainActivity : Activity() {
         val dialog=AlertDialog.Builder(this).setTitle("Protection diagnostics").setView(scroll)
             .setNegativeButton("Close",null).setPositiveButton("Refresh",null).create()
         var bindProbe:()->Unit={}
-        val onReturn:()->Unit={if(dialog.isShowing) bindProbe()}
+        var bindAdmin:()->Unit={}
+        val onReturn:()->Unit={if(dialog.isShowing){bindAdmin();bindProbe()}}
         fun draw(){
             val revision=store.prefs.getLong(FocusStore.RULES_REVISION,0L)
             val rs=runCatching{store.rules()}.getOrNull()
@@ -517,10 +518,14 @@ class MainActivity : Activity() {
             val usage=when(s.usageAccess){true->"Available";false->"Unavailable";null->"Not verified by current rules"}
             trustRow(box,"Usage Access · $usage","Optional for daily limits. Android's usage totals are estimates."){dialog.dismiss();usageDisclosure()}
             trustRow(box,"Quiet notifications",NotificationFocus.settingsSummary(this)){dialog.dismiss();NotificationFocus.showControls(this) { refresh() }}
-            trustRow(box,"Uninstall reminder · "+when(Platform.adminState(this)){
+            val adminRow=trustRow(box,"","Voluntary Device Admin adds uninstall friction only. Android can deactivate it at any time."){
+                dialog.dismiss();navigate("settings")
+            }
+            // Android may revoke admin while this dialog is open in the background.
+            bindAdmin={applyText(adminRow.heading,"Uninstall reminder · "+when(Platform.adminState(this)){
                 AdminState.ACTIVE->"On";AdminState.INACTIVE->"Off";AdminState.UNAVAILABLE->"Unverified"
-            },
-                "Voluntary Device Admin adds uninstall friction only. Android can deactivate it at any time."){dialog.dismiss();navigate("settings") }
+            })}
+            bindAdmin()
             ui.section(box,"Rule evidence")
             box.addView(ui.text(if(s.rulesKnown)"${s.enabledCount} enabled · ${s.dueCount} due by schedule · ${s.readyCount} ready · ${s.experimentalCount} experimental" else "Saved rule count is unverified",14,ui.ink,650))
             ui.gap(box,5)

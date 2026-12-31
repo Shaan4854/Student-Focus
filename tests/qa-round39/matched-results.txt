@@ -1,0 +1,14 @@
+en-rUS / API 30: R38 5/7; R39 7/7. Prior failing assertions: stale On after removal, stale Off after status unavailable.
+en-rUS / API 35: R38 5/7; R39 7/7. Prior failing assertions: stale On after removal, stale Off after status unavailable.
+hi-rIN / API 30: R38 5/7; R39 7/7. Prior failing assertions: stale On after removal, stale Off after status unavailable.
+hi-rIN / API 35: R38 5/7; R39 7/7. Prior failing assertions: stale On after removal, stale Off after status unavailable.
+R36 retained open-sheet local probe, en-US / API 30: 5/5
+R36 retained open-sheet local probe, en-US / API 35: 5/5
+Production Platform + ProtectionStatus + extracted dialog paths: 61/61 host checks; failures=0
+PASS 1062 protection-state and lifecycle contracts
+Python: 95 passed, 1 skipped on discovery; exact prior-archive module independently 6/6.
+Unsigned compile, packaged permission checks and ZIP integrity: PASS
+R38 source archive SHA-256: 3b56ac66e09c57570bd1bb47de4f4ef705dc2a812ee7696dc405519acd46759f
+R38 internal unsigned compile SHA-256: a44a5f1797180c8b652b2fad0a0ca324accc5f6f749fd48681872f8e5e41f86c
+R39 internal unsigned compile SHA-256: dec3b7866dda5e330171cb35d3fa49080aefcf56ded8f9410d994a05cb0119bd
+Simulated framework only, no physical device, signing, APK distribution or native permission grant.
