@@ -1,0 +1,14 @@
+7 distinct named timed-social cases (including equivalent positive trajectories in 3 app fixtures) x API30/35 x en-US/hi-IN: R52 28/28; R53 28/28 matched repeat. R37 social + R51 timed browser retained 22/22 executions on the candidate across two APIs.
+baseline-en/api-30: 7/7
+baseline-en/api-35: 7/7
+baseline-hi/api-30: 7/7
+baseline-hi/api-35: 7/7
+candidate-en/api-30: 7/7
+candidate-en/api-35: 7/7
+candidate-hi/api-30: 7/7
+candidate-hi/api-35: 7/7
+retained37/api-30: 5/5
+retained37/api-35: 5/5
+retained51/api-30: 6/6
+retained51/api-35: 6/6
+Python: 95 passed; 1 optional skip. Exact unsigned compile; both builds SHA256 73d5209f29f4cc67dafdb7526d9474337999d442899949324324b7375c2a7bb6. No production change or device validation.
