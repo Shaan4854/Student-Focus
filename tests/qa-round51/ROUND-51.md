@@ -1,0 +1,20 @@
+# R51 · A browser tab that stays open as a study window begins or ends
+
+**Question.** A student opens an ordinary website before a scheduled study period and leaves the same page on screen. When the configured minute arrives, does the selective website rule reevaluate without making the student reload or reopen the browser? When the period expires, do the allowed pages and controls return? This combines two previously separate areas: per-browser opt-in and rule precedence (R38) and whole-app schedule boundaries (R27/R40).
+
+**Approach.** Each test starts with no rules and operates the compiled Student Focus Rules screen, package picker, searchable app selection, behavior selector, domain entry, optional per-rule consent, time-window checkbox, Android time pickers and Save. Stored package, target, times, all-days mask, mode and enabled state are checked. After entering a fictional test site, the fixture advances the app-facing civil clock and the Android main looper independently. No new window event is sent for a pure timetable change. The reward for a positive is a real attached, visible interruption View inside the host; merely saving a rule is not enough. A negative must have no retained panel. Recovery is exercised using the app's normal Pause button.
+
+| Distinct journey | Expected rule behavior |
+|---|---|
+| Timed site deny starts and ends while page stays open | No stop or content subscription before the window; one visible stop inside; releases and removes content subscription after expiry. |
+| Site on an allowed parent domain is explicitly denied for one minute | Explicit deny wins only while active; then the standing allowlist permits it. A different unlisted site remains restricted. |
+| A temporary second allowlist starts | A previously unlisted site is released when the second list adds it, then restricted when that list expires; the original list still allows its own site. |
+| The foreground browser switches before the deadline | Edge applies only its own currently active rules; a Chrome rule expiry does not dismiss a valid Edge interruption. Returning to expired Chrome releases. |
+| Typed/ambiguous address as the schedule activates | Focused editable address and duplicate candidate toolbars stay open. Only a later unambiguous display field can trigger the rule. |
+| Five-minute Pause spans the ending boundary | Real Pause releases the panel, an unrelated browser stays free, and an already expired rule does not cause a new stop on return. |
+
+**Decision.** Keep behavior unchanged where matched tests pass. The fixture uses an existing compiled time shim and existing synthetic native toolbar shapes rather than adding real retail-app identifiers or turning unknown screens into a whole-app block. No new Android permissions, polling, alarms, personal data, external traffic, receipts, classifier thresholds, or production code.
+
+**Evidence boundary.** Native Activity/Views, production Kotlin scheduling and GuardService, native SQLite, and attached Android host Views are exercised under Robolectric, not on a handset. Package records, Accessibility binding and node structure, foreground-window metadata and event delivery are controlled. Locale parameters en-US/hi-IN describe Android resource configurations, not a Hindi localization audit. No claim about real Chrome/Edge/Firefox layouts, Vivo enforcement, TalkBack, real clock-broadcast latency, headset/speaker behavior or battery. The observed JUnit elapsed times are deliberately affected by the test-only clock; never interpret them as benchmark results. No signed installable release.
+
+**Replay.** Build to a fresh absolute directory with tools/compile-only.sh. Set FOCUS_QA_COMPILE_DIR, FOCUS_TOOLCHAIN, FOCUS_ROBO_QA_HOME and FOCUS_QA_OUTPUT_DIR, then run bash tests/qa-round51/run-framework.sh for each of FOCUS_QA_LOCALE=en-rUS and hi-rIN. The runner shares the existing R27 scenario wall shim and R24/R38 fixture helpers. Retain the unmodified R27 and R38 runners. See matched-results.txt for exact observed results. Remove only tests/qa-round51 to roll back these QA additions; no data migration or reinstall applies.

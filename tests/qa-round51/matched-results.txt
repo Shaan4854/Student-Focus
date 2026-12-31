@@ -1,0 +1,14 @@
+6 unique timed browser journeys x API30/35 x en-US/hi-IN: R50 24/24; R51 24/24 matched repeat. R27 schedule + R38 browser retained 26/26 executions on the candidate across two APIs.
+baseline-en/api-30: 6/6
+baseline-en/api-35: 6/6
+baseline-hi/api-30: 6/6
+baseline-hi/api-35: 6/6
+candidate-en/api-30: 6/6
+candidate-en/api-35: 6/6
+candidate-hi/api-30: 6/6
+candidate-hi/api-35: 6/6
+retained27/api-30: 8/8
+retained27/api-35: 8/8
+retained38/api-30: 5/5
+retained38/api-35: 5/5
+Python: 95 passed; 1 optional skip. Exact unsigned compile; both builds SHA256 227a7c0316c5a891191e38ecbe74c7db8fbaae3b02d71dad0a8665aadf488c5d. No production change or device validation.
