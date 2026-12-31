@@ -1,0 +1,15 @@
+Matched baseline R41 -> candidate R42; host-controlled Android; no physical device.
+Same eight tests per locale, six SDK 35 and two SDK 30.
+matched-gate-base-en (combined 35/30): Tests run: 8,  Failures: 5
+matched-gate-base-hi (combined 35/30): Tests run: 8,  Failures: 5
+final-gate-en (combined 35/30): OK (8 tests)
+final-gate-hi (combined 35/30): OK (8 tests)
+retained14 (combined 35/30): OK (10 tests)
+retained33 (API35): OK (6 tests)
+retained39 (API30): OK (7 tests)
+retained39 (API35): OK (7 tests)
+
+Isolated R42 test fixtures reused the same test method byte source.
+Host controls: 55/55; port plus framework stubs: 55/55; integration: 3/3.
+R41 unsigned APK SHA-256: 47b31bc1a2a79d2b229a23925236b997401c2602ca1cadd37c7da4f0b3460369
+R42 unsigned APK SHA-256: 84699dc3b4490b4a85cb6ed53503f518efe071f24f39550bcd3a62806b2b750d

@@ -32,7 +32,8 @@ internal data class QuietRecord(
 internal data class QuietRule(val id: String, val token: String?, val active: Boolean?)
 internal data class QuietStatus(
     val supported: Boolean, val access: Boolean, val readable: Boolean,
-    val record: QuietRecord? = null, val rules: List<QuietRule> = emptyList()
+    val record: QuietRecord? = null, val rules: List<QuietRule> = emptyList(),
+    val accessKnown: Boolean = true
 ) {
     val marked get() = rules.filter { it.token != null }
     val hasRule get() = record != null || marked.isNotEmpty()
@@ -85,7 +86,8 @@ internal class QuietControl(private val p: QuietPort) {
         val supported = p.supported()
         val record = p.record()
         if (!supported) return QuietStatus(false, false, false, record)
-        val access = runCatching { p.access() }.getOrDefault(false)
+        val access = runCatching { p.access() }.getOrNull()
+            ?: return QuietStatus(true, false, false, record, accessKnown = false)
         if (!access) return QuietStatus(true, false, false, record)
         val rules = runCatching { p.rules() }.getOrNull()
         return QuietStatus(true, true, rules != null, record, rules.orEmpty())
@@ -205,7 +207,7 @@ internal class AndroidQuietPort(private val c: Context) : QuietPort {
     private val alarm get() = c.getSystemService(AlarmManager::class.java)
 
     override fun supported() = Build.VERSION.SDK_INT >= 35
-    override fun access() = supported() && nm?.isNotificationPolicyAccessGranted == true
+    override fun access() = supported() && checkNotNull(nm).isNotificationPolicyAccessGranted
     override fun elapsed() = SystemClock.elapsedRealtime()
     override fun wall() = System.currentTimeMillis()
     override fun boot(): Int = runCatching {
@@ -349,6 +351,7 @@ object NotificationFocus {
 
     private fun summary(c: Context,s: QuietStatus): String {
         if (!s.supported) return "Open Android Do Not Disturb and choose its timer."
+        if (!s.accessKnown) return "Android DND access unverified · check Android Modes. Student Focus cannot confirm quiet status."
         if (!s.access) return if (s.hasRule) "Access revoked · check Android Modes to end quiet time." else "Optional Android access required. Quiet status is unverified; check Android Modes. No notification contents read."
         if (!s.readable) return "Rule status unverified · use Android Modes."
         if (!s.hasRule) return "Quiet now · 25-minute target. Requested rule allows calls and alarms; user edits and other Android modes may apply."
@@ -393,6 +396,8 @@ object NotificationFocus {
         when {
             !s.supported -> dialog.setMessage(
                 "Use Android's own Do Not Disturb controls and timer. Student Focus does not change global DND on this Android version.")
+                .setPositiveButton("Android settings") { _,_ -> nativeSettings(a,s) }
+            !s.accessKnown -> dialog.setMessage(summary(a,s))
                 .setPositiveButton("Android settings") { _,_ -> nativeSettings(a,s) }
             !s.access -> dialog.setMessage(summary(a,s)+"\n\nDND access is optional. Granting it does not start quiet time. " +
                 "You can revoke it in Android Settings. Check Android Modes to end any previous rule.")

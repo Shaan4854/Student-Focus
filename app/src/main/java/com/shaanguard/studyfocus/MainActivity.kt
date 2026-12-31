@@ -49,6 +49,7 @@ class MainActivity : Activity() {
     private var liveBoundary:Long?=null
     // Only the visible diagnostics dialog owns this one-shot-on-resume binding.
     private var onDiagnosticReturn:(()->Unit)?=null
+    private var onDiagnosticModesChange:(()->Unit)?=null
     // A different Activity may edit the saved launch setup while this one is stopped.
     // Reconcile only when returning to an existing launch surface, not at timer ticks.
     internal var onLaunchDraftReturn:(()->Unit)?=null
@@ -81,6 +82,7 @@ class MainActivity : Activity() {
         override fun onReceive(c:Context,i:Intent){
             if(!resumed)return
             when(i.action){
+                NotificationManager.ACTION_AUTOMATIC_ZEN_RULE_STATUS_CHANGED,NotificationManager.ACTION_NOTIFICATION_POLICY_ACCESS_GRANTED_CHANGED->onDiagnosticModesChange?.invoke()
                 Intent.ACTION_TIME_CHANGED,Intent.ACTION_TIMEZONE_CHANGED,Intent.ACTION_DATE_CHANGED->onPlannerCalendarEvent?.invoke()
             }
             if(i.action==PowerManager.ACTION_POWER_SAVE_MODE_CHANGED){
@@ -189,7 +191,7 @@ class MainActivity : Activity() {
         super.onTrimMemory(level)
         if(level>=android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW)SceneCache.trim()
     }
-    override fun onDestroy(){onLaunchDraftReturn=null;onDiagnosticReturn=null;onPlannerCalendarEvent=null;protectionSubscription?.close();protectionSubscription=null;main.removeCallbacks(repaint);main.removeCallbacks(boundaryRepaint);if(::ui.isInitialized)ui.motion.stopAll();workers.shutdownNow();super.onDestroy()}
+    override fun onDestroy(){onLaunchDraftReturn=null;onDiagnosticReturn=null;onDiagnosticModesChange=null;onPlannerCalendarEvent=null;protectionSubscription?.close();protectionSubscription=null;main.removeCallbacks(repaint);main.removeCallbacks(boundaryRepaint);if(::ui.isInitialized)ui.motion.stopAll();workers.shutdownNow();super.onDestroy()}
     override fun onBackPressed(){if(tab!="today")navigate("today") else super.onBackPressed()}
     @Deprecated("Framework delegate")
     override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?){
@@ -483,7 +485,9 @@ class MainActivity : Activity() {
             .setNegativeButton("Close",null).setPositiveButton("Refresh",null).create()
         var bindProbe:()->Unit={}
         var bindAdmin:()->Unit={}
-        val onReturn:()->Unit={if(dialog.isShowing){bindAdmin();bindProbe()}}
+        var bindQuiet:()->Unit={}
+        val onModes:()->Unit={if(dialog.isShowing)bindQuiet()}
+        val onReturn:()->Unit={if(dialog.isShowing){bindAdmin();bindProbe();bindQuiet()}}
         fun draw(){
             val revision=store.prefs.getLong(FocusStore.RULES_REVISION,0L)
             val rs=runCatching{store.rules()}.getOrNull()
@@ -521,7 +525,9 @@ class MainActivity : Activity() {
             }
             val usage=when(s.usageAccess){true->"Available";false->"Unavailable";null->"Not verified by current rules"}
             trustRow(box,"Usage Access · $usage","Optional for daily limits. Android's usage totals are estimates."){dialog.dismiss();usageDisclosure()}
-            trustRow(box,"Quiet notifications",NotificationFocus.settingsSummary(this)){dialog.dismiss();NotificationFocus.showControls(this) { refresh() }}
+            val quiet=trustRow(box,"Quiet notifications",""){dialog.dismiss();NotificationFocus.showControls(this) { refresh() }}
+            bindQuiet={applyText(quiet.detail,NotificationFocus.settingsSummary(this))}
+            bindQuiet()
             val adminRow=trustRow(box,"","Voluntary Device Admin adds uninstall friction only. Android can deactivate it at any time."){
                 dialog.dismiss();navigate("settings")
             }
@@ -579,8 +585,11 @@ class MainActivity : Activity() {
             box.addView(ui.action("Keep studying without changing permissions",false){dialog.dismiss();navigate("focus")})
         }
         dialog.show();draw()
-        onDiagnosticReturn=onReturn
-        dialog.setOnDismissListener{if(onDiagnosticReturn===onReturn)onDiagnosticReturn=null}
+        onDiagnosticReturn=onReturn;onDiagnosticModesChange=onModes
+        dialog.setOnDismissListener{
+            if(onDiagnosticReturn===onReturn)onDiagnosticReturn=null
+            if(onDiagnosticModesChange===onModes)onDiagnosticModesChange=null
+        }
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener{draw()}
     }
     private fun accessSettingsHelp(){

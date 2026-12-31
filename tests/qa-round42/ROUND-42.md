@@ -1,0 +1,26 @@
+# Round 42: does the Quiet status still describe Android?
+
+**Scope.** This round compares one ongoing focus timer against a separately requested, temporary Android 15 Quiet rule. R3 covered ownership and selective expiry, R14 covered stale Stop confirmations, and R33 covered wall-clock changes. These tests instead leave the *same visible diagnostics detail* in place while the user or Android changes Modes, then inspect what the app says. A failed policy-access read must not masquerade as revoked permission.
+
+**Baseline defects.** On R41 a diagnostics dialog continued to display its old active-rule snapshot after Android disabled the owned rule or revoked the policy access, including when an existing Modes broadcast was delivered in the foreground. Closing/reopening or manually refreshing the dialog took a fresh snapshot. Separately, a failed access query was treated as a negative grant, leading the app to offer “Grant access” and, with a stored record, describe the permission as revoked. A platform read failure does not prove revocation.
+
+**Candidate.** Only the open diagnostics detail is rebound as the Activity returns or receives an already registered relevant platform broadcast. The original TextView survives, no new receiver/listener or alarm is registered, and the binding is released on dismissal/destruction. An unavailable access query now yields “Android DND access unverified” and an Android settings route, not a consent prompt or an activation claim. No changes to scope of rule removal, system filter, timers, storage format, notification reads or permissions. An actual negative access answer retains the original voluntary-grant path. No claim that other Android modes are off or that a particular notification will be silenced.
+
+**Test design.** Attached Activity UI presses start a focus session; Android 15 journeys open Settings and explicitly start Quiet as required. API 30 journeys use only the native-settings fallback. Policy-access, activation readback, permission reversal, another mode, user-edited rule and broadcast delivery are controlled Android-framework fixtures. Real Activity methods, dialogs, preferences, explicit intents and app SQLite code are exercised under Robolectric. Every journey checks that the original study-session identity persists, journal remains empty and the app never sets the global interruption filter. This is not an acoustics, notification-delivery, handset or performance test.
+
+| Journey | Evidence sought |
+|---|---|
+| External revoke then regrant (35) | Same detail shows revoked, then ready. This platform fixture deletes its rule on revoke; regrant must not resurrect it or reset the timer. |
+| Android disables the app's rule behind diagnostics (35) | Same detail changes to inactive; rule stays disabled; independent rule survives. |
+| Android reports a Modes change while dialog visible (35) | Detail changes without reopening the dialog. |
+| Access read unavailable with saved rule, then recovers (35) | No fake revocation/grant prompt; native recovery route; manual Stop affects only the app rule. |
+| Access unavailable without a record (35) | No invitation to re-grant unverified permission. |
+| Real denial followed by voluntary grant (35) | Native access settings, no automatic start. |
+| Pre-35 native controls, then return (30) | No local record; independent timer survives. |
+| Pre-35 diagnostics with unavailable policy service (30) | System-settings fallback stays intact. |
+
+**Replay.** Compile immutable R41 and candidate separately (or reuse a verified R41 output). Use the same test files on both: set FOCUS_TOOLCHAIN to pinned Android 35/Kotlin, FOCUS_ROBO_QA_HOME to the R11-pinned Robolectric repository, FOCUS_QA_COMPILE_DIR to the unsigned build, FOCUS_QA_OUTPUT_DIR to a fresh absolute directory and FOCUS_QA_LOCALE to en-rUS or hi-rIN; run tests/qa-round42/run-framework.sh. Its one JUnit report per locale contains six SDK 35 methods and two method-level SDK 30 controls. Fixture singleton handles are isolated *between* tests, never between lifecycle changes within one journey. Locale coverage tests Android locale configuration, not translator work. An exploratory fixture initially expected a retained system rule after access revocation; inspecting the pinned framework confirmed its revoke operation clears the rule map. The matched runs assert that the app **does not re-create** an externally removed rule. This does not establish any one OEM’s deletion policy.
+
+**Limits.** The tests do not operate another user's modes, establish the exact Android/OEM broadcast delivery or permission dialogs, prove notification suppression, verify crash/reboot or claim physical Vivo, battery, TalkBack or phone performance. No app-installed production service, runtime grant, reset, signing, APK distribution, data deletion or remote publication took place. If a backgrounded device never delivers the broadcast, foreground return remains an independent refresh opportunity. An already open Quiet action prompt remains a snapshot; actions still perform their existing validation. No foreground polling was added.
+
+**Rollback.** Restore MainActivity.kt and NotificationFocus.kt from R41 and remove the round-specific QA directory if rolling back the tests too. No schema, grant or installed-package change.
