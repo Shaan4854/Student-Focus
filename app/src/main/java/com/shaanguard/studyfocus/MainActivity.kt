@@ -28,6 +28,7 @@ class MainActivity : Activity() {
     private val workers=Executors.newSingleThreadExecutor()
     // Dialog identities are local to this Activity. A delayed callback from a
     // dismissed/replaced editor must never write a different or duplicate rule.
+    private var erasePrompt:AlertDialog?=null
     private var activeRuleEditor:AlertDialog?=null
     private var activeRuleConfirmation:AlertDialog?=null
     private var tab="today"
@@ -166,7 +167,8 @@ class MainActivity : Activity() {
         if(!packageName.endsWith(".lab")&&store.prefs.getBoolean(UpdateChecker.OPT_IN,false))checkUpdates(false)
     }
     override fun onPause(){
-        resumed=false;store.prefs.unregisterOnSharedPreferenceChangeListener(listener)
+        resumed=false;erasePrompt?.dismiss();erasePrompt=null
+        store.prefs.unregisterOnSharedPreferenceChangeListener(listener)
         protectionSubscription?.close();protectionSubscription=null
         if(clockListening)unregisterReceiver(clockChange);clockListening=false
         if(scaleListening)contentResolver.unregisterContentObserver(scaleObserver);scaleListening=false
@@ -202,6 +204,7 @@ class MainActivity : Activity() {
     fun navigate(tab:String){
         val next=tab.lowercase(Locale.ROOT);if(next !in pages)return
         if(next==this.tab && displayed!=null)return
+        erasePrompt?.dismiss();erasePrompt=null
         tabChanged=true;rememberScroll();this.tab=next;displayed=null;refresh()
     }
     fun refreshTop(){tabScroll[tab]=0;displayed=null;refresh()}
@@ -1388,9 +1391,28 @@ class MainActivity : Activity() {
         ui.lineItem(c,"Reset local data","Erase rules, sessions, exam plans and stops. Android grants are managed separately.",{resetDialog()})
         return ui.scroll(c)
     }
+    /** A destructive decision belongs to one visible prompt, in this foreground Activity.
+     * Stock dialog buttons post separate action and dismiss messages. Take the choice
+     * synchronously on the UI thread so a queued second click cannot spend it again. */
+    internal fun confirmLocalErase(title:String,message:String,keep:String,erase:String,action:()->Unit){
+        if(!resumed||isFinishing||isDestroyed)return
+        erasePrompt?.dismiss()
+        val dialog=AlertDialog.Builder(this).setTitle(title).setMessage(message)
+            .setNegativeButton(keep,null).setPositiveButton(erase,null).create()
+        erasePrompt=dialog
+        dialog.setOnDismissListener{if(erasePrompt===dialog)erasePrompt=null}
+        dialog.show()
+        fun decide(confirmed:Boolean){
+            if(erasePrompt!==dialog||!dialog.isShowing)return
+            erasePrompt=null
+            dialog.dismiss()
+            if(confirmed&&resumed&&!isFinishing&&!isDestroyed)action()
+        }
+        dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener{decide(false)}
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener{decide(true)}
+    }
     private fun resetDialog(){
-        AlertDialog.Builder(this).setTitle("Erase your local data?").setMessage("All rules, timer sessions, plans, stops and local settings will be deleted. This can't be undone. Android's usage records and permission grants are separate. Protection will be switched off. Export your study records from Insights first if needed.")
-            .setNegativeButton("Keep data",null).setPositiveButton("Erase local data"){_,_->
+        confirmLocalErase("Erase your local data?","All rules, timer sessions, plans, stops and local settings will be deleted. This can't be undone. Android's usage records and permission grants are separate. Protection will be switched off. Export your study records from Insights first if needed.","Keep data","Erase local data"){
                 runCatching{
                     val quietStopped=NotificationFocus.stopForReset(this)
                     setPrefs{putBoolean("consented",false);putBoolean("protection_enabled",false);putLong("pause_until_wall",0L)}
@@ -1399,6 +1421,6 @@ class MainActivity : Activity() {
                     GuardService.refresh();Platform.updateSurfaces(this)
                     toast(if(quietStopped)"Local data erased. Android permissions can be revoked in Settings." else "Local study data erased. Check Android Modes to stop any remaining Student Focus Quiet rule.");recreate()
                 }.onFailure{notice("Reset incomplete","Some local data could not be removed. Check your rules and history, then try again.")}
-            }.show()
+        }
     }
 }

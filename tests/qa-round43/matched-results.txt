@@ -1,0 +1,11 @@
+Baseline R42 vs exact R43. Unique journeys: 13; matched qualifier runs: 52 per build.
+| API | Locale | Baseline | Candidate |
+| --- | --- | --- | --- |
+| 30 | en | 3/13 | 13/13 |
+| 35 | en | 3/13 | 13/13 |
+| 30 | hi | 3/13 | 13/13 |
+| 35 | hi | 3/13 | 13/13 |
+Total: 12/52 → 52/52. Each baseline passes positive history-only erase, ordinary full erase and Keep followed by a fresh valid erase. All ten stale/competing/withdrawn sequences fail before and pass after.
+Separate framework Back consent tests: 0/8 baseline, 8/8 candidate (both erase controls × both APIs × both locales, including a fresh confirmation after Back). Combined 15 independent scenarios, R42 12/60, R43 60/60.
+Retained R02 ledger: 12/12 methods (89 checks per SDK); R06 archive/write/retry: 8/8 methods (48 checks per SDK); R41 subject-return: 22/22 methods across SDKs, English. Python discovery 95 passed, 1 optional skipped; its separate prior-source comparison suite passed 6/6. No new real-world tests or installable signed update.
+Unsigned packaged APK SHA256: db044e866b435048a1819aafbe2048b0c6ba735dae87076e4b1b929bc79e3823. No code from third-party apps.

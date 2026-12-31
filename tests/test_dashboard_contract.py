@@ -33,7 +33,7 @@ class DashboardContract(unittest.TestCase):
             self.assertNotIn(token,TODAY)
         self.assertIn('ui.action("Edit timer",false){navigate("focus")}',TODAY)
         self.assertIn("StudyLaunchPlan.lastStarted(prefs.all)",TIMER)
-        self.assertIn("!recent.sameSession(draft)",TIMER)
+        self.assertIn("repeatLast.visibility=if(recent?.sameSession(draft)==false)View.VISIBLE else View.GONE",TIMER)
         self.assertIn("val plan=recent ?: return@action",TIMER)
         self.assertIn("startConfigured(a,plan)",TIMER)
         self.assertIn("repeatLast.isEnabled=primary.isEnabled",TIMER)
