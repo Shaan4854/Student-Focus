@@ -1,0 +1,13 @@
+R37 parent commit 7e5e697dfed7b8ee4866dea71cf6b46d039f7ecf
+R37 Git tree 2ffa680f3466a12b3641b5e81906700bb69620c9 (575 paths)
+R37 archive SHA-256 d3025d355c771342a50df966c15bd77097768675872b63aeb8ab9c25e55a876f
+test-en API 30: OK (5 tests)
+test-en API 35: OK (5 tests)
+test-hi API 30: OK (5 tests)
+test-hi API 35: OK (5 tests)
+retained26 API 30: OK (9 tests)
+retained26 API 35: OK (9 tests)
+SUMMARY passed=97 mismatched=0 unit=study-browser-retry
+Python discovery: 96 methods, 95 pass, one optional archive check skipped. Matching R37 archive module 6/6.
+Native compile-only Android target 35; internal unsigned APK SHA-256 a44a5f1797180c8b652b2fad0a0ca324accc5f6f749fd48681872f8e5e41f86c
+5 care-paths × 4 framework configuration variants; no retail or physical-device measures. No product change.
