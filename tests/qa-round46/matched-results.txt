@@ -1,0 +1,16 @@
+R45 unchanged baseline and R46 independently recompiled candidate. Each matched cell runs the same seven unique UI-to-service scenarios. Retained suites are additional regressions, not new journeys.
+
+parent-en-v2/api-30: 7/7
+parent-en-v2/api-35: 7/7
+parent-hi-v2/api-30: 7/7
+parent-hi-v2/api-35: 7/7
+matched-en-v2/api-30: 7/7
+matched-en-v2/api-35: 7/7
+matched-hi-v2/api-30: 7/7
+matched-hi-v2/api-35: 7/7
+regression24/api-30: 13/13
+regression24/api-35: 13/13
+regression38/api-30: 5/5
+regression38/api-35: 5/5
+Python: 95 passed, 1 optional skip (96 discovered). No physical-device or retail replay.
+Unsigned runtime SHA256 (both): 8599d2977b6b995a27f139aada6e5000ef2b3aecfedca234af743dac079ffb24
