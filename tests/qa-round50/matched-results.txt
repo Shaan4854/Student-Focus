@@ -1,0 +1,22 @@
+10 unique native journeys (8 disclosure + 2 editor) x API30/35 x en-US/hi-IN: R49 16/40, R50 40/40. Six distinct baseline failing cases. R29 daily-limit service & R48 boundary opt-in retained 30/30 executions across two APIs.
+baseline-en/api-30: 2/8
+baseline-en/api-35: 2/8
+baseline-hi/api-30: 2/8
+baseline-hi/api-35: 2/8
+final-en/api-30: 8/8
+final-en/api-35: 8/8
+final-hi/api-30: 8/8
+final-hi/api-35: 8/8
+editor-base-en/api-30: 2/2
+editor-base-en/api-35: 2/2
+editor-base-hi/api-30: 2/2
+editor-base-hi/api-35: 2/2
+editor-final-en/api-30: 2/2
+editor-final-en/api-35: 2/2
+editor-final-hi/api-30: 2/2
+editor-final-hi/api-35: 2/2
+retained29/api-30: 6/6
+retained29/api-35: 6/6
+retained48/api-30: 9/9
+retained48/api-35: 9/9
+Python: 95 passed; 1 optional skip. Unsigned compile R49 SHA256 445c529e3372e4cb251f3254720d55bc1f288d3aba7eb0a75c5a819bb3ce7539; R50 227a7c0316c5a891191e38ecbe74c7db8fbaae3b02d71dad0a8665aadf488c5d. No device validation.

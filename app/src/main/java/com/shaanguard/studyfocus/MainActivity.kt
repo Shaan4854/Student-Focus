@@ -630,12 +630,15 @@ class MainActivity : Activity() {
     private fun accessSettingsHelp(){
         notice("Android Accessibility","Open Android Settings → Accessibility and review Student Focus if you choose. Android may restrict sensitive settings. You do not need this permission to use the timer.")
     }
-    private fun usageDisclosure(): AlertDialog =
-        AlertDialog.Builder(this).setTitle("Allow daily usage estimates?")
-            .setMessage("Student Focus uses Android's app usage history to calculate optional daily limits and show local usage totals. Android's estimates may differ from actual screen time. Usage access is not needed for the timer. You can decline or revoke it in Android.")
-            .setNegativeButton("Not now",null).setPositiveButton("Open Android settings"){_,_->
-                if(!Platform.openUsageSettings(this))notice("Android usage access","Open Android Settings → Special app access → Usage access. The timer and other available rules still work.")
-            }.show()
+    /** One optional, foreground-only disclosure from Rules, Insights, Settings or Diagnostics.
+     * Opening the Android panel is not a grant and must not edit any local rule. */
+    internal fun usageDisclosure(): AlertDialog? = confirmForegroundChoice(
+        "Allow daily usage estimates?",
+        "Student Focus uses Android's app usage history to calculate optional daily limits and show local usage totals. Android's estimates may differ from actual screen time. Usage access is not needed for the timer. You can decline or revoke it in Android.",
+        "Not now","Open Android settings"
+    ){
+        if(!Platform.openUsageSettings(this))notice("Android usage access","Open Android Settings → Special app access → Usage access. The timer and other available rules still work.")
+    }
     private fun segment(text:String,selected:Boolean,night:Boolean=false,onClick:()->Unit):Button {
         val b=ui.action(text,false,onClick);b.minHeight=ui.dp(48);b.minimumHeight=ui.dp(48);b.setTextSize(14f);ui.pad(b,6,5)
         b.isSelected=selected;b.contentDescription=if(selected)"$text, selected" else text

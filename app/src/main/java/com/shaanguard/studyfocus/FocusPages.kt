@@ -1556,9 +1556,7 @@ object FocusPages {
                         else->"Top ${rows.size} by observed foreground time"
                     }
                     if(rows==null){
-                        u.gap(usageBody,6);usageBody.addView(u.action("Open Usage Access settings",false){
-                            try {a.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))}catch(e:RuntimeException){notice(a,"Open Usage Access from Android Settings.")}
-                        })
+                        u.gap(usageBody,6);usageBody.addView(u.action("About optional Usage Access",false){a.usageDisclosure()})
                     }else rows.forEach{(label,_,ms)->u.lineItem(usageBody,label,amount(ms))}
                 }
             },"focus-usage-read").start()

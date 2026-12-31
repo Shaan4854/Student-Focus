@@ -1,0 +1,14 @@
+import android.app.*;import android.view.*;import android.widget.*;import android.provider.Settings;import android.app.usage.UsageStatsManager;import android.os.UserManager;import java.util.*;import org.junit.*;import org.junit.runner.RunWith;import org.robolectric.RobolectricTestRunner;import org.robolectric.annotation.*;import org.robolectric.shadows.*;import static org.junit.Assert.*;import static org.robolectric.Shadows.shadowOf;
+/** User's existing daily-limit rule → editor → permission choice. The edited minutes
+ * remain uncommitted while Android's optional setting is reviewed. */
+@RunWith(RobolectricTestRunner.class) @Config(sdk=30,qualifiers="en-rUS-w360dp-h640dp-port-mdpi",shadows={SelectiveJourneyQA.Binder.class})
+@SQLiteMode(SQLiteMode.Mode.NATIVE) @LooperMode(LooperMode.Mode.PAUSED)
+public class BudgetEditorQA{
+ final UsageChoiceQA x=new UsageChoiceQA();AlertDialog editor;
+ @Before public void setUp()throws Exception{x.init();x.c.get().navigate("rules");x.f.idle();x.click(x.f.text(x.root(),"Reader"));editor=ShadowAlertDialog.getLatestAlertDialog();assertTrue(editor.isShowing());}
+ @After public void end(){if(editor!=null&&editor.isShowing())editor.dismiss();x.cleanup();}
+ EditText field(View v){if(v instanceof EditText&&v.getVisibility()==View.VISIBLE&&"Daily budget in minutes (1–1440)".contentEquals(v.getContentDescription()==null?"":v.getContentDescription()))return (EditText)v;if(v instanceof android.view.ViewGroup){android.view.ViewGroup g=(android.view.ViewGroup)v;for(int i=0;i<g.getChildCount();i++){EditText e=field(g.getChildAt(i));if(e!=null)return e;}}return null;}
+ AlertDialog ask(){x.click(x.f.text(editor.getWindow().getDecorView(),"Optional · Usage Access"));AlertDialog d=ShadowAlertDialog.getLatestAlertDialog();assertNotSame(d,editor);assertTrue(d.isShowing());assertNull(x.next());return d;}
+ @Test public void decliningKeepsDraftAndSaveDoesNotClaimAccess()throws Exception{EditText n=field(editor.getWindow().getDecorView());assertNotNull(n);n.setText("12");x.click(ask().getButton(-2));assertNull(x.next());assertTrue(editor.isShowing());assertEquals("12",n.getText().toString());assertEquals(30,x.f.store.rules().get(0).getMinutes());x.click(editor.getButton(-1));assertEquals(12,x.f.store.rules().get(0).getMinutes());x.protectedBudget();}
+ @Test public void afterSettingsTripDraftSurvivesAndExplicitCancelKeepsOldBudget()throws Exception{EditText n=field(editor.getWindow().getDecorView());assertNotNull(n);n.setText("27");x.click(ask().getButton(-1));x.singleLaunch();x.c.windowFocusChanged(false).pause().stop();x.c.restart().start().resume().visible().windowFocusChanged(true);x.f.idle();assertTrue(editor.isShowing());assertEquals("27",n.getText().toString());x.click(editor.getButton(-2));assertEquals(30,x.f.store.rules().get(0).getMinutes());x.protectedBudget();}
+}
