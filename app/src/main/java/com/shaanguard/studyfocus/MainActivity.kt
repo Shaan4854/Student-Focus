@@ -1218,10 +1218,20 @@ class MainActivity : Activity() {
                 refresh()
             }.show()
     }
-    private fun appearanceChanged(style:String=ui.style,dark:Boolean=ui.dark){
-        val id=UiKit.validateStyle(style)
-        if(id==ui.style&&dark==ui.dark)return
-        store.prefs.edit().putString(UiKit.THEME_KEY,id).putBoolean("dark",dark).apply()
+    private fun appearanceChanged(style:String?=null,dark:Boolean?=null){
+        if(!resumed||isFinishing||isDestroyed)return
+        // Skin and light mode are independent settings. A second Activity can change
+        // one while this view is stopped, so never write a cached value for the other.
+        val prefs=store.prefs
+        val savedStyle=UiKit.validateStyle(prefs.getString(UiKit.THEME_KEY,null))
+        val savedDark=prefs.getBoolean("dark",false)
+        val id=style?.let{UiKit.validateStyle(it)}?:savedStyle
+        val mode=dark?:savedDark
+        if(id==savedStyle&&mode==savedDark&&id==ui.style&&mode==ui.dark)return
+        val edit=prefs.edit()
+        if(style!=null&&id!=savedStyle)edit.putString(UiKit.THEME_KEY,id)
+        if(dark!=null&&mode!=savedDark)edit.putBoolean("dark",mode)
+        edit.apply()
         Platform.updateSurfaces(this)
         explicitThemeRequest=true
         recreate()
@@ -1239,7 +1249,7 @@ class MainActivity : Activity() {
             thumb.addView(sample.art(56),FrameLayout.LayoutParams(-1,-1));row.addView(thumb,LinearLayout.LayoutParams(ui.dp(106),ui.dp(56)))
             val words=ui.column();ui.pad(words,10,1,0,1);val title=sample.text(sample.skinName,17,ui.ink,750);title.typeface=sample.displayFace();words.addView(title);ui.gap(words,3);words.addView(ui.text(descriptions[i],12,ui.muted));if(chosen)words.addView(ui.text("Selected",12,ui.accent,700))
             row.addView(words,LinearLayout.LayoutParams(0,-2,1f));row.isFocusable=true;row.isSelected=chosen;row.contentDescription=sample.skinName+(if(chosen)", selected" else "")
-            row.setOnClickListener{d.dismiss();appearanceChanged(id,ui.dark)}
+            row.setOnClickListener{if(d.isShowing&&resumed&&row.isAttachedToWindow){d.dismiss();appearanceChanged(style=id)}}
             list.addView(row);ui.gap(list,6)
         }
         d.show()
@@ -1369,7 +1379,7 @@ class MainActivity : Activity() {
         val themeInk=if(ui.dark)ui.ink else ui.deep
         themePanel.addView(ui.symbol("moon",ui.peach,ui.deep,38),LinearLayout.LayoutParams(ui.dp(38),ui.dp(38)))
         val themeWords=ui.column();ui.pad(themeWords,9,0,5,0);themeWords.addView(ui.text(ui.skinName,17,themeInk,700));ui.gap(themeWords,1);themeWords.addView(ui.text(if(ui.dark)"Midnight" else "Daylight",13,themeInk));themePanel.addView(themeWords,LinearLayout.LayoutParams(0,-2,1f))
-        val toggle=Switch(this);toggle.isChecked=ui.dark;toggle.minWidth=ui.dp(48);toggle.minHeight=ui.dp(48);toggle.contentDescription="Midnight theme";toggle.setOnCheckedChangeListener{_,on->appearanceChanged(dark=on)};themePanel.addView(toggle)
+        val toggle=Switch(this);toggle.isChecked=ui.dark;toggle.minWidth=ui.dp(48);toggle.minHeight=ui.dp(48);toggle.contentDescription="Midnight theme";toggle.setOnCheckedChangeListener{v,on->if(v.isAttachedToWindow)appearanceChanged(dark=on)};themePanel.addView(toggle)
         c.addView(themePanel);ui.gap(c,7)
         ui.lineItem(c,"Choose a visual theme",ui.skinName+" · 6 distinct styles",{themePicker()})
         fun option(label:String,detail:String,key:String,default:Boolean=false,rebuild:Boolean=false){

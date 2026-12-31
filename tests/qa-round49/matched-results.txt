@@ -1,0 +1,14 @@
+Eight distinct native appearance journeys, across four simulated API/locale configurations. R48: 12/32, R49: 32/32. Five distinct baseline failures fixed. Additional R48 and R24 journeys: 44/44 retained executions across two APIs.
+baseline-en/api-30: 3/8
+baseline-en/api-35: 3/8
+baseline-hi/api-30: 3/8
+baseline-hi/api-35: 3/8
+final-en/api-30: 8/8
+final-en/api-35: 8/8
+final-hi/api-30: 8/8
+final-hi/api-35: 8/8
+retained48/api-30: 9/9
+retained48/api-35: 9/9
+retained24/api-30: 13/13
+retained24/api-35: 13/13
+Python: 95 passed, 1 skipped; unsigned R48 SHA256 aecdc3fe025301420fbc02cb5c5a05b4284512ec6e8a8ea8ee471945d3383cbe; R49 445c529e3372e4cb251f3254720d55bc1f288d3aba7eb0a75c5a819bb3ce7539. No device validation.

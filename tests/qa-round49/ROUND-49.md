@@ -1,0 +1,13 @@
+# R49: Theme selections must not undo each other
+
+An older Settings screen and theme chooser could write the cached palette **and** cached light mode even when the student touched only one. Theme, dark mode, and the widget/guard palette all use the same saved preferences. This is a persisted user preference issue, not a permissions or blocking change.
+
+Examples: open a style chooser, switch another Student Focus Activity to Midnight, then return and choose Koi. The result should be Koi in Midnight. Likewise, a still-visible switch in an older Activity should not reset a later choice of Signal. Selecting a formerly active style explicitly should take effect even if another window has since changed it.
+
+The fix compares the requested dimension against **saved** preferences, writes only that dimension, and uses the standard appearance rebuild. A delayed theme-row callback cannot write after cancellation or when the chooser host is stopped. No timer, admin, permission, enforcement, scheduling, database, or collection code changed. There is no added background callback, preference polling or extra wakeup. The existing static theme contract now asserts that the two dimensions are written separately, rather than enforcing the faulty combined write.
+
+**Scope:** this fix is for commits made by native theme controls. It does not automatically repaint every already-open background Activity or its previously opened picker when a different Activity changes a setting. A fresh Activity or an accepted appearance selection renders the saved combination. Recovery and user input are not interrupted by forced global Activity recreation.
+
+**Tests:** Run the normal signed-off compile-only script in this source, set FOCUS_TOOLCHAIN, FOCUS_ROBO_QA_HOME, FOCUS_QA_COMPILE_DIR, FOCUS_QA_OUTPUT_DIR as in earlier rounds, then bash tests/qa-round49/run-framework.sh once per locale (FOCUS_QA_LOCALE=en-rUS or hi-rIN) using fresh output paths. Framework scopes: API 30 and 35 Robolectric, native Android Views and SQLite. Tap the app's visible settings shortcut, theme shortcut, style rows and Midnight switch; exercise independent activity lifecycles, cancellation and saved-state readback. Synthetic late callbacks model cancellation/stop race windows, not physical gestures through a closed dialog. Positive controls include persisted selections and all six skins. Retained Journeys and baseline-vs-candidate counts are listed in matched-results.txt.
+
+No emulator, hardware, screenshots, physical touch, Vivo, battery, frame-time, TalkBack, localization quality, or signed release claims. Hindi configuration is not proof of Hindi translation. Reverting the scoped production patch restores R48; no data migration is needed.
