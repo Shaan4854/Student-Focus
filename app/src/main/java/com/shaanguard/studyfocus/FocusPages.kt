@@ -1389,7 +1389,8 @@ object FocusPages {
         u.gap(body,8);body.addView(u.action("Add weekly slot",false){editWeeklySlot(a,u,null,selected)})
     }
     fun insights(a:MainActivity):View {
-        val u=a.ui;val body=u.body();val now=LocalDate.now()
+        val u=a.ui;val body=u.body();val zone=ZoneId.systemDefault();val now=LocalDate.now(zone)
+        var calendarPicker:AlertDialog?=null
         u.gap(body,5);body.addView(u.heading("Your rhythm"))
         u.gap(body,4);body.addView(u.text("Every logged minute, in view.",15,u.muted))
         val daily=SessionStore.lastWeek(a,now);val journal=SessionStore.entries(a,12)
@@ -1408,6 +1409,7 @@ object FocusPages {
         val dayRead=u.text("",15,u.ink,650)
         fun select(day:LocalDate){
             chosen=day
+            a.insightsHistoryDay=day.takeIf{it!=now}
             val count=runCatching{SessionStore.dayCount(a,day)}.getOrNull()
             val countLabel=when(count){null->"session count unavailable";1L->"1 session";else->"$count sessions"}
             dayRead.text="${if(day==now)"Today"else dateLabel(day)}  ·  ${amount(daily[day]?:0L)} · $countLabel"
@@ -1435,12 +1437,13 @@ object FocusPages {
         if(!individualDayTargets){
             hero.addView(u.action("Select a day",false){
                 val dates=daily.keys.toList()
-                AlertDialog.Builder(a).setTitle("Logged study by day").setSingleChoiceItems(
+                calendarPicker=AlertDialog.Builder(a).setTitle("Logged study by day").setSingleChoiceItems(
                     dates.map{"${dateLabel(it)} · ${amount(daily[it]?:0L)}"}.toTypedArray(),dates.indexOf(chosen)
-                ){d,i->select(dates[i]);d.dismiss()}.setNegativeButton("Cancel",null).show()
+                ){d,i->if(d===calendarPicker&&calendarPicker?.isShowing==true&&hero.isAttachedToWindow)select(dates[i]);d.dismiss()}.setNegativeButton("Cancel",null).show()
             })
         }
-        hero.addView(u.text(if(individualDayTargets)"Tap a day for its total. Empty bars = no work logged." else "Select a day to read its total. Empty bars = no work logged.",12,u.muted));select(now)
+        hero.addView(u.text(if(individualDayTargets)"Tap a day for its total. Empty bars = no work logged." else "Select a day to read its total. Empty bars = no work logged.",12,u.muted))
+        select(a.insightsHistoryDay?.takeIf{daily.containsKey(it)}?:now)
         body.addView(hero)
         val streak=SessionStore.streak(a,now)
         u.gap(body,8)
@@ -1471,6 +1474,7 @@ object FocusPages {
         u.section(body,"Study by subject")
         val summary=u.column()
         fun breakdown(i:Int){
+            a.insightsSubjectPeriod=i
             val from=when(i){0->now;1->now.minusDays(6);else->now.withDayOfMonth(1)}
             summary.removeAllViews()
             val rows=SessionStore.subjects(a,from,now)
@@ -1487,14 +1491,16 @@ object FocusPages {
         }
         if(a.resources.configuration.fontScale>1.35f||a.resources.configuration.screenWidthDp<340){
             val options=arrayOf("Today","7 days","Month")
-            var selectedPeriod=1
-            val selectPeriod=u.action("Subject totals · 7 days",false){}
-            selectPeriod.setOnClickListener{AlertDialog.Builder(a).setTitle("Subject totals").setSingleChoiceItems(options,selectedPeriod){d,i->
-                selectedPeriod=i;selectPeriod.text="Subject totals · "+options[i];breakdown(i);d.dismiss()
+            val selectPeriod=u.action("Subject totals · "+options[a.insightsSubjectPeriod],false){}
+            selectPeriod.setOnClickListener{calendarPicker=AlertDialog.Builder(a).setTitle("Subject totals").setSingleChoiceItems(options,a.insightsSubjectPeriod){d,i->
+                if(d===calendarPicker&&calendarPicker?.isShowing==true&&selectPeriod.isAttachedToWindow){
+                    selectPeriod.text="Subject totals · "+options[i];breakdown(i)
+                }
+                d.dismiss()
             }.setNegativeButton("Cancel",null).show()}
             body.addView(selectPeriod)
-        }else body.addView(segmented(u,listOf("Today","7 days","Month"),1){breakdown(it)})
-        body.addView(summary);breakdown(1)
+        }else body.addView(segmented(u,listOf("Today","7 days","Month"),a.insightsSubjectPeriod){breakdown(it)})
+        body.addView(summary);breakdown(a.insightsSubjectPeriod)
         val activeDays=daily.values.count{it>0L}
         val interv=runCatching{FocusStore.get(a).interventionCountToday()}.getOrNull()
         u.gap(body,9)
@@ -1538,6 +1544,13 @@ object FocusPages {
         u.gap(usageBody,8)
         val loading=u.text("Reading Android’s local usage records…",15,u.muted);usageBody.addView(loading)
         val scroll=u.scroll(body)
+        // Reuse the existing foreground-only date/time receiver. Rebuild at most once
+        // per real day/zone change so every date-dependent figure uses the same calendar.
+        // A zone change on the same day can change finish times and the start of app usage.
+        a.onPlannerCalendarEvent={
+            val newZone=ZoneId.systemDefault()
+            if(scroll.isAttachedToWindow && (zone!=newZone || now!=LocalDate.now(newZone)))a.refresh()
+        }
         // Only query after this screen is actually attached. No repeating query, no observer.
         fun requestUsage(){
             Thread({
@@ -1562,8 +1575,10 @@ object FocusPages {
             },"focus-usage-read").start()
         }
         scroll.addOnAttachStateChangeListener(object:View.OnAttachStateChangeListener {
-            override fun onViewAttachedToWindow(v:View){v.removeOnAttachStateChangeListener(this);requestUsage()}
-            override fun onViewDetachedFromWindow(v:View){}
+            override fun onViewAttachedToWindow(v:View){requestUsage()}
+            override fun onViewDetachedFromWindow(v:View){
+                v.removeOnAttachStateChangeListener(this);calendarPicker?.dismiss();calendarPicker=null
+            }
         })
         u.section(body,"Your records")
         u.gap(body,8);body.addView(u.text("Finished timer records normally expire after 365 days. Exam plans and weekly slots stay until deleted. Export includes all three; choose a location you trust.",14,u.muted))

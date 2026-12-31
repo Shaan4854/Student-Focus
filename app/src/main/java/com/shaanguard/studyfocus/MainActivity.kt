@@ -72,8 +72,10 @@ class MainActivity : Activity() {
     private var rulePage=0
     private var todayBoundary=Long.MAX_VALUE
     private var clockListening=false
-    // A Plan subpage can update its date-dependent labels in place. Clear the
-    // callback when switching subpages or tearing down the page; no extra receiver.
+    // The visible Plan/Insights page owns the civil-calendar event callback.
+    // Insights selections live only while visiting this tab, never in the ledger.
+    internal var insightsSubjectPeriod=1
+    internal var insightsHistoryDay:LocalDate?=null
     internal var onPlannerCalendarEvent:(()->Unit)?=null
     private val scaleObserver=object:ContentObserver(main){
         override fun onChange(selfChange:Boolean){
@@ -208,6 +210,7 @@ class MainActivity : Activity() {
         val next=tab.lowercase(Locale.ROOT);if(next !in pages)return
         if(next==this.tab && displayed!=null)return
         choicePrompt?.dismiss();choicePrompt=null
+        if(this.tab=="insights"){insightsSubjectPeriod=1;insightsHistoryDay=null}
         tabChanged=true;rememberScroll();this.tab=next;displayed=null;refresh()
     }
     fun refreshTop(){tabScroll[tab]=0;displayed=null;refresh()}

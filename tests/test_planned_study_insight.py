@@ -5,7 +5,8 @@ S=Path(__file__).resolve().parents[1]/"app/src/main/java/com/shaanguard/studyfoc
 INSIGHTS=(S/"FocusPages.kt").read_text().split("fun insights(",1)[1].split("fun finishExport(",1)[0]
 class PlannedStudyInsight(unittest.TestCase):
     def test_separate_plan_and_actual_sources(self):
-        self.assertIn("val now=LocalDate.now()", INSIGHTS)
+        self.assertIn("val zone=ZoneId.systemDefault();val now=LocalDate.now(zone)", INSIGHTS)
+        self.assertIn("now!=LocalDate.now(newZone)", INSIGHTS)
         self.assertIn("SessionStore.lastWeek(a,now)", INSIGHTS)
         self.assertIn("PlannedStudyMinutes.forDay(SessionStore.timetable(a).map", INSIGHTS)
         row=INSIGHTS.split("val planToday=",1)[1].split("val exam=",1)[0]

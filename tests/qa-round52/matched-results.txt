@@ -1,0 +1,14 @@
+Nine distinct calendar journeys x API 30/35 x en-US/hi-IN. Baseline R51: 8/36; candidate R52: 36/36. Retained Android-host Planner/History cases: 32/32.
+base9-en/api-30: 2/9
+base9-en/api-35: 2/9
+base9-hi/api-30: 2/9
+base9-hi/api-35: 2/9
+cand9-en/api-30: 9/9
+cand9-en/api-35: 9/9
+cand9-hi/api-30: 9/9
+cand9-hi/api-35: 9/9
+retained13/api-30: 6/6
+retained13/api-35: 6/6
+retained19/api-30: 10/10
+retained19/api-35: 10/10
+95 Python tests passed/one optional skip. Complete unsigned build and packaged permission checks; no install, Vivo, or battery claims.
