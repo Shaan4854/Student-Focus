@@ -1586,7 +1586,7 @@ object FocusPages {
         u.gap(body,9);body.addView(u.action("Export study records",false){
             val intent=Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/json")
                 .putExtra(Intent.EXTRA_TITLE,"Study-Focus-${LocalDate.now()}.json")
-            try{a.startActivityForResult(intent,EXPORT_REQUEST)}catch(e:RuntimeException){notice(a,"No document picker is available. Nothing was exported.")}
+            try{a.launchExportPicker(scroll,intent)}catch(e:RuntimeException){notice(a,"No document picker is available. Nothing was exported.")}
         })
         u.gap(body,6);body.addView(u.action("Delete saved sessions",false){
             a.confirmForegroundChoice("Delete saved sessions?","This removes your finished timer history. Exam plans, weekly slots, rules, and any running session stay. This can’t be undone.","Cancel","Delete history"){

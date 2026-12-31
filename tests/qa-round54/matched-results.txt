@@ -1,0 +1,13 @@
+R53 baseline -> R54 candidate, 7 journeys x 2 simulated SDKs x 2 locales.
+API 30, en: 4/7 -> 7/7
+API 35, en: 4/7 -> 7/7
+API 30, hi: 4/7 -> 7/7
+API 35, hi: 4/7 -> 7/7
+Total: 16/28 baseline -> 28/28 candidate. Three distinct prior failures, reproduced independently in all four SDK/locale combinations.
+Retained R32 Insights/history: 8/8 JUnit cases on simulated API 30 (en-US).
+Retained R32 Insights/history: 8/8 JUnit cases on simulated API 35 (en-US).
+Retained R6 archive/provider/retry: 8/8 JUnit cases across simulated APIs 30 and 35.
+Each Python discovery run (baseline and candidate): 95 passed, 1 optional parent-source check skipped. Separate explicit R53 guard-policy comparison: 6/6 including that check.
+R53 unsigned build SHA256 73d5209f29f4cc67dafdb7526d9474337999d442899949324324b7375c2a7bb6
+R54 unsigned build SHA256 da43572bcf5dc7df8be28a6b4638c293f7927f0218d7687ee27d212f555fe913
+Both passed package-policy verification, alignment and ZIP integrity. No signing, install, Vivo or physical power test.

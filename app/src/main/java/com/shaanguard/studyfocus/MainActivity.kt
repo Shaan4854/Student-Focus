@@ -63,6 +63,8 @@ class MainActivity : Activity() {
     private var started=false
     private var displayed:View?=null
     private val main=Handler(Looper.getMainLooper())
+    // Guard only the handoff to Android, never the document contents or the returning result.
+    private var exportPickerLaunching=false
     private var resumed=false
     // Activity pause/stop can precede the separate window focus/visibility callback.
     // A queued click must not acquire audio focus in that intermediate state.
@@ -147,7 +149,8 @@ class MainActivity : Activity() {
         window.decorView.systemUiVisibility=if(dark)0 else View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
     }
     override fun onResume(){
-        super.onResume();resumed=true;store.prefs.registerOnSharedPreferenceChangeListener(listener)
+        super.onResume();resumed=true;exportPickerLaunching=false
+        store.prefs.registerOnSharedPreferenceChangeListener(listener)
         NotificationFocus.reconcile(this)
         // Runtime protection snapshots are event-driven; no permanent listener or polling.
         protectionSubscription=ProtectionRuntime.subscribe{requestLiveRefresh()}
@@ -200,9 +203,18 @@ class MainActivity : Activity() {
     }
     override fun onDestroy(){syncUpdateChoice=null;onLaunchDraftReturn=null;onDiagnosticReturn=null;onDiagnosticModesChange=null;onPlannerCalendarEvent=null;protectionSubscription?.close();protectionSubscription=null;main.removeCallbacks(repaint);main.removeCallbacks(boundaryRepaint);if(::ui.isInitialized)ui.motion.stopAll();workers.shutdownNow();super.onDestroy()}
     override fun onBackPressed(){if(tab!="today")navigate("today") else super.onBackPressed()}
+    internal fun launchExportPicker(page:View,intent:Intent){
+        // Ignore already queued taps from a removed page or after leaving the Activity.
+        // Release on result, a fresh foreground visit, or an immediate launch failure.
+        if(exportPickerLaunching||!resumed||isFinishing||isDestroyed||displayed!==page||!page.isAttachedToWindow)return
+        exportPickerLaunching=true
+        try{startActivityForResult(intent,FocusPages.EXPORT_REQUEST)}
+        catch(e:RuntimeException){exportPickerLaunching=false;throw e}
+    }
     @Deprecated("Framework delegate")
     override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?){
         super.onActivityResult(requestCode,resultCode,data)
+        if(requestCode==FocusPages.EXPORT_REQUEST)exportPickerLaunching=false
         FocusPages.finishExport(this,requestCode,resultCode,data)
     }
     private fun rememberScroll(){(displayed as? ScrollView)?.let{tabScroll[tab]=it.scrollY}}
