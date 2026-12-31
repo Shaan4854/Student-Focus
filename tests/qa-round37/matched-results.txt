@@ -1,0 +1,22 @@
+R36 parent: 52ef75bb182638f9c68e8d86bbdb9e0b00c7317b
+R36 tree: fe1cf4db9dc8da88de55640a25e267d780bb8ae6 (571 paths)
+R36 archive SHA-256: a0bc91cebe57f8169506cb25d39304aedb1a735c894cd866f1ffb4157e42639a
+Exact prior R24 acceptance map matched separately supplied document SHA-256: 0f7f66767cb42cbb8b57bf391bb2989faadd61ad4fc0b43757731ebbf951787a
+Final new JUnit methods, not counts of implemented features:
+- instagramPickerToViewerOrdinaryRecovery
+- facebookPickerToViewerOrdinaryRecovery
+- snapchatPickerToViewerOrdinaryRecovery
+- separateRulesDoNotBorrowOtherAppsMarkerOrStalePause
+- editorDisableOneRuleRetainsOtherAndOnlyRecordsVisiblePanels
+final-en API 30: OK (5 tests)
+final-en API 35: OK (5 tests)
+final-hi API 30: OK (5 tests)
+final-hi API 35: OK (5 tests)
+retained24 API 30: OK (13 tests)
+retained24 API 35: OK (13 tests)
+New journeys: 5 per configuration; 20 executions, real compiled app under simulated framework. Same production as baseline; no before/after improvement measured.
+Previously retained YouTube journeys: 13 per API × 2 = 26 executions.
+Kotlin short-form structural and resource controls: 149/149 synthetic.
+Python discovery: 96 tests; 95 passed and one optional archive contract skipped. With R36 input archive the relevant module passed all 6 including the skipped case; avoid double counting.
+Clean, package-verified, internal unsigned APK SHA-256: a44a5f1797180c8b652b2fad0a0ca324accc5f6f749fd48681872f8e5e41f86c (byte-identical to R36). Not distributed.
+No physical phone, retail layout samples, continuous uptime, power or battery testing. No source, assets or traffic from commercial social apps used.
