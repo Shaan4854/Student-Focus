@@ -1,0 +1,23 @@
+# R47 — When the Accessibility switch changes behind an open diagnostic
+
+**Failure.** From Today, open Protection. Leave that dialog open and change Android Accessibility from another screen. Return to the same app Activity. On the R46 build the diagnostic can still say “On in Android” and show the previous rule readiness even though the permission is now off. The reverse also happens: selecting the app's Accessibility component while it is not yet bound does not update the old “Off” display. Refresh or reopening the dialog took an accurate snapshot. This defect was about the report on return, not about the actual Android grant, and fixing it does not make a retail Shorts/Reels layout recognizable.
+
+**Change.** On return to an open diagnostic, read one coherent protection snapshot through the existing read-only adapter. Update its overview, Accessibility, service, usage, rule counts, rule-specific evidence and last/next check rows together. The optional test, Android access, admin and recovery controls retain their view identities. Existing per-rule rows retain their identities when the first twelve saved rule IDs remain the same; rebuild that bounded list only if the roster changes. Do not register another observer, periodically query Android, modify a setting, start a test or start a service. No database, permissions, rules, scheduling, packaging or blocking-engine change. Android's listing, local consent, rules loaded by the service and an actually attached interruption remain different kinds of evidence.
+
+**Why not redraw everything on every resume?** Recreating controls can discard screen-reader focus, button identity and scroll context. Why not refresh only the switch? A current permission beside stale per-rule evidence would contradict it.
+
+## Seven matched host journeys
+
+1. With an experimental rule loaded, revoke the previously selected and listed component. In the same dialog the existing permission and summary views must show Off and Permission off, the service must not still claim Connected, and the Shorts rule must not claim readiness.
+2. From unselected to selected but unlisted: Android selection reads On while the service reads Disconnected. The permission alone never proves blocking.
+3. Restore service listing. The loaded selective rules return to Experimental/unverified; no interruption is claimed.
+4. Contradictory platform evidence (component listed although switch no longer selects it) must show Unverified, then recover on a consistent later return.
+5. Tap the updated Accessibility row after revocation. It must request Android's ordinary Accessibility settings, not grant permission or discard local rules.
+6. No external change: keep the same summary and opt-in test control, retain an explicitly started test, and allow the user to stop and clear it.
+7. A different component is not our grant. An explicit Refresh still obtains current evidence.
+
+Uses compiled MainActivity, the real Today protection button and resulting AlertDialog, real saved SQLite rule rows and GuardService's actual connection/reload code. Preserves IDs/enabled state, local choices and no unsolicited Settings launch. Robolectric models the platform's secure-setting and bound-list answers, Activity background/return and Accessibility binder. Fixture setup creates rules and initiates the connection; it does not enter Android Settings to toggle a real switch. A no-longer-listed service can still have a last local connected/load report: the production reducer is trusted to reconcile the two, not the test harness. API 30/35 × en-US/hi-IN are framework/locale configurations, not four physical phones or evidence of a Hindi translation. No physical Vivo, accessibility focus traversal, live social app, phone battery, continuous foreground permission notification or real-device enforcement test.
+
+**Reproduce:** For each source version, run tools/compile-only.sh with the project's pinned FOCUS_TOOLCHAIN and a fresh absolute output directory (R46's independently built, identified artifact may also be reused). Set FOCUS_QA_COMPILE_DIR to that version, FOCUS_ROBO_QA_HOME to the pinned 4.15.1 deps/android data used in earlier suites, and FOCUS_QA_OUTPUT_DIR to a fresh absolute output directory. Run the R47 tests/qa-round47/run-framework.sh with FOCUS_QA_LOCALE=en-rUS and hi-rIN, then inspect junit.txt for both SDKs. Retained R36/R39 test the existing optional probe and separate Device Admin/recovery handling. No signing required.
+
+**Rollback:** Restore MainActivity.kt from the verified R46 tree, and remove tests/qa-round47 only if withdrawing the new test coverage too. No data erase, regrant or migration.

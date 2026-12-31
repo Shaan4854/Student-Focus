@@ -492,46 +492,28 @@ class MainActivity : Activity() {
             .setNegativeButton("Close",null).setPositiveButton("Refresh",null).create()
         var bindProbe:()->Unit={}
         var bindAdmin:()->Unit={}
+        var bindProtection:()->Unit={}
         var bindQuiet:()->Unit={}
         val onModes:()->Unit={if(dialog.isShowing)bindQuiet()}
-        val onReturn:()->Unit={if(dialog.isShowing){bindAdmin();bindProbe();bindQuiet()}}
+        val onReturn:()->Unit={if(dialog.isShowing){bindProtection();bindAdmin();bindProbe();bindQuiet()}}
         fun draw(){
-            val revision=store.prefs.getLong(FocusStore.RULES_REVISION,0L)
-            val rs=runCatching{store.rules()}.getOrNull()
-            val s=protectionSnapshot(rs,revision)
             box.removeAllViews()
-            applyStatus(trustRow(box,"",""),s)
-            box.addView(ui.text("Checked locally: "+timestamp(System.currentTimeMillis())+". A saved or scheduled rule does not prove a distraction is currently blocked.",14,ui.muted))
+            val status=trustRow(box,"","")
+            val checked=ui.text("",14,ui.muted);box.addView(checked)
             ui.section(box,"Android access")
-            val permission=when(s.permission){
-                ProtectionPermission.GRANTED->"On in Android"
-                ProtectionPermission.DENIED->"Off in Android"
-                else->"Unverified"
-            }
-            trustRow(box,"Accessibility · $permission",when(s.permission){
-                ProtectionPermission.GRANTED->"Allows recognition of the selected app and supported visible controls. Service connection is separate."
-                ProtectionPermission.DENIED->"App boundaries cannot run without this permission. Your timer still works."
-                else->"Android access could not be verified. Do not rely on app boundaries."
-            }){
+            val access=trustRow(box,"",""){
                 dialog.dismiss()
                 if(!consented())disclosure()
                 else if(!Platform.openAccessibilitySettings(this))accessSettingsHelp()
             }
-            trustRow(box,"Service · "+when(s.connection){
-                ProtectionLink.LOADING->"Loading rules"
-                ProtectionLink.LOADED->"Connected"
-                ProtectionLink.FAILED->"Could not load rules"
-                ProtectionLink.DISCONNECTED->"Disconnected"
-                else->"Not seen"
-            },"Android's service listing: "+when(s.boundListed){true->"Listed";false->"Not listed";null->"Unverified"}+". Authorization, service connection and proven blocking are separate. Review Android settings if connection is missing.")
+            val service=trustRow(box,"","")
             trustRow(box,"Android App info","On vivo/Funtouch OS, per-app background options may vary. Permission on is not proof the service is connected. Review Android's own settings if protection keeps disconnecting."){
                 dialog.dismiss()
                 if(!runCatching{
                     startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,android.net.Uri.fromParts("package",packageName,null)));true
                 }.getOrDefault(false))notice("App info unavailable","Open Android Settings → Apps → ${build.label ?: "this app"} → App info. Options vary by phone. Keep Android recovery controls available.")
             }
-            val usage=when(s.usageAccess){true->"Available";false->"Unavailable";null->"Not verified by current rules"}
-            trustRow(box,"Usage Access · $usage","Optional for daily limits. Android's usage totals are estimates."){dialog.dismiss();usageDisclosure()}
+            val usage=trustRow(box,"","Optional for daily limits. Android's usage totals are estimates."){dialog.dismiss();usageDisclosure()}
             val quiet=trustRow(box,"Quiet notifications",""){dialog.dismiss();NotificationFocus.showControls(this) { refresh() }}
             bindQuiet={applyText(quiet.detail,NotificationFocus.settingsSummary(this))}
             bindQuiet()
@@ -544,19 +526,65 @@ class MainActivity : Activity() {
             })}
             bindAdmin()
             ui.section(box,"Rule evidence")
-            box.addView(ui.text(if(s.rulesKnown)"${s.enabledCount} enabled · ${s.dueCount} due by schedule · ${s.readyCount} ready · ${s.experimentalCount} experimental" else "Saved rule count is unverified",14,ui.ink,650))
+            val counts=ui.text("",14,ui.ink,650);box.addView(counts)
             ui.gap(box,5)
-            box.addView(ui.text(if(s.interventionCount>0)"A current in-app interruption is verified." else "No current interruption is verified. Rules may act only when reliable window evidence is available.",14,ui.muted))
-            val verified=s.verifiedAtMillis?.let(::timestamp)
-            box.addView(ui.text(if(verified==null)"Latest live intervention: not verified" else "Last confirmed intervention: $verified",14,ui.muted))
-            s.nextBoundaryMillis?.let{box.addView(ui.text("Next schedule or timer check: "+timestamp(it),14,ui.muted))}
-            val count=s.rules.size
-            s.rules.take(12).forEach{status->
-                // Do not display observed app content. These statuses describe saved rule IDs.
-                val name=rs?.firstOrNull{it.id==status.ruleId}?.let(::label)?:"Saved rule"
-                trustRow(box,"$name · ${status.headline}",status.detail)
+            val intervention=ui.text("",14,ui.muted);box.addView(intervention)
+            val latest=ui.text("",14,ui.muted);box.addView(latest)
+            val next=ui.text("",14,ui.muted);box.addView(next)
+            val ruleBox=ui.column();box.addView(ruleBox)
+            var ruleIds=emptyList<Long>()
+            var statusRows=emptyList<TrustRow>()
+            val overflow=ui.text("",13,ui.muted);box.addView(overflow)
+            // Re-read one coherent snapshot only on open, explicit Refresh, or returning here.
+            // Keep existing controls and accessibility targets when Android changes a grant.
+            bindProtection={
+                val revision=store.prefs.getLong(FocusStore.RULES_REVISION,0L)
+                val rs=runCatching{store.rules()}.getOrNull()
+                val s=protectionSnapshot(rs,revision)
+                applyStatus(status,s)
+                applyText(checked,"Checked locally: "+timestamp(System.currentTimeMillis())+". A saved or scheduled rule does not prove a distraction is currently blocked.")
+                val accessLabel=when(s.permission){
+                    ProtectionPermission.GRANTED->"On in Android"
+                    ProtectionPermission.DENIED->"Off in Android"
+                    else->"Unverified"
+                }
+                applyText(access.heading,"Accessibility · $accessLabel")
+                applyText(access.detail,when(s.permission){
+                    ProtectionPermission.GRANTED->"Allows recognition of the selected app and supported visible controls. Service connection is separate."
+                    ProtectionPermission.DENIED->"App boundaries cannot run without this permission. Your timer still works."
+                    else->"Android access could not be verified. Do not rely on app boundaries."
+                })
+                applyText(service.heading,"Service · "+when(s.connection){
+                    ProtectionLink.LOADING->"Loading rules"
+                    ProtectionLink.LOADED->"Connected"
+                    ProtectionLink.FAILED->"Could not load rules"
+                    ProtectionLink.DISCONNECTED->"Disconnected"
+                    else->"Not seen"
+                })
+                applyText(service.detail,"Android's service listing: "+when(s.boundListed){true->"Listed";false->"Not listed";null->"Unverified"}+". Authorization, service connection and proven blocking are separate. Review Android settings if connection is missing.")
+                applyText(usage.heading,"Usage Access · "+when(s.usageAccess){true->"Available";false->"Unavailable";null->"Not verified by current rules"})
+                applyText(counts,if(s.rulesKnown)"${s.enabledCount} enabled · ${s.dueCount} due by schedule · ${s.readyCount} ready · ${s.experimentalCount} experimental" else "Saved rule count is unverified")
+                applyText(intervention,if(s.interventionCount>0)"A current in-app interruption is verified." else "No current interruption is verified. Rules may act only when reliable window evidence is available.")
+                applyText(latest,s.verifiedAtMillis?.let{"Last confirmed intervention: "+timestamp(it)} ?: "Latest live intervention: not verified")
+                next.visibility=if(s.nextBoundaryMillis!=null)View.VISIBLE else View.GONE
+                s.nextBoundaryMillis?.let{applyText(next,"Next schedule or timer check: "+timestamp(it))}
+                val visible=s.rules.take(12)
+                val ids=visible.map{it.ruleId}
+                if(ids!=ruleIds){
+                    ruleBox.removeAllViews()
+                    statusRows=ids.map{trustRow(ruleBox,"","")}
+                    ruleIds=ids
+                }
+                visible.forEachIndexed{i,item->
+                    val name=rs?.firstOrNull{it.id==item.ruleId}?.let(::label)?:"Saved rule"
+                    applyText(statusRows[i].heading,"$name · ${item.headline}")
+                    applyText(statusRows[i].detail,item.detail)
+                }
+                val count=s.rules.size
+                overflow.visibility=if(count>12)View.VISIBLE else View.GONE
+                if(count>12)applyText(overflow,"Showing 12 of $count rule statuses. Open Rules for the rest.")
             }
-            if(count>12)box.addView(ui.text("Showing 12 of $count rule statuses. Open Rules for the rest.",13,ui.muted))
+            bindProtection()
             ui.section(box,"Optional blocking test")
             box.addView(ui.text(build.description,14,ui.muted))
             val row=trustRow(box,"","")

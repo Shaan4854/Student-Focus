@@ -1,0 +1,16 @@
+Seven distinct return-to-diagnostics journeys run per API/locale cell, not 28 independent features. R46 8/28 → R47 28/28; five stale-report cases fixed in each cell. Retained R36 and R39 results not counted as new features.
+base-en/api-30: 2/7
+base-en/api-35: 2/7
+base-hi/api-30: 2/7
+base-hi/api-35: 2/7
+final-en/api-30: 7/7
+final-en/api-35: 7/7
+final-hi/api-30: 7/7
+final-hi/api-35: 7/7
+regression36/api-30: 5/5
+regression36/api-35: 5/5
+regression39/api-30: 7/7
+regression39/api-35: 7/7
+Python: 95 passed, 1 optional skip. Physical/retail/blocking-efficiency acceptance pending.
+R46 unsigned SHA256: 8599d2977b6b995a27f139aada6e5000ef2b3aecfedca234af743dac079ffb24
+R47 unsigned SHA256: 55977a71af7179488ed56892cea4e9f7a08bfe020b37f1654aff615b64e2cdc1
