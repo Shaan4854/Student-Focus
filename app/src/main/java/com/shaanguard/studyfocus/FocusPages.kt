@@ -623,7 +623,7 @@ object FocusPages {
         override fun onWindowFocusChanged(hasWindowFocus:Boolean){super.onWindowFocusChanged(hasWindowFocus);if(!hasWindowFocus&&visibleNow)leaving?.invoke();reschedule()}
         override fun onDetachedFromWindow(){removeCallbacks(pulse);if(visibleNow)leaving?.invoke();visibleNow=false;super.onDetachedFromWindow()}
     }
-    private fun segmented(u:UiKit, labels:List<String>, initial:Int, choose:(Int)->Unit):LinearLayout{
+    private fun segmented(u:UiKit, labels:List<String>, initial:Int, bindSelection:(((Int)->Unit)->Unit)?=null, choose:(Int)->Unit):LinearLayout{
         val row=u.horizontal();u.pad(row,3,3);row.background=u.box(u.surface,u.skinRound,u.line)
         val buttons=mutableListOf<TextView>();var selected=initial
         fun paint(){
@@ -638,7 +638,11 @@ object FocusPages {
                 u.pad(this,4,9);isFocusable=true;setOnClickListener{u.tactile(this);selected=i;paint();choose(i)}
             }
             row.addView(b,LinearLayout.LayoutParams(0,H,1f));buttons.add(b)
-        };paint();return row
+        };paint()
+        // Synchronizing a retained choice is presentation only: do not fire choose(), write
+        // preferences, trigger haptics, or imitate an extra user tap.
+        bindSelection?.invoke{index->if(index in labels.indices && selected!=index){selected=index;paint()}}
+        return row
     }
     private fun panel(u:UiKit)=u.column().apply{u.material(this,u.surface,u.skinRound,u.line,specular=.66f,grain=.44f);u.pad(this,15,14)}
     private fun buttonRow(u:UiKit,vararg buttons:View):LinearLayout=u.horizontal().apply{
@@ -830,6 +834,7 @@ object FocusPages {
             }
         }else{
             lateinit var redraw:(Boolean)->Unit
+            var syncModeSelection:((Int)->Unit)?=null
             val modeButton=u.action("Choose timer mode",false){}
             fun selectMode(m:String){
                 draft=StudyLaunchPlan.normalized(m,draft.subject,draft.work,draft.rest,draft.rounds)
@@ -842,7 +847,7 @@ object FocusPages {
                         selectMode(modes[i]);d.dismiss()
                     }.setNegativeButton("Cancel",null).show()
                 }
-            }else body.addView(segmented(u,modes.toList(),modes.indexOf(draft.mode)){i->selectMode(modes[i])})
+            }else body.addView(segmented(u,modes.toList(),modes.indexOf(draft.mode),{syncModeSelection=it}){i->selectMode(modes[i])})
             u.gap(body,6)
             val subjectBtn=u.action("",false){
                 chooseSubject(a,draft.subject){name->draft=draft.withSubject(name);redraw(false);saveLaunchDraft(a,draft)}
@@ -876,7 +881,7 @@ object FocusPages {
             body.addView(customBtn);u.gap(body,5);body.addView(protection)
             // Start is always for the displayed draft. A different saved setup is
             // offered separately, and always launches the exact configuration shown.
-            val recent=StudyLaunchPlan.lastStarted(prefs.all)
+            var recent=StudyLaunchPlan.lastStarted(prefs.all)
             val repeatLast=u.action("",false){
                 val plan=recent ?: return@action
                 if(startConfigured(a,plan))a.refreshTop()
@@ -908,7 +913,7 @@ object FocusPages {
                 customBtn.text=if(mode=="Pomodoro")"Edit timing · $work/$rest × $rounds" else "Edit exact minutes · $work"
                 customBtn.visibility=if(isStopwatch)View.GONE else View.VISIBLE
                 primary.text=draft.startLabel()
-                repeatLast.visibility=if(recent!=null&&!recent.sameSession(draft))View.VISIBLE else View.GONE
+                repeatLast.visibility=if(recent?.sameSession(draft)==false)View.VISIBLE else View.GONE
                 repeatLast.text=recent?.let{"Repeat last · ${it.subject}\n${it.configurationLabel()}"}?:""
 
             }
@@ -926,6 +931,7 @@ object FocusPages {
                     val b=if(mode=="Pomodoro")fields[1].text.toString().toIntOrNull()else draft.rest
                     val n=if(mode=="Pomodoro")fields[2].text.toString().toIntOrNull()else draft.rounds
                     when{
+                        mode!=draft.mode->{dialog.dismiss();notice(a,"Timer mode changed. Reopen timing to edit the current mode.")}
                         w==null||w !in 1..180->fields[0].error="Enter 1–180"
                         b==null||b !in 1..30->fields[1].error="Enter 1–30"
                         n==null||n !in 1..8->fields[2].error="Enter 1–8"
@@ -935,6 +941,14 @@ object FocusPages {
                 }};dialog.show()
             }
             redraw(false);showStatus(null)
+            a.onLaunchDraftReturn={
+                val stored=prefs.all
+                val saved=StudyLaunchPlan.draft(stored)
+                val last=StudyLaunchPlan.lastStarted(stored)
+                if(saved!=draft || last!=recent){
+                    draft=saved;recent=last;syncModeSelection?.invoke(modes.indexOf(saved.mode));redraw(false)
+                }
+            }
             a.bindLivePageRefresh{
                 val result=runCatching{SessionStore.snapshot(a)}
                 val current=result.getOrNull()

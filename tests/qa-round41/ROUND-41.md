@@ -1,0 +1,33 @@
+# Round 41: Starting the subject you actually chose
+
+**Reproduction.** Leave Today showing Vectors, 25 minutes. In a second instance of the app's Activity, use Focus to choose रेखीय बीजगणित and 45 minutes. Return to the original, still-retained Activity. In R40 it displayed Vectors/25 and its ordinary Start button actually inserted a Vectors/25 row into the local live-session database. It could overwrite the newer saved setup as part of a successful start. The corresponding Focus setup also kept its old timer mode and repeat-last action; confirming an older open Countdown timing dialog could undo a subsequent Pomodoro selection. This is a returning-window error, not missing study history or a general failure of the timer.
+
+**Candidate.** On return to an existing Today or inactive Focus page, re-read the current saved configuration once. Focus also re-reads the last configuration recorded by a successful start, separately from the next draft. Update existing controls and mode selection without simulating a tap, replacing the page, or dismissing a subject draft. Keep the latest duration when the student explicitly applies that draft. An open timing form for a different *mode* is no longer valid: decline its Apply, explain and leave the new mode intact. Live-session identity and completed history still come from the ledger. No polling, extra background callback, schema migration, permissions, telemetry, network, data deletion or repeated writes on resume.
+
+**Why not rebuild on every resume?** It is more work and could discard the open form and accessibility focus. Checking only at Start would leave the visible label stale or start something different from what was displayed. A new database-level subject table with global rename is unnecessary and would incorrectly merge unrelated labels. Exam subjects, timetable labels, next launch configuration, an in-progress session and already-finished journal entries are separate concepts in the existing app.
+
+## What was tested
+
+Two MainActivity controllers share the same application, actual SharedPreferences and native SQLite file **within** each test. An old Activity receives pause/stop, the second runs the real editor, and the first gets restart/start/resume. The same source of test inputs is executed against each pinned build. A second read-only SQLite connection inspects what was really written. Tests also use actual app SQL/API to seed a completed prior session where the goal is history/return behavior, not retesting the End dialog. Control presses are framework View actions, not physical finger input. No global subject rename/delete is assumed.
+
+| Journey | Expected |
+|---|---|
+| Return to Today with a different subject and duration | The same primary Button remains, announces the new values and shows the new subject. |
+| Quick Start after both values change | Exactly one live row, with the new subject and 45 minutes. |
+| Only duration changes | The unchanged subject starts with the new 15 minutes. |
+| Cancel a draft change in the other Activity | Start retains the original subject and duration. |
+| Return with an open, uncommitted subject editor | Its draft survives; explicit Apply changes subject without reverting the newer duration. |
+| A session is still running on return | Open session uses the existing live identity without duplication. |
+| A session for the previous subject was completed | Its journal identity/subject remain unchanged; the next live row uses the new subject. |
+| Rename an exam with the same label as a weekly slot and a finished session | A stale exam Start cannot create a row; current exam uses its new subject. Weekly and history retain original labels. |
+| Return to a Focus setup whose mode and subject were changed | Selected segment, visible subject and next saved session agree. |
+| Last completed setup differs from the newer draft | Repeat last creates a fresh ID with the actual prior subject and timing. |
+| Confirm an old timing form after an external mode change | Do not revert Pomodoro to Countdown or overwrite the newer subject. |
+
+**Limits.** The second Activity and return sequence were driven explicitly. The tests do not establish how often a retail launcher produces this sequence. They do not exercise simultaneous/resumed multi-window edits, a physical keyboard, OEM task management, TalkBack, physical power consumption, or real app blocking. Hindi/English refer to Android resource configurations; not a claim of complete translation. An initial exploratory test retained the app's singleton database helper while the test framework changed per-method directories; those exploratory database-open errors were harness errors. They are excluded from the matched runs, which reset fixture singleton handles before a journey but never between its two Activities. An inaccessible app on a handset, a missing Accessibility grant or broken retail Shorts/Reels detection would be a separate issue.
+
+**Replay.** Use the R40 source ZIP with SHA-256 c91dd828bcf164159516bf376532a44920664e66958b9da4e21f62069033d3b5 and the R41 source. Run tools/compile-only.sh separately on each with the same pinned toolchain; set FOCUS_QA_COMPILE_DIR to the corresponding output, FOCUS_TOOLCHAIN to the Android35/Kotlin directory and FOCUS_ROBO_QA_HOME to the pinned Robolectric 4.15.1 runtime described in R11. Run the **R41** tests/qa-round41/run-framework.sh with FOCUS_QA_LOCALE=en-rUS and hi-rIN, each with a new absolute FOCUS_QA_OUTPUT_DIR. Compare both SDK outputs. No signing or personal data required.
+
+**Rollback.** Restore FocusPages.kt and MainActivity.kt from R40 and remove only tests/qa-round41 if rolling back all round-specific files. No uninstall, database rollback, app-data clearing, re-granting permissions or signature change. This is a source candidate, not a signed release or phone installation.
+
+**Matched results.** R40 passed 3/11 on each of the four API/locale combinations; R41 passed 11/11 on each (12/44 → 44/44). Eight failing methods reflected stale launch configuration, not eight unrelated features. The unchanged negative/identity controls were cancelled edits, preserving an active session, and renaming an exam without changing its same-named weekly slot or history. Historical tests: R21 planner editor/withdrawal 34/34 (en-US) and R13 calendar/stale suggestions 12/12 (hi-IN), across both APIs. Pure-host regressions: 3,982 launch-plan assertions, 2,125 planned-time checks, 31 preset/overlap contracts. Each exact build passed packaged-platform, alignment and ZIP checks. R40 reproduced its prior unsigned APK SHA-256; R41 unsigned SHA-256 is in matched-results.txt. No APK was signed or distributed.

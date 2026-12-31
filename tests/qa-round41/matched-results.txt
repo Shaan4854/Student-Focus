@@ -1,0 +1,18 @@
+matched-base-en API30: 3/11. Raw JUnit log SHA256 14eb56b107f51711f27185d676e5ef0a48f72a8b934e91a8b5132ab45930525d
+matched-base-en API35: 3/11. Raw JUnit log SHA256 18c948ff3b6093e8d49d08c82cfce52e3c1024cd3b83c8685a688c1411e77eb9
+matched-base-hi API30: 3/11. Raw JUnit log SHA256 94382fd7206dd27dad3242614333b7013b19978155953d8b745d8bd3f0fb87c7
+matched-base-hi API35: 3/11. Raw JUnit log SHA256 245f085b02a2ebdff8d6173cbb3bd3327dff5a79d88b4c43159e14b05b4e39aa
+final-en API30: 11/11. Raw JUnit log SHA256 00f9b24f6d0fcc5ace1cffb1fc08f52717454ecc8f2884c4f15e0451d6ca061e
+final-en API35: 11/11. Raw JUnit log SHA256 a68e0879ca15c2080a4820396495ee97dad0cfb3be0087132cd6f6bf3372cd79
+final-hi API30: 11/11. Raw JUnit log SHA256 34ae9c42af21f8a46a4b00c98db16b6bcad0c53abeabaf68da8ce5f17e579679
+final-hi API35: 11/11. Raw JUnit log SHA256 7b0c22dcb2b1e7cf7a4b674ffb695fc78ea5345f148a6b7e4cfea0cd5364cddd
+old21-en API30: 17/17. Raw JUnit log SHA256 9f1d70d4bf5bdd71e656bccbc176022921041b5a456a576cc01dd52b6a5fcc9e
+old21-en API35: 17/17. Raw JUnit log SHA256 96204a7c2156be43a373309d5f36721631dd984de30d7e05ed52d8c6403dd8f9
+old13-hi API30: 6/6. Raw JUnit log SHA256 5252fa58a6e2ceec52fb027986b1c8519b82d3c8e947442535f3c416f9572e7c
+old13-hi API35: 6/6. Raw JUnit log SHA256 4d2bd9df355f86d370754f20874749dbad989068c2193263b00b3b9646e8d80f
+build40 internal unsigned ZIP SHA256 dec3b7866dda5e330171cb35d3fa49080aefcf56ded8f9410d994a05cb0119bd
+build41 internal unsigned ZIP SHA256 47b31bc1a2a79d2b229a23925236b997401c2602ca1cadd37c7da4f0b3460369
+
+Study launch: 3982 assertions passed
+PASS 2125 checks; 2,100 independent nominal-week occupancy comparisons, explicit collisions/overnight/limits/DST nominal cases.
+PASS 31 boundary preset and planner overlap contracts

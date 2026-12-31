@@ -49,6 +49,9 @@ class MainActivity : Activity() {
     private var liveBoundary:Long?=null
     // Only the visible diagnostics dialog owns this one-shot-on-resume binding.
     private var onDiagnosticReturn:(()->Unit)?=null
+    // A different Activity may edit the saved launch setup while this one is stopped.
+    // Reconcile only when returning to an existing launch surface, not at timer ticks.
+    internal var onLaunchDraftReturn:(()->Unit)?=null
     private var protectionSubscription:AutoCloseable?=null
     private var scaleListening=false
     private var explicitThemeRequest=false
@@ -154,6 +157,7 @@ class MainActivity : Activity() {
             }
         }
         clockListening=runCatching{if(Build.VERSION.SDK_INT>=33)registerReceiver(clockChange,filter,Context.RECEIVER_NOT_EXPORTED) else registerReceiver(clockChange,filter);true}.getOrDefault(false)
+        if(started)onLaunchDraftReturn?.invoke()
         if(started||livePageRefresh!=null)refreshLivePage(forceUnbound=started)else scheduleLiveBoundary()
         started=true
         onDiagnosticReturn?.invoke()
@@ -185,7 +189,7 @@ class MainActivity : Activity() {
         super.onTrimMemory(level)
         if(level>=android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW)SceneCache.trim()
     }
-    override fun onDestroy(){onDiagnosticReturn=null;onPlannerCalendarEvent=null;protectionSubscription?.close();protectionSubscription=null;main.removeCallbacks(repaint);main.removeCallbacks(boundaryRepaint);if(::ui.isInitialized)ui.motion.stopAll();workers.shutdownNow();super.onDestroy()}
+    override fun onDestroy(){onLaunchDraftReturn=null;onDiagnosticReturn=null;onPlannerCalendarEvent=null;protectionSubscription?.close();protectionSubscription=null;main.removeCallbacks(repaint);main.removeCallbacks(boundaryRepaint);if(::ui.isInitialized)ui.motion.stopAll();workers.shutdownNow();super.onDestroy()}
     override fun onBackPressed(){if(tab!="today")navigate("today") else super.onBackPressed()}
     @Deprecated("Framework delegate")
     override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?){
@@ -360,7 +364,7 @@ class MainActivity : Activity() {
         if(isFinishing||isDestroyed)return
         rememberScroll();ensureShell()
         val entering=tabChanged
-        tabChanged=false;livePageRefresh=null;rulesNeedRebind=null;liveBoundary=null;onPlannerCalendarEvent=null
+        tabChanged=false;livePageRefresh=null;onLaunchDraftReturn=null;rulesNeedRebind=null;liveBoundary=null;onPlannerCalendarEvent=null
         // Detach previous page before reading new prefs (e.g. final volume on hide).
         // Nav focus and shell identity are unaffected by this data rebind.
         surface.removeAllViews()
@@ -706,6 +710,7 @@ class MainActivity : Activity() {
             }
         }
         renderDraft={updateDraftViews()}
+        onLaunchDraftReturn={draft=StudyLaunchPlan.draft(prefs.all)}
         fun update():Long?{
             val now=ZonedDateTime.now();val wall=now.toInstant().toEpochMilli()
             val read=runCatching{SessionStore.snapshot(this)}
