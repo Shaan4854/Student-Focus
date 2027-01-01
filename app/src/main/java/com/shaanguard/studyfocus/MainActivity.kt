@@ -1024,7 +1024,9 @@ class MainActivity : Activity() {
         // opens a modal, the covered editor must not commit the second click's stale draft.
         lateinit var d:AlertDialog
         var child:AlertDialog?=null
-        fun editorReady() = activeRuleEditor===d && d.isShowing && child?.isShowing!=true && !isFinishing && !isDestroyed
+        fun ownsDraft() = resumed && activeRuleEditor===d && d.isShowing && !isFinishing && !isDestroyed
+        fun editorReady() = ownsDraft() && child?.isShowing!=true
+        fun ownsChild(dialog:AlertDialog) = ownsDraft() && child===dialog && dialog.isShowing
         val usageButton=ui.action("Optional · Usage Access",false){if(editorReady())child=usageDisclosure()}
         body.addView(usageButton)
         var updatePreview:()->Unit={}
@@ -1140,13 +1142,16 @@ class MainActivity : Activity() {
             var draft=days
             val dd=AlertDialog.Builder(this).setTitle("Active days").setMultiChoiceItems(arrayOf("Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"),BooleanArray(7){days and (1 shl it)!=0}){_,i,isOn->draft=if(isOn)draft or (1 shl i) else draft and (1 shl i).inv()}
                 .setNegativeButton("Cancel",null).setPositiveButton("Apply",null).create()
-            child=dd;dd.show();dd.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener{if(draft==0)toast("Choose at least one day.")else{days=draft;dayButton.text="Days · "+humanDays(days);updatePreview();dd.dismiss()}}
+            child=dd;dd.show();dd.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener applyDays@{if(!ownsChild(dd))return@applyDays;if(draft==0)toast("Choose at least one day.")else{days=draft;dayButton.text="Days · "+humanDays(days);updatePreview();dd.dismiss()}}
         };ui.gap(body,8);body.addView(dayButton)
         templateButton.setOnClickListener{
             if(!editorReady())return@setOnClickListener
             val choices=BoundaryPresets.templates
             child=AlertDialog.Builder(this).setTitle("Change this draft schedule")
-                .setItems(choices.map{it.title+" · "+it.draft.summary(humanDays(it.draft.days),stamp)}.toTypedArray()){_,i->
+                .setItems(choices.map{it.title+" · "+it.draft.summary(humanDays(it.draft.days),stamp)}.toTypedArray()){dialog,i->
+                    // A list selection may arrive after Cancel or after another child opens.
+                    // Only the current foreground chooser may change the retained draft.
+                    if(dialog !is AlertDialog || !ownsChild(dialog))return@setItems
                     // Edit only local controls; never save a rule or change Android access.
                     val choice=choices[i].draft
                     start=choice.start;end=choice.end;days=choice.days

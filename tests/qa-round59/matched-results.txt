@@ -1,0 +1,19 @@
+R58 deployed source branch commit 7449da92ca02df3e8b4a077d7d084fad617f09ca; Git tree 68a988a7ab2431b29ad5225dcdbb94c223586f0e (664 files).
+Parent input SHA256: 8f4bf5e9af1e57a44d75787cf848e74956e97e4de9fb9bd4011633f3b221b1dd
+Matched production builds, genuine native Android widgets / SQLite in Robolectric 4.15.1, simulated foreground, schedule actions, native Android Rules dialogs, stored rules and a foreground app fixture.
+API 30 en: R58 3/7; R59 7/7.
+API 35 en: R58 3/7; R59 7/7.
+API 30 hi: R58 3/7; R59 7/7.
+API 35 hi: R58 3/7; R59 7/7.
+R58 failing scenarios by API/locale: [['retiredChildCannotReplaceNewDaySelection', 'stoppedEditorCannotPersistScheduleUntilResumed', 'withdrawnDayApplyCannotExtendBlockIntoThursday', 'withdrawnPresetCannotReplaceWednesdayWithEveryDay'], ['retiredChildCannotReplaceNewDaySelection', 'stoppedEditorCannotPersistScheduleUntilResumed', 'withdrawnDayApplyCannotExtendBlockIntoThursday', 'withdrawnPresetCannotReplaceWednesdayWithEveryDay'], ['retiredChildCannotReplaceNewDaySelection', 'stoppedEditorCannotPersistScheduleUntilResumed', 'withdrawnDayApplyCannotExtendBlockIntoThursday', 'withdrawnPresetCannotReplaceWednesdayWithEveryDay'], ['retiredChildCannotReplaceNewDaySelection', 'stoppedEditorCannotPersistScheduleUntilResumed', 'withdrawnDayApplyCannotExtendBlockIntoThursday', 'withdrawnPresetCannotReplaceWednesdayWithEveryDay']]
+Four API/locale configurations × 7 distinct cases: 12/28 before; 28/28 after.
+Retained R56 API 30 en-US: 7/7.
+Retained R56 API 35 en-US: 7/7.
+Retained R58 API 30 en-US: 7/7.
+Retained R58 API 35 en-US: 7/7.
+Python discovery R58 and R59: 95 passed + 1 optional reference comparison skipped on each. With exact parent provided separately, guard/theme isolation 6/6.
+presets: PASS 31 boundary preset and planner overlap contracts
+core: PASS 258 checks (160 deterministic schedule-oracle cases; policy, DST, usage, privacy-safe edge fixtures).
+Exact compile-only unsigned internal R58 APK SHA256: 3f1604ecf112271bcd246d28f69c0bce2b394fcc9d4c39d943eddf76911ae183; alignment, ZIP and manifest checks passed.
+Exact compile-only unsigned internal R59 APK SHA256: 29ec5d02f7bc3a9596897042035704fe8b1d288272674a302aa8634b9091ce79; alignment, ZIP and manifest checks passed.
+No physical/on-device test, signing, installation, performance or battery result.
