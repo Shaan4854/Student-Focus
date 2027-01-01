@@ -1595,26 +1595,37 @@ object FocusPages {
         })
         return scroll
     }
+    // Document providers may hand independent write offsets to two opens of one document.
+    // An Activity can be recreated mid-write; retain only the exact URIs of active writers.
+    private val writingArchives=java.util.concurrent.ConcurrentHashMap.newKeySet<android.net.Uri>()
     fun finishExport(a:MainActivity,requestCode:Int,resultCode:Int,data:Intent?):Boolean {
         if(requestCode!=EXPORT_REQUEST)return false
         val uri=data?.data
         if(resultCode!=Activity.RESULT_OK||uri==null)return true
         if(uri.scheme!="content"){notice(a,"Choose a file via Android’s document picker.");return true}
         val ctx=a.applicationContext
-        Thread({
-            val exported=runCatching{
+        if(!writingArchives.add(uri)){
+            notice(a,"An export to this file is already in progress. Wait for it to finish, or choose another file.")
+            return true
+        }
+        val writer=Runnable {
+            val exported=try{runCatching{
                 val archive=SessionStore.exportRecords(ctx)
                 val bytes=archive.json.toByteArray(Charsets.UTF_8)
                 val stream=ctx.contentResolver.openOutputStream(uri,"wt")?:error("No output stream")
                 stream.use{it.write(bytes);it.flush()}
                 archive
-            }.getOrNull()
+            }.getOrNull()}finally{writingArchives.remove(uri)}
             Handler(Looper.getMainLooper()).post{Toast.makeText(ctx,when{
                 exported==null->"Export failed. Choose another location and try again."
                 exported.hasWarnings->"Study records exported with warnings. Check the saved file."
                 else->"Study records exported."
             },Toast.LENGTH_LONG).show()}
-        },"focus-record-export").start()
+        }
+        try{Thread(writer,"focus-record-export").start()}catch(e:RuntimeException){
+            writingArchives.remove(uri)
+            notice(a,"Export failed. Choose another location and try again.")
+        }
         return true
     }
 }

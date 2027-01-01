@@ -1,0 +1,20 @@
+R61 deployed source branch commit a86bb64cf530ebf5fa7965caa06219d36e22fc9d; Git tree d2b5463c1461dee1bbbc3fbffad797c4f39cbeb6 (676 files).
+Parent input SHA256: a8bbb2d47f23486214abfa93786f3d5bf057899094b2c773f1cd5ddcda7e054b
+Matched production builds, real MainActivity, export button, Activity result callback, archive serialization and native SQLite in Robolectric; external document picker/result delivery and controlled provider bytes simulated.
+API 30 en: R61 5/7; R62 7/7.
+API 35 en: R61 5/7; R62 7/7.
+API 30 hi: R61 5/7; R62 7/7.
+API 35 hi: R61 5/7; R62 7/7.
+R61 failing scenarios by API/locale: [['recreatedActivityCannotStartSecondWriterForSameFile', 'sameFileCannotHaveTwoWriters'], ['recreatedActivityCannotStartSecondWriterForSameFile', 'sameFileCannotHaveTwoWriters'], ['recreatedActivityCannotStartSecondWriterForSameFile', 'sameFileCannotHaveTwoWriters'], ['recreatedActivityCannotStartSecondWriterForSameFile', 'sameFileCannotHaveTwoWriters']]
+Four API/locale configurations × 7 distinct cases: 20/28 before; 28/28 after.
+Retained R54 API 30 en-US: 7/7.
+Retained R54 API 35 en-US: 7/7.
+Retained R32 API 30 en-US: 8/8.
+Retained R32 API 35 en-US: 8/8.
+Python discovery R61 and R62: 95 passed + 1 optional reference comparison skipped on each. With exact parent provided separately, guard/theme isolation 6/6.
+clock: FOCUS CLOCK PASS: 8908 actual Kotlin checks
+core: PASS 258 checks (160 deterministic schedule-oracle cases; policy, DST, usage, privacy-safe edge fixtures).
+storage: SESSION STORE ADVERSARIAL PASS: 104 assertions using actual Kotlin entry points + host SQLite
+Exact compile-only unsigned internal R61 APK SHA256: 29ec5d02f7bc3a9596897042035704fe8b1d288272674a302aa8634b9091ce79; alignment, ZIP and manifest checks passed.
+Exact compile-only unsigned internal R62 APK SHA256: 1dbe91642819713d999e03beae66854883e385a6618eea91c404936311517ff8; alignment, ZIP and manifest checks passed.
+No physical/on-device test, signing, installation, performance or battery result.
