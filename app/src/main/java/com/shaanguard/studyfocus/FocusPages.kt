@@ -1252,18 +1252,9 @@ object FocusPages {
         }
 
     }
-    /** A weekly slot has clock minutes, not an instant or a time zone. UTC is
-     * only a formatting coordinate: neither travel nor a DST gap moves this slot. */
-    private fun weeklyWallClock(c:Context):(Int)->String {
-        val format=android.text.format.DateFormat.getTimeFormat(c).apply{
-            timeZone=java.util.TimeZone.getTimeZone("UTC")
-        }
-        return { minute->format.format(java.util.Date(minute*60_000L)) }
-    }
-
     private fun editWeeklySlot(a:MainActivity,u:UiKit,p:WeeklyBlock?,selected:Int){
         val names=(1..7).map{java.time.DayOfWeek.of(it).getDisplayName(java.time.format.TextStyle.FULL,Locale.getDefault())}.toTypedArray()
-        val time=weeklyWallClock(a)
+        val time=wallMinuteFormatter(a)
         var day=p?.weekday?:selected
         var minute=p?.atMinute?:16*60
         val form=u.column();form.setBackgroundColor(u.paper);u.pad(form,20,12)
@@ -1321,7 +1312,7 @@ object FocusPages {
     private fun addTimetable(a:MainActivity,u:UiKit,body:LinearLayout,idle:Boolean) {
         val days=(1..7).map{java.time.DayOfWeek.of(it).getDisplayName(java.time.format.TextStyle.FULL,Locale.getDefault())}
         val shortDays=(1..7).map{java.time.DayOfWeek.of(it).getDisplayName(java.time.format.TextStyle.SHORT,Locale.getDefault())}
-        val time=weeklyWallClock(a)
+        val time=wallMinuteFormatter(a)
         val prefs=FocusStore.get(a).prefs
         var selected=prefs.getInt("focus_plan_day",LocalDate.now().dayOfWeek.value).coerceIn(1,7)
         val all=SessionStore.timetable(a)

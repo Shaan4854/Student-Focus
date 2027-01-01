@@ -1,0 +1,15 @@
+# Rules: overnight windows and a withdrawn clock picker
+
+Rules used the locale's default clock format, not the 12/24-hour setting read by the native time picker. A Wednesday window at 23:58 to 00:04 could therefore look different in the editor, list and Android time-picker convention, despite storage being correct.
+
+Separately, a native positive button can post its confirmation to the main looper. In a controlled host reproduction, dispatching a retained positive-button action after cancellation (ordered explicitly with the main Handler) did not withdraw its change. The parent editor remained open; only after its explicit Save did the saved start time change from 19:13 to 22:58. This is a synthetic callback-order regression, not a claim about how often people reproduce this with touch.
+
+## Source and decisions
+- Share one wall-minute formatter factory between the weekly Planner and Rules. It reads Android’s current format for a newly bound list, preset chooser or editor. Reuse the resulting formatter within that owner; no per-row clock lookup or globally cached formatter. UTC is only an encoding coordinate for a daily minute, not a converted instant or a rule’s enforcement timezone. Opening/rebuilding views samples the current device preference; no monitoring while an editor is already open.
+- Before applying a native clock selection, verify that the owner Activity is resumed, the expected editor still owns the draft, and the actual picker widget belongs to the current showing dialog. A withdrawn confirmation cannot silently change a draft that gets saved later. Do not erase draft values or write at picker confirmation. Days/limits, timezone boundary calculations, schema, permissions, service, settings access and recovery stay unchanged.
+- No app reinstall, account, scanner, background timer, extra permission or permanent enforcement mechanism. To revert, use the preceding R57 candidate. There is no migration or user-data rollback.
+
+## Verification
+Run the exact candidate compile-only target. Set FOCUS_TOOLCHAIN, FOCUS_QA_COMPILE_DIR, FOCUS_ROBO_QA_HOME, and a fresh FOCUS_QA_OUTPUT_DIR, then run tests/qa-round58/run-framework.sh with FOCUS_QA_LOCALE=en-rUS or hi-rIN. Scenarios use the real Android Activity dialogs, SQLite rule store, native views/picker in Robolectric, a synthetic installed app and deterministic clocks; no physical phone or retail-app evidence. The fake launcher is a fixture, not installed third-party software.
+
+Seven distinct cases cover overnight row and next-day marker, evening/midnight picker and preview, explicit 12-hour noon, changing preferences then opening an editor, all-day off-window storage, a withdrawn queued OK, and equal endpoints rejected without modifying the saved rule. Exact-label matching includes locale punctuation and spacing, so not all baseline discrepancies indicate a different hour. Retained R40 covers actual schedule boundary/voluntary pause behavior in the simulated service; R57 covers the Planner's display after extracting the helper. No signing, energy, TalkBack, phone latency or device-specific behavior is claimed.

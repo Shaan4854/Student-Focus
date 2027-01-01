@@ -19,7 +19,6 @@ import android.view.*
 import android.view.inputmethod.InputMethodManager
 import android.widget.*
 import java.time.*
-import java.time.format.DateTimeFormatter
 import java.util.Locale
 import java.util.concurrent.Executors
 
@@ -450,8 +449,6 @@ class MainActivity : Activity() {
         }
         if(summary.isNotBlank()){ui.gap(c,3);c.addView(ui.text(summary,15,ui.muted))};ui.gap(c,11)
     }
-    private fun stamp(t:LocalTime)=t.format(DateTimeFormatter.ofLocalizedTime(java.time.format.FormatStyle.SHORT))
-    private fun stamp(minute:Int)=stamp(LocalTime.of(minute/60,minute%60))
     private fun humanDays(mask:Int):String=when(mask){127->"Every day";31->"Mon–Fri";96->"Sat–Sun";else->listOf("Mon","Tue","Wed","Thu","Fri","Sat","Sun").filterIndexed{i,_->mask and (1 shl i)!=0}.joinToString(", ")}
     private fun label(r:Rule)=r.label.ifBlank{r.packageName}
     private fun pauseUntil(now:Long=System.currentTimeMillis())=GuardPause.until(this,store.prefs,now)
@@ -838,7 +835,7 @@ class MainActivity : Activity() {
         return ui.scroll(c)
     }
 
-    private fun ruleSummary(r:Rule):String{
+    private fun ruleSummary(r:Rule,stamp:(Int)->String):String{
         if(r.mode !in setOf("BLOCK","LIMIT","DELAY")&&ContentRules.choices(r.packageName).none{it.first==r.mode})
             return "Unavailable in this build · tap to manage"
         val type=when(r.mode){"BLOCK"->"Block";"LIMIT"->"Daily limit · ${r.minutes} min";"DELAY"->"Opening delay · ${r.delaySeconds} sec";"SHORTS"->"YouTube Shorts · experimental";else->ContentRules.choices(r.packageName).firstOrNull{it.first==r.mode}?.second?.plus(" · experimental")?:r.mode}
@@ -864,10 +861,11 @@ class MainActivity : Activity() {
         cover.addView(ui.action("Choose a schedule preset",false){chooseBoundaryTemplate()})
         c.addView(cover);ui.gap(c,7)
         if(!localConsent)c.addView(ui.action("Set up protection (optional)",false){disclosure()})
+        val stamp=wallMinuteFormatter(this)
         val visibleRows=mutableListOf<Pair<Rule,TrustRow>>()
         fun rowText(r:Rule,s:ProtectionSnapshot):String {
             val rs=s.rule(r.id)
-            return ruleSummary(r)+"\n"+(rs?.let{it.headline+" · "+it.detail}?:"Rule state unverified")
+            return ruleSummary(r,stamp)+"\n"+(rs?.let{it.headline+" · "+it.detail}?:"Rule state unverified")
         }
         if(loaded==null){
             ui.section(c,"Your rules")
@@ -915,9 +913,10 @@ class MainActivity : Activity() {
         return ui.scroll(c)
     }
     private fun chooseBoundaryTemplate(){
+        val stamp=wallMinuteFormatter(this)
         val choices=BoundaryPresets.templates
         AlertDialog.Builder(this).setTitle("Choose an editable starting point")
-            .setItems(choices.map{it.title+" · "+it.draft.summary(humanDays(it.draft.days),::stamp)}.toTypedArray()){_,i->
+            .setItems(choices.map{it.title+" · "+it.draft.summary(humanDays(it.draft.days),stamp)}.toTypedArray()){_,i->
                 appPicker("BLOCK",choices[i])
             }.setNegativeButton("Cancel",null).show()
     }
@@ -1004,6 +1003,7 @@ class MainActivity : Activity() {
     private fun ruleEditor(pkg:String,name:String,r:Rule?,initialMode:String="BLOCK",preset:BoundaryPresets.Template?=null)=
         openRuleEditor(pkg,name,r,initialMode,preset,null)
     private fun openRuleEditor(pkg:String,name:String,r:Rule?,initialMode:String,preset:BoundaryPresets.Template?,picked:AppChoice?){
+        val stamp=wallMinuteFormatter(this)
         val body=ui.column();ui.pad(body,20,7,20,18)
         val identity=ui.horizontal();identity.background=ui.box(ui.soft,14);ui.pad(identity,10,8);identity.addView(ui.symbol("shield",ui.deep,ui.lime,34),LinearLayout.LayoutParams(ui.dp(34),ui.dp(34)));val words=ui.column();ui.pad(words,9,0,0,0);words.addView(ui.text(name,18,ui.ink,700));ui.gap(words,2);words.addView(ui.text(pkg,12,ui.muted));identity.addView(words,LinearLayout.LayoutParams(0,-2,1f));body.addView(identity);ui.gap(body,10)
         body.addView(ui.tag("BEHAVIOR"))
@@ -1115,7 +1115,15 @@ class MainActivity : Activity() {
             button=ui.action((if(isStart)"From  " else "Until  ")+stamp(if(isStart)start else end),false){
                 if(!editorReady())return@action
                 val current=if(isStart)start else end
-                child=TimePickerDialog(this,{_,h,m->if(isStart)start=h*60+m else end=h*60+m;button.text=(if(isStart)"From  " else "Until  ")+stamp(if(isStart)start else end);updatePreview()},current/60,current%60,android.text.format.DateFormat.is24HourFormat(this)).also{it.show()}
+                val picker=TimePickerDialog(this,{view,h,m->
+                    val owner=child as? TimePickerDialog
+                    if(!resumed || activeRuleEditor!==d || !d.isShowing || owner?.isShowing!=true ||
+                        view.rootView!==owner.window?.decorView)return@TimePickerDialog
+                    if(isStart)start=h*60+m else end=h*60+m
+                    button.text=(if(isStart)"From  " else "Until  ")+stamp(if(isStart)start else end)
+                    updatePreview()
+                },current/60,current%60,android.text.format.DateFormat.is24HourFormat(this))
+                child=picker;picker.show()
             }
             return button
         }
@@ -1138,7 +1146,7 @@ class MainActivity : Activity() {
             if(!editorReady())return@setOnClickListener
             val choices=BoundaryPresets.templates
             child=AlertDialog.Builder(this).setTitle("Change this draft schedule")
-                .setItems(choices.map{it.title+" · "+it.draft.summary(humanDays(it.draft.days),::stamp)}.toTypedArray()){_,i->
+                .setItems(choices.map{it.title+" · "+it.draft.summary(humanDays(it.draft.days),stamp)}.toTypedArray()){_,i->
                     // Edit only local controls; never save a rule or change Android access.
                     val choice=choices[i].draft
                     start=choice.start;end=choice.end;days=choice.days
@@ -1163,7 +1171,7 @@ class MainActivity : Activity() {
                 else->mode.second
             }
             applyText(preview,if(disablingSavedField())"$name · turn off the saved rule only" else
-                "$name · $behavior\n"+draftSchedule().summary(humanDays(days),::stamp)+"\n"+if(ruleEnabled.isChecked)"Enabled after save, subject to permission and evidence" else "Off after save")
+                "$name · $behavior\n"+draftSchedule().summary(humanDays(days),stamp)+"\n"+if(ruleEnabled.isChecked)"Enabled after save, subject to permission and evidence" else "Off after save")
         }
         number.addTextChangedListener(object:TextWatcher{
             override fun beforeTextChanged(s:CharSequence?,start:Int,count:Int,after:Int){}

@@ -1,0 +1,19 @@
+R57 deployed source branch commit 7f183de6d12120e0a63ca44a7953154373944d0e; Git tree b19a93a0bbf8e48495dd0689ba95e48bd7e1a032 (659 files).
+Parent input SHA256: a69d3d44cdc936719c2a94445f5eebff53f33e0f9da3f875528b62b8f584800f
+Matched production builds, genuine native Android widgets / SQLite in Robolectric 4.15.1, simulated Android clock settings and locale, native Rules picker and stored rule.
+API 30 en: R57 2/7; R58 7/7.
+API 35 en: R57 2/7; R58 7/7.
+API 30 hi: R57 3/7; R58 7/7.
+API 35 hi: R57 3/7; R58 7/7.
+R57 failing scenarios by API/locale: [['changedDevicePreferenceReadsSameSavedRule', 'noon12HourPreferenceAndDayMaskSurviveReopen', 'overnightRowPref24InIndia', 'pickerMidnightPreviewAndSavePreserveWallMinutes', 'withdrawnQueuedTimeConfirmationDoesNotChangeDraftLaterSaved'], ['changedDevicePreferenceReadsSameSavedRule', 'noon12HourPreferenceAndDayMaskSurviveReopen', 'overnightRowPref24InIndia', 'pickerMidnightPreviewAndSavePreserveWallMinutes', 'withdrawnQueuedTimeConfirmationDoesNotChangeDraftLaterSaved'], ['changedDevicePreferenceReadsSameSavedRule', 'overnightRowPref24InIndia', 'pickerMidnightPreviewAndSavePreserveWallMinutes', 'withdrawnQueuedTimeConfirmationDoesNotChangeDraftLaterSaved'], ['changedDevicePreferenceReadsSameSavedRule', 'overnightRowPref24InIndia', 'pickerMidnightPreviewAndSavePreserveWallMinutes', 'withdrawnQueuedTimeConfirmationDoesNotChangeDraftLaterSaved']]
+Four API/locale configurations × 7 distinct cases: 10/28 before; 28/28 after.
+Retained R40 API 30 en-US: 6/6.
+Retained R40 API 35 en-US: 6/6.
+Retained R57 API 30 en-US: 7/7.
+Retained R57 API 35 en-US: 7/7.
+Python discovery R57 and R58: 95 passed + 1 optional reference comparison skipped on each. With exact parent provided separately, guard/theme isolation 6/6.
+presets: PASS 31 boundary preset and planner overlap contracts
+core: PASS 258 checks (160 deterministic schedule-oracle cases; policy, DST, usage, privacy-safe edge fixtures).
+Exact compile-only unsigned internal R57 APK SHA256: 7331a328d8cb6efafd7bb0d60bf17d57e44c2392fb00b70d65cc4189d35da0a8; alignment, ZIP and manifest checks passed.
+Exact compile-only unsigned internal R58 APK SHA256: 3f1604ecf112271bcd246d28f69c0bce2b394fcc9d4c39d943eddf76911ae183; alignment, ZIP and manifest checks passed.
+No physical/on-device test, signing, installation, performance or battery result.
