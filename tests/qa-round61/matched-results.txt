@@ -1,0 +1,19 @@
+R60 deployed source branch commit ac82092bc117fc3fc806aec73c202b94899531dd; Git tree a096d3bbed54e500ddd3196ca9074341022340f9 (672 files).
+Parent input SHA256: d71b5bf5f35043417405af8a5fd4c54de6120cc87bf70835f201fdf8b056337c
+Matched production builds, genuine native Android widgets / SQLite in Robolectric 4.15.1, hosted Android RemoteViews, widget open callback and real tile entry; simulated launcher task delivery, unlock decision and shade collapse.
+API 30 en: R60 7/7; R61 7/7.
+API 35 en: R60 7/7; R61 7/7.
+API 30 hi: R60 7/7; R61 7/7.
+API 35 hi: R60 7/7; R61 7/7.
+R60 failing scenarios by API/locale: [[], [], [], []]
+Four API/locale configurations × 7 distinct cases: 28/28 before; 28/28 after.
+Retained R41 API 30 en-US: 11/11.
+Retained R41 API 35 en-US: 11/11.
+Retained R45 API 30 en-US: 12/12.
+Retained R45 API 35 en-US: 12/12.
+Python discovery R60 and R61: 95 passed + 1 optional reference comparison skipped on each. With exact parent provided separately, guard/theme isolation 6/6.
+clock: FOCUS CLOCK PASS: 8908 actual Kotlin checks
+core: PASS 258 checks (160 deterministic schedule-oracle cases; policy, DST, usage, privacy-safe edge fixtures).
+Exact compile-only unsigned internal R60 APK SHA256: 29ec5d02f7bc3a9596897042035704fe8b1d288272674a302aa8634b9091ce79; alignment, ZIP and manifest checks passed.
+Exact compile-only unsigned internal R61 APK SHA256: 29ec5d02f7bc3a9596897042035704fe8b1d288272674a302aa8634b9091ce79; alignment, ZIP and manifest checks passed.
+No physical/on-device test, signing, installation, performance or battery result.
